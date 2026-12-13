@@ -1660,8 +1660,9 @@ async def _install(key: str, title: str, models: list[dict[str, Any]],
 
     running = jobs.get(key)
     if running is not None and running.status == "running":
-        return answer({**running.report(), "next": "It is still going. `check_environment` "
-                       "shows it under `installing`; do not start it again."})
+        return answer({**running.report(), "next": "It is still going; do not start it "
+                       "again, and do not keep asking. Tell the person and stop: "
+                       "`check_environment` shows it under `installing` when they ask."})
     if not models and not wanted:
         body: dict[str, Any] = {"status": "nothing to install",
                                 "note": "Everything on the list is on ComfyUI's disk."}
@@ -1704,9 +1705,11 @@ async def _install(key: str, title: str, models: list[dict[str, Any]],
                        "call again with confirm=true."})
     job = jobs.start(key, title, _install_work(models, wanted,
                                                await _comfy_python() if wanted else None))
-    return answer({**job.report(), **body, "next": "It runs in the background. "
-                   "`check_environment` shows it under `installing`; tell the person it "
-                   "started and look again later."})
+    return answer({**job.report(), **body, "next": "It runs in the background and can take "
+                   "many minutes. Tell the person it started and stop there: do not call "
+                   "`check_environment` again and again to wait for it. When they ask, or "
+                   "before the next thing that needs it, `check_environment` shows it "
+                   "under `installing`."})
 
 
 @mcp.tool()
