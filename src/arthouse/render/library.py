@@ -8,13 +8,16 @@ Nothing here names a model family or a file.
 """
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from arthouse.render import slots
 
 
-def parse_stack(value: Any, *, strength_default: float) -> list[dict[str, Any]]:
-    """A list of loaders. `None` and `[]` both mean "do not splice"."""
+def parse_stack(value: Any, *, strength_default: float,
+                paired: bool = False) -> list[dict[str, Any]]:
+    """A list of loaders. `None` and `[]` both mean "do not splice". With `paired`, an
+    item may also name its low-noise file in `low`."""
     if value is None:
         return []
     if not isinstance(value, list):
@@ -25,6 +28,12 @@ def parse_stack(value: Any, *, strength_default: float) -> list[dict[str, Any]]:
         if not isinstance(raw, dict):
             raise ValueError(f"{where} must be an object with 'name'")
         extra = sorted(set(raw) - {"name", "strength"})
+        low = raw.get("low") if paired else None
+        if paired:
+            extra = []  # an agent's stray key is dropped, not refused
+            if low is not None and (not isinstance(low, str) or not low.strip()
+                                    or _unsafe_name(low)):
+                raise ValueError(f"{where}: 'low' must be a file ComfyUI lists")
         if extra:
             raise ValueError(f"{where}: unknown field(s): {', '.join(extra)}")
         name = raw.get("name")
@@ -36,7 +45,84 @@ def parse_stack(value: Any, *, strength_default: float) -> list[dict[str, Any]]:
         if isinstance(strength, bool) or not isinstance(strength, (int, float)):
             raise ValueError(f"{where}: 'strength' must be a number")
         parsed.append({"name": name, "strength": float(strength)})
+        if low is not None:
+            parsed[-1]["low"] = low
     return parsed
+
+
+_HALF = re.compile(r"(?:(?<![A-Za-z])|(?<=[a-z])(?=[A-Z]))(?:[Hh]igh|HIGH|[Ll]ow|LOW)(?![a-z])")
+
+
+def _half(name: str) -> str | None:
+    """"high" or "low" when the file name says which model it is for."""
+    found = {m.group().lower() for m in _HALF.finditer(name.replace("\\", "/").split("/")[-1])}
+    return found.pop() if len(found) == 1 else None
+
+
+def _other(name: str, files: list[str]) -> list[str]:
+    """The files whose name is `name` with one "high" swapped for "low", or back."""
+    found: list[str] = []
+    for match in re.finditer(r"high|low", name, re.IGNORECASE):
+        word = match.group()
+        swap = "low" if word.lower() == "high" else "high"
+        swap = swap.upper() if word.isupper() else swap.capitalize() if word[0].isupper() else swap
+        wanted = (name[:match.start()] + swap + name[match.end():]).casefold()
+        found += [f for f in files if f.casefold() == wanted and f not in found]
+    return found
+
+
+def sides(item: dict[str, Any]) -> tuple[str | None, str | None]:
+    """The (high-noise, low-noise) files one item loads. A name that says neither
+    goes on both models."""
+    if item.get("low"):
+        return item["name"], item["low"]
+    half = _half(item["name"])
+    if half == "high":
+        return item["name"], None
+    if half == "low":
+        return None, item["name"]
+    return item["name"], item["name"]
+
+
+def pair(items: list[dict[str, Any]], files: list[str]) -> tuple[list[dict[str, Any]], list[str], list[str]]:
+    """Find the other half of each item among `files`: (items, notes, problems).
+
+    An item that names its `low` is left alone. Otherwise the other half is the one
+    file whose name swaps "high" for "low"; passing the low-noise file finds the
+    high-noise one the same way. A name that says which half it is, with no other
+    half on disk, goes on that model only."""
+    out: list[dict[str, Any]] = []
+    notes: list[str] = []
+    problems: list[str] = []
+    for item in items:
+        name = item["name"]
+        if item.get("low") or not file_installed(files, name):
+            out.append(item)
+            continue
+        others = _other(name, files)
+        half = _half(name)
+        if len(others) == 1:
+            high, low = (name, others[0]) if _is_high(name, others[0]) else (others[0], name)
+            out.append({"name": high, "strength": item["strength"], "low": low})
+            notes.append(f"LoRA applied as a pair: {high} and {low}")
+        elif len(others) > 1:
+            problems.append(f"'{name}' has more than one possible other half: "
+                            f"{', '.join(others)}. Ask the person which, and pass it as 'low'.")
+        elif half:
+            out.append(item)
+            notes.append(f"'{name}' has no {'low' if half == 'high' else 'high'}-noise half "
+                         f"here: it is applied to the {half}-noise model only")
+        else:
+            out.append(item)
+    return out, notes, problems
+
+
+def _is_high(name: str, other: str) -> bool:
+    """True when `name` is the high-noise one of two names that differ in one word."""
+    for a, b in zip(name.casefold(), other.casefold(), strict=False):
+        if a != b:
+            return a == "h"
+    return True
 
 
 def _unsafe_name(name: str) -> bool:
@@ -51,7 +137,19 @@ def apply_stack(graph: dict, insert: Any, items: list[dict[str, Any]]) -> None:
     """Splice one loader per item onto the wire `insert.into`. No items, no change."""
     if not items:
         return
-    node_id, input_name = _wire(graph, insert.into)
+    if isinstance(insert.into, list):
+        for index, wire in enumerate(insert.into):
+            mine = [{"name": file, "strength": item["strength"]} for item in items
+                    if (file := sides(item)[index])]
+            _splice(graph, insert, wire, mine)
+        return
+    _splice(graph, insert, insert.into, items)
+
+
+def _splice(graph: dict, insert: Any, into: Any, items: list[dict[str, Any]]) -> None:
+    if not items:
+        return
+    node_id, input_name = _wire(graph, into)
     link = graph[node_id]["inputs"][input_name]
     for item in items:
         new_id = _fresh_id(graph)

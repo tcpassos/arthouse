@@ -361,7 +361,9 @@
         "extend",
         "image_to_video"
       ],
-      "library": [],
+      "library": [
+        "lora"
+      ],
       "controls": [],
       "vocabulary": null,
       "requirements": {

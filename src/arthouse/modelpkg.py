@@ -238,7 +238,19 @@ class LoaderInsert(BaseModel):
     strength_input: str
     model_input: str
     output: int = Field(ge=0, default=0)
-    into: WireTarget
+    #: One wire, or two for a model that comes as a high-noise and a low-noise file:
+    #: the first is the high-noise chain, the second the low-noise one.
+    into: WireTarget | list[WireTarget]
+
+    @model_validator(mode="after")
+    def _one_or_two_wires(self) -> LoaderInsert:
+        if isinstance(self.into, list) and len(self.into) != 2:
+            raise ValueError("'into' as a list names two wires: high noise, then low noise")
+        return self
+
+    @property
+    def wires(self) -> list[WireTarget]:
+        return self.into if isinstance(self.into, list) else [self.into]
 
 
 class LibraryEntry(BaseModel):
@@ -292,7 +304,19 @@ class AlsoWire(BaseModel):
     model_config = ConfigDict(extra="forbid")
     node: str
     output: int = Field(ge=0, default=0)
-    into: WireTarget
+    #: One wire, or two for a model that comes as a high-noise and a low-noise file:
+    #: the first is the high-noise chain, the second the low-noise one.
+    into: WireTarget | list[WireTarget]
+
+    @model_validator(mode="after")
+    def _one_or_two_wires(self) -> LoaderInsert:
+        if isinstance(self.into, list) and len(self.into) != 2:
+            raise ValueError("'into' as a list names two wires: high noise, then low noise")
+        return self
+
+    @property
+    def wires(self) -> list[WireTarget]:
+        return self.into if isinstance(self.into, list) else [self.into]
 
 
 class Control(BaseModel):
@@ -679,6 +703,24 @@ def _validate_package_params(pkg: ModelPackage) -> None:
                                "that has an 'output'")
 
 
+def _validate_workflow_library(pkg: ModelPackage) -> None:
+    """In a package of workflows, a library entry is a stack every workflow takes."""
+    for kind, entry in pkg.library.items():
+        if entry.insert is None:
+            raise PackageError(f"{pkg.name} library '{kind}': needs 'insert'")
+        if entry.param in RESERVED_INPUTS or entry.param in pkg.params:
+            raise PackageError(f"{pkg.name} library '{kind}': '{entry.param}' is already an input")
+        for name in pkg.workflows():
+            if entry.param in pkg.operations[name].params:
+                raise PackageError(
+                    f"{pkg.name} library '{kind}': '{entry.param}' is already an input of {name}")
+            try:
+                for wire in entry.insert.wires:
+                    library_mod.require_wire(pkg.graphs[name], wire)
+            except slots.SlotError as exc:
+                raise PackageError(f"{pkg.name} library '{kind}', workflow {name}: {exc}") from None
+
+
 def _validate_library(pkg: ModelPackage, graph: dict) -> None:
     """A catalog param either fills a real slot or names a stack spliced onto one wire."""
     op = pkg.operations["generate"]
@@ -698,6 +740,8 @@ def _validate_library(pkg: ModelPackage, graph: dict) -> None:
             raise PackageError(
                 f"{pkg.name} library '{kind}': param '{entry.param}' is already a workflow slot")
         try:
+            if isinstance(entry.insert.into, list):
+                raise slots.SlotError("two wires are for a package of workflows")
             library_mod.require_wire(graph, entry.insert.into)
         except slots.SlotError as exc:
             raise PackageError(f"{pkg.name} library '{kind}': {exc}") from None
@@ -853,7 +897,7 @@ def load_package(root: Path) -> ModelPackage:
             pkg.ui_workflows[op_name] = _read_json(
                 root / op.ui_workflow, f"UI workflow for {pkg.name}.{op_name}")
     if pkg.library and "generate" not in pkg.graphs:
-        raise PackageError(f"{pkg.name}: a library needs a 'generate' operation")
+        _validate_workflow_library(pkg)
     _validate_package_params(pkg)
     _validate_edits(pkg)
     _validate_instruct(pkg)

@@ -21,7 +21,7 @@ from pydantic import ValidationError
 
 from arthouse import video
 from arthouse.modelpkg import ModelPackage, Operation, PackageError, ParamSpec
-from arthouse.render import slots
+from arthouse.render import library, slots
 from arthouse.render.client import (
     ComfyClient,
     ComfyExecutionFailed,
@@ -76,6 +76,32 @@ def inputs_of(pkg: ModelPackage, name: str) -> dict[str, ParamSpec]:
     if op.sizes:
         found["size"] = ParamSpec(default=next(iter(op.sizes)), allowed=list(op.sizes))
     return {**found, **pkg.workflow_params(name)}
+
+
+#: How many files one call may stack on a workflow.
+MAX_STACK = 4
+
+
+def stacks_of(pkg: ModelPackage) -> dict[str, Any]:
+    """The list inputs every workflow of a package takes (its LoRAs), by input name."""
+    return {entry.param: entry for entry in pkg.library.values() if entry.insert is not None}
+
+
+def describe_stack(name: str, entry: Any) -> str:
+    return (f'{name}: a list of up to {MAX_STACK} {{"name", "strength"}}, names from '
+            f"`list_library`. Strength defaults to {entry.strength_default:g}. Omit to use none.")
+
+
+def offered(pkg: ModelPackage, object_info: dict[str, Any]) -> dict[str, list[str]]:
+    """The files ComfyUI offers for each list input, as its loader node lists them."""
+    found: dict[str, list[str]] = {}
+    for name, entry in stacks_of(pkg).items():
+        declared = (object_info.get(entry.insert.class_type) or {}).get("input") or {}
+        options = _options({**(declared.get("required") or {}),
+                            **(declared.get("optional") or {})}.get(entry.insert.name_input))
+        if options is not None:
+            found[name] = [str(option) for option in options]
+    return found
 
 
 def describe(name: str, spec: ParamSpec) -> str:
@@ -161,11 +187,13 @@ def _over_limit(spec: ParamSpec, gen: Generation) -> str | None:
 
 def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
           lookup: Callable[[str], Generation | None],
-          recent: Callable[[str], list[str]]) -> tuple[dict[str, Any], list[str]]:
+          recent: Callable[[str], list[str]],
+          files: dict[str, list[str]] | None = None) -> tuple[dict[str, Any], list[str]]:
     """The inputs of one call, checked: (values to run with, notes for the caller).
 
     `lookup` finds a generation by id; `recent` lists the ids of the finished media of
-    one kind, newest first. Raises InputProblems naming every problem at once."""
+    one kind, newest first; `files` holds what ComfyUI offers for each list input,
+    when it is known. Raises InputProblems naming every problem at once."""
     specs = inputs_of(pkg, name)
     workflow = f"{pkg.name}.{name}"
     if not isinstance(inputs, dict):
@@ -175,10 +203,29 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
     notes: list[str] = []
     waiting: str | None = None
 
-    unknown = sorted(set(inputs) - set(specs))
+    stacks = stacks_of(pkg)
+    unknown = sorted(set(inputs) - set(specs) - set(stacks))
     if unknown:
         problems.append(f"{workflow} has no input named {', '.join(unknown)}. Its inputs: "
-                        + "; ".join(describe(key, spec) for key, spec in specs.items()))
+                        + "; ".join([describe(key, spec) for key, spec in specs.items()]
+                                    + [describe_stack(key, entry)
+                                       for key, entry in stacks.items()]))
+    for key, entry in stacks.items():
+        paired = isinstance(entry.insert.into, list)
+        try:
+            items = library.parse_stack(inputs.get(key), paired=paired,
+                                        strength_default=entry.strength_default)
+            if len(items) > MAX_STACK:
+                raise ValueError(f"at most {MAX_STACK} in one call")
+        except ValueError as exc:
+            problems.append(f"{key}: {exc} ({describe_stack(key, entry)})")
+            continue
+        if paired and files and key in files:
+            items, more, wrong = library.pair(items, files[key])
+            notes += more
+            problems += [f"{key}: {line}" for line in wrong]
+        if items:
+            values[key] = items
     for key, spec in specs.items():
         given = inputs.get(key)
         if spec.type in ("image", "video"):
@@ -230,7 +277,7 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
             send = {"tool": "get_generation", "arguments": {"generation_id": waiting}}
         else:
             kept = {key: value for key, value in values.items()
-                    if key in inputs or specs[key].type in ("image", "video")}
+                    if key in inputs or key in specs and specs[key].type in ("image", "video")}
             send = {"tool": TOOL, "arguments": {"workflow": workflow, "inputs": kept}}
         raise InputProblems(problems, send)
     return values, notes
@@ -251,11 +298,13 @@ def build(pkg: ModelPackage, name: str, values: dict[str, Any],
             width, height = op.sizes[value]
             placed["width"] = (op.slots["width"], width)
             placed["height"] = (op.slots["height"], height)
-        elif specs[key].slot is not None:
+        elif key in specs and specs[key].slot is not None:
             placed[f"params.{key}"] = (specs[key].slot, files.get(key, value))
     try:
         for label, (spec, value) in placed.items():
             slots.apply(graph, slots.resolve(graph, label, spec), value)
+        for key, entry in stacks_of(pkg).items():
+            library.apply_stack(graph, entry.insert, values.get(key) or [])
     except slots.SlotError as exc:  # unreachable for a loaded package; kept as a guard
         raise PackageError(str(exc)) from None
     return graph
@@ -393,7 +442,8 @@ def missing(pkg: ModelPackage, name: str, object_info: dict[str, Any],
     if values is None:
         values = {key: spec.default for key, spec in specs.items() if spec.default is not None}
     graph = build(pkg, name, {key: value for key, value in values.items()
-                              if specs[key].type not in ("image", "video")}, {})
+                              if key not in specs
+                              or specs[key].type not in ("image", "video")}, {})
     # The file of an image or video input is uploaded by the call itself.
     uploaded = {target for spec in specs.values() if spec.type in ("image", "video")
                 and spec.slot is not None

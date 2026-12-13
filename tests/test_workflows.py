@@ -150,3 +150,97 @@ def test_wan22_as_shipped():
     assert graph["17"]["inputs"]["end_at_step"] == graph["18"]["inputs"]["start_at_step"] == ["24", 1]
     assert graph["14"]["inputs"]["value"] == 3
     assert len(pkg.guide) < 4096
+
+
+def _wan22():
+    from arthouse.settings import PROJECT_ROOT
+    return load_package(PROJECT_ROOT / "models" / "wan22")
+
+
+def _chain(graph: dict, node: str) -> list[tuple[str, float]]:
+    """The LoRAs on the way into one node's model input, nearest last."""
+    found = []
+    link = graph[node]["inputs"]["model"]
+    while graph[link[0]]["class_type"] == "LoraLoaderModelOnly":
+        inputs = graph[link[0]]["inputs"]
+        found.insert(0, (inputs["lora_name"], inputs["strength_model"]))
+        link = inputs["model"]
+    return found
+
+
+def test_the_other_half_of_a_lora_is_found_by_its_name():
+    from arthouse.render import library
+
+    files = ["anime_v2_high.safetensors", "anime_v2_low.safetensors", "glow.safetensors",
+             "Zoom-HighNoise.safetensors", "sub/dolly_LOW.safetensors", "sub/dolly_HIGH.safetensors"]
+
+    def one(name):
+        items, notes, problems = library.pair([{"name": name, "strength": 0.8}], files)
+        return items[0], notes, problems
+
+    item, notes, _ = one("anime_v2_low.safetensors")  # either half names the pair
+    assert item == {"name": "anime_v2_high.safetensors", "strength": 0.8,
+                    "low": "anime_v2_low.safetensors"}
+    assert notes == ["LoRA applied as a pair: anime_v2_high.safetensors and anime_v2_low.safetensors"]
+    assert one("sub/dolly_HIGH.safetensors")[0]["low"] == "sub/dolly_LOW.safetensors"
+    item, notes, _ = one("Zoom-HighNoise.safetensors")  # says high, and has no low
+    assert library.sides(item) == ("Zoom-HighNoise.safetensors", None)
+    assert "high-noise model only" in notes[0]
+    item, notes, _ = one("glow.safetensors")  # says neither: both models
+    assert library.sides(item) == ("glow.safetensors", "glow.safetensors") and not notes
+    given = {"name": "a.safetensors", "strength": 1.0, "low": "b.safetensors"}
+    assert library.pair([given], files) == ([given], [], [])
+    _, _, problems = library.pair([{"name": "x_high.safetensors", "strength": 1.0}],
+                                  ["x_high.safetensors", "x_low.safetensors", "x_Low.safetensors"])
+    assert "more than one possible other half" in problems[0]
+
+
+def test_wan22_takes_loras_after_the_speed_lora_on_each_model():
+    from arthouse.render import workflow as workflow_mod
+
+    pkg = _wan22()
+    files = {"loras": ["anime_high.safetensors", "anime_low.safetensors", "glow.safetensors"]}
+    from arthouse.render import library
+
+    items, notes, problems = library.pair(
+        [{"name": "anime_high.safetensors", "strength": 0.6},
+         {"name": "glow.safetensors", "strength": 1.0}], files["loras"])
+    assert not problems and len(notes) == 1
+    for name in ("image_to_video", "extend"):
+        graph = workflow_mod.build(pkg, name, {"prompt": "it walks", "loras": items}, {})
+        high, low = _chain(graph, "5"), _chain(graph, "6")
+        assert [n for n, _ in high[1:]] == ["anime_high.safetensors", "glow.safetensors"]
+        assert [n for n, _ in low[1:]] == ["anime_low.safetensors", "glow.safetensors"]
+        assert high[1][1] == low[1][1] == 0.6
+        assert "lightx2v" in high[0][0] and "lightx2v" in low[0][0]  # the speed LoRA stays first
+    plain = workflow_mod.build(pkg, "extend", {"prompt": "it walks"}, {})
+    assert len(_chain(plain, "5")) == 1
+
+
+def test_a_lora_input_is_checked_like_any_other():
+    from arthouse.render import workflow as workflow_mod
+
+    pkg = _wan22()
+
+    def check(loras, files=None):
+        try:
+            return workflow_mod.check(pkg, "image_to_video", {"prompt": "p", "loras": loras},
+                                      lookup=lambda _id: None, recent=lambda _kind: [],
+                                      files=files)
+        except workflow_mod.InputProblems as exc:
+            return exc.problems
+
+    problems = check([{"name": "a.safetensors"}] * 5)
+    assert any("at most 4" in line for line in problems)
+    assert any("'name'" in line for line in check([{"strength": 1}]))
+    problems = check([{"name": "a_low.safetensors", "bogus": 1}],
+                     {"loras": ["a_low.safetensors", "a_high.safetensors"]})
+    # The image is still missing, so the call is refused; the pair is not the reason.
+    assert all(line.startswith("image") for line in problems)
+    info = {"LoraLoaderModelOnly": {"input": {"required": {
+        "lora_name": [["x.safetensors"], {}]}}}}
+    assert workflow_mod.offered(pkg, info) == {"loras": ["x.safetensors"]}
+    lacking = workflow_mod.missing(pkg, "image_to_video", info,
+                                   {"prompt": "p", "loras": [{"name": "gone.safetensors", "strength": 1.0}]})
+    assert {"node": "LoraLoaderModelOnly", "input": "lora_name",
+            "value": "gone.safetensors"} in lacking["values"]

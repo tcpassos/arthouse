@@ -52,6 +52,20 @@ params:
     max: 1.5
     help: Strength of the speed LoRA. 0 for a checkpoint that already has it merged in.
 
+# A LoRA goes after the speed LoRA on each model, in the order given.
+library:
+  lora:
+    folder: loras
+    param: loras
+    insert:
+      class_type: LoraLoaderModelOnly
+      name_input: lora_name
+      strength_input: strength_model
+      model_input: model
+      into:
+        - {class_type: ModelSamplingSD3, input: model, title: shift high}
+        - {class_type: ModelSamplingSD3, input: model, title: shift low}
+
 operations:
   image_to_video:
     workflow: image_to_video.json

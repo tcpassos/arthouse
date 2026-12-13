@@ -492,6 +492,17 @@ async def _video_guide(pkg: ModelPackage) -> str:
                   for key, spec in workflow_mod.inputs_of(pkg, name).items()
                   if key not in pkg.params]
         lines += [""]
+    stacks = workflow_mod.stacks_of(pkg)
+    if stacks:
+        kinds = {entry.param: kind for kind, entry in pkg.library.items()}
+        lines += ["## LoRAs", "Any workflow above takes these in `inputs` too."]
+        lines += [f"- {workflow_mod.describe_stack(key, entry)} "
+                  f'`list_library(kind="{kinds[key]}", package="{pkg.name}")` lists the files.'
+                  for key, entry in stacks.items()]
+        if any(isinstance(entry.insert.into, list) for entry in stacks.values()):
+            lines.append("  A LoRA that comes as a high-noise and a low-noise file is one "
+                         "item: name either file, the other is found by its name.")
+        lines += [""]
     if pkg.params:
         lines += ["## Values of the recipe",
                   "Any workflow above takes these in `inputs` too, for that call only. Pass "
@@ -731,19 +742,23 @@ async def run_workflow(workflow: str | None = None,
         return _refuse([f"put everything {workflow} takes inside `inputs`. Its inputs: "
                         + "; ".join(workflow_mod.describe(key, spec) for key, spec
                                     in workflow_mod.inputs_of(pkg, name).items())])
+    client = _client()
+    try:
+        info = await _object_info(client)
+    except ComfyError as exc:
+        return _fail(exc)
     try:
         values, notes = workflow_mod.check(
             pkg, name, inputs,
             lookup=lambda gid: gen_mod.load_generation(cfg.generations_dir, gid),
-            recent=_recent_media)
+            recent=_recent_media, files=workflow_mod.offered(pkg, info))
     except workflow_mod.InputProblems as exc:
         return _refuse(exc.problems, exc.send)
     try:
         media = {key: gen_mod.load_generation(cfg.generations_dir, values[key])
                  for key, spec in workflow_mod.inputs_of(pkg, name).items()
                  if spec.type in ("image", "video") and key in values}
-        client = _client()
-        lacking = workflow_mod.missing(pkg, name, await _object_info(client), values)
+        lacking = workflow_mod.missing(pkg, name, info, values)
         if lacking:
             return _refuse(_lacking_lines(pkg, workflow, lacking))
         gen = await workflow_mod.start(client, pkg, name, cfg.generations_dir,
@@ -1241,7 +1256,7 @@ async def list_library(kind: str, query: str | None = None, limit: int = 50,
         package: The model, when get_guide listed more than one.
     """
     try:
-        pkg = await resolve(package)
+        pkg = _named(package) if package in packages() else await resolve(package)
     except PackageError as exc:
         return _fail(exc)[0]
     entry = pkg.library.get(kind)
@@ -1451,7 +1466,7 @@ async def use_file(kind: str, name: str | None = None, package: str | None = Non
         package: The model the file belongs to, when get_guide listed more than one.
     """
     try:
-        pkg = await resolve(package)
+        pkg = _named(package) if package in packages() else await resolve(package)
     except PackageError as exc:
         return _fail(exc)[0]
     entry = pkg.library.get(kind)
