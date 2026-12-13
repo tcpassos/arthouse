@@ -31,7 +31,7 @@ A gated model needs `HF_TOKEN` in the user's environment, and a Civitai one need
 
 ## 3. Custom nodes
 
-`comfyforge fetch` downloads models and workflows, not custom nodes, and easel installs
+`comfyforge fetch` downloads models and workflows, not custom nodes, and arthouse installs
 none. Most of what a package uses comes with ComfyUI itself; the few custom nodes it
 needs are the `nodes` of its config, each a repository at a `ref`, sometimes only a
 `subdir` of it. A package's custom nodes usually serve one way of following an image,

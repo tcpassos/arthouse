@@ -9,10 +9,10 @@ import pytest
 import yaml
 from PIL import Image
 
-from easel import server
-from easel.modelpkg import PackageError, load_package
-from easel.render import edit
-from easel.render import generate as gen_mod
+from arthouse import server
+from arthouse.modelpkg import PackageError, load_package
+from arthouse.render import edit
+from arthouse.render import generate as gen_mod
 from tests.test_edit import MODELS, _summary, world  # noqa: F401  (a fixture)
 
 FILE = "birefnet.safetensors"

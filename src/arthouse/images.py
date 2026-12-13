@@ -1,7 +1,7 @@
 """Generated images over HTTP, behind signed URLs.
 
-When easel runs on another machine, `image_path` names a file the user cannot open.
-With the HTTP transport and `EASEL_PUBLIC_URL` set, each result also carries an
+When arthouse runs on another machine, `image_path` names a file the user cannot open.
+With the HTTP transport and `ARTHOUSE_PUBLIC_URL` set, each result also carries an
 `image_url` that serves the full image from `/images/<file>`.
 
 A browser does not send an `Authorization` header when it opens a link or shows an
@@ -44,7 +44,7 @@ def signing_key(token: str) -> bytes:
     """A key for image URLs, derived from the HTTP token. Empty without a token."""
     if not token:
         return b""
-    return hmac.new(token.encode(), b"easel image urls v1", hashlib.sha256).digest()
+    return hmac.new(token.encode(), b"arthouse image urls v1", hashlib.sha256).digest()
 
 
 #: Letters and digits of a signature: none that reads like another (no 0/o, 1/l/i).

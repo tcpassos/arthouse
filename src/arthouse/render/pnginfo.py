@@ -17,7 +17,7 @@ import zlib
 from collections.abc import Callable
 from typing import Any
 
-from easel.modelpkg import ModelPackage
+from arthouse.modelpkg import ModelPackage
 
 KEYWORD = "parameters"
 _PNG = b"\x89PNG\r\n\x1a\n"

@@ -19,9 +19,9 @@ from typing import Any
 
 from pydantic import BaseModel, Field, ValidationError
 
-from easel.modelpkg import ModelPackage, PackageError
-from easel.render import library, pnginfo, slots
-from easel.render.client import (
+from arthouse.modelpkg import ModelPackage, PackageError
+from arthouse.render import library, pnginfo, slots
+from arthouse.render.client import (
     ComfyClient,
     ComfyExecutionFailed,
     ComfyTimeout,

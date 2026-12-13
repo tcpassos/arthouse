@@ -1,9 +1,9 @@
-# easel
+# arthouse
 
 Turn an idea from a chat into an image, through your own ComfyUI.
 
-easel is an MCP server plus an agent skill. The agent imagines the scene, writes the
-prompt and judges the result. easel gives it the three things it cannot do alone:
+arthouse is an MCP server plus an agent skill. The agent imagines the scene, writes the
+prompt and judges the result. arthouse gives it the three things it cannot do alone:
 the prompt rules of the image model, a render through your workflow, and the image
 back to look at.
 
@@ -29,13 +29,13 @@ skill has not yet been exercised end to end by an agent.
 | Skill | `skills/setup-environment/` | Getting a ComfyUI ready: build and publish the model config, create or start a cloud pod, connect, prove it with a test render, put it away. |
 | Skills | `skills/civitai/`, `skills/huggingface/` | Searching Civitai and Hugging Face for LoRAs and model versions, through their own MCP servers. See [Searching](#searching-civitai-and-hugging-face). |
 | Model package | `models/<name>/` | `guide.md` (how to prompt this model), `model.yaml` (slots, sizes, params), and the workflow. |
-| Server | `src/easel/` | Loads the package, fills the workflow's slots, talks to ComfyUI over HTTP, stores generations. |
-| Tag tools | [mcp-danbooru-characters](https://github.com/tcpassos/mcp-danbooru-characters) | A separate MCP server the plugin registers next to easel: checking and finding Danbooru tags, and looking up characters (filtered to appearance and ordinary clothing). A package names the vocabulary it uses (`vocabulary: danbooru`); a prose-only model names none. |
+| Server | `src/arthouse/` | Loads the package, fills the workflow's slots, talks to ComfyUI over HTTP, stores generations. |
+| Tag tools | [mcp-danbooru-characters](https://github.com/tcpassos/mcp-danbooru-characters) | A separate MCP server the plugin registers next to arthouse: checking and finding Danbooru tags, and looking up characters (filtered to appearance and ordinary clothing). A package names the vocabulary it uses (`vocabulary: danbooru`); a prose-only model names none. |
 
 Supporting another image model means adding a folder under `models/`. No server code
 changes. [Adding an image model](docs/adding-a-model.md) says what the folder
 holds, what each capability promises and how to check a new model keeps the promise.
-[Image capabilities easel does not have yet](docs/capability-gaps.md) surveys what is
+[Image capabilities arthouse does not have yet](docs/capability-gaps.md) surveys what is
 missing and what could carry it.
 
 ## Supported models
@@ -47,7 +47,7 @@ missing and what could carry it.
 
 Krea 2's files are under the [Krea 2 Community License](https://krea.ai/krea-2-licensing), not an
 open-source licence: whoever runs the model accepts it, and it requires them to put
-content filtering in place. easel does not ship the files and has no filter of its own.
+content filtering in place. arthouse does not ship the files and has no filter of its own.
 
 A package can name more than one file of its model (`variants` in `model.yaml`), each
 with the param defaults and the requirements that go with that file. A variant is named
@@ -56,7 +56,7 @@ the render's `params` or `use_file` names, the first one ComfyUI has installed, 
 first one declared.
 `check_environment` reports the one in effect and what decided it.
 
-Nothing names the model in easel's configuration. easel loads every package and
+Nothing names the model in arthouse's configuration. arthouse loads every package and
 asks ComfyUI which model files it has: with the files of one package installed, that
 package is used. With more than one, `get_guide` lists them, and the agent passes
 `package` to `get_guide`, `render` and the other tools, choosing by what the user asked
@@ -66,7 +66,7 @@ for. With none, `check_environment` lists the files each package needs. Naming a
 The table mirrors each package's
 `model.yaml` (`title`, `description`, `status`, `operations`, `requirements`); a test
 fails when a package is missing from it. `models/index.json` is the same list for
-tools (comfyforge reads it); regenerate it with `python -m easel.catalog` after
+tools (comfyforge reads it); regenerate it with `python -m arthouse.catalog` after
 changing a package.
 
 ## Tools
@@ -77,14 +77,14 @@ changing a package.
 | `render` | Render one image; returns the file path, the seed and a preview. With `control`, the new image follows an earlier one (its outlines, its pose, its character or its style, for a package that declares `controls`) |
 | `get_generation` | Collect a slow render, or reopen an earlier generation with its prompt and scene |
 | `check_environment` | Verify the package loads, ComfyUI answers and the workflow's nodes are installed; also reports what a machine needs to run the model |
-| `connect` | Point easel at another ComfyUI, effective immediately and remembered across restarts |
+| `connect` | Point arthouse at another ComfyUI, effective immediately and remembered across restarts |
 | `edit` | Change an earlier image with the model that made it: `inpaint` (repaint an area the user marked), `redraw` (the whole image again, starting from it), `upscale`, `expand` (wider or taller, with the new area painted), `cutout` (the subject on a transparent background), or `instruct` (change what a written instruction says, where the package declares how). A package lists the ones it has under `operations` |
 | `mark_area` | Show an earlier image in the chat with a brush, for the user to paint the area `inpaint` changes. The page is [mcp-canvas](https://github.com/tcpassos/mcp-canvas). Needs a chat program that shows MCP Apps (Open WebUI does); `canvas_image` and `save_mask` are that page's own tools, hidden from the assistant |
-| `import_image` | Bring in an image easel did not make, so `edit` can change it and `render` can follow it: a picture of the user's, chosen on a page in the chat, or an image that is online, by its link (public https addresses only). It is stored without its metadata, at a size the model works at |
+| `import_image` | Bring in an image arthouse did not make, so `edit` can change it and `render` can follow it: a picture of the user's, chosen on a page in the chat, or an image that is online, by its link (public https addresses only). It is stored without its metadata, at a size the model works at |
 | `sketch` | Show a blank sheet in the chat with a pen, for the user to draw what the next image should follow (a pose, a layout). `render` then follows the drawing through `control`. Same page and same requirement as `mark_area`; `save_sketch` is the page's own tool |
 | `list_library` | List the files ComfyUI can load for one library kind (models, LoRAs) |
 | `list_generations` | List earlier renders, newest first, to find one by id |
-| `install_file` | Download a `.safetensors` file by link (huggingface.co, civitai.com, civitai.red) into ComfyUI's folder for a library kind. A model file must have the default model's weight layout, or it is refused. Only when easel shares ComfyUI's disk (`EASEL_COMFYUI_MODELS_DIR`) |
+| `install_file` | Download a `.safetensors` file by link (huggingface.co, civitai.com, civitai.red) into ComfyUI's folder for a library kind. A model file must have the default model's weight layout, or it is refused. Only when arthouse shares ComfyUI's disk (`ARTHOUSE_COMFYUI_MODELS_DIR`) |
 | `use_file` | Make an installed file (such as another version of the image model) the one every later render uses; with no name, back to the package default. Stored in the data directory |
 
 ## Setup
@@ -112,7 +112,7 @@ environment variables.
 Or register only the MCP server in any MCP client:
 
 ```json
-{ "command": "uv", "args": ["run", "--project", "/path/to/easel", "python", "-m", "easel.server"] }
+{ "command": "uv", "args": ["run", "--project", "/path/to/arthouse", "python", "-m", "arthouse.server"] }
 ```
 
 ## Configuration
@@ -121,54 +121,54 @@ All through environment variables.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `EASEL_COMFYUI_URL` | `http://127.0.0.1:8188` | Where ComfyUI answers by default. The `connect` tool overrides it at runtime |
-| `EASEL_COMFYUI_AUTH` | empty | Value of the `Authorization` header, e.g. `Bearer <token>`. For a ComfyUI exposed on the internet |
-| `EASEL_MODELS_DIR` | `<repo>/models` | Where model packages live |
-| `EASEL_DATA_DIR` | `<repo>/data` | Where images and generation records are written |
-| `EASEL_RENDER_WAIT` | `100` | Seconds one tool call waits before returning a "running" generation |
-| `EASEL_TRANSPORT` | `stdio` | `stdio`, or `http` to serve streamable HTTP for a client on another machine |
-| `EASEL_HTTP_HOST` | `127.0.0.1` | Address the HTTP server binds to. Anything but loopback requires a token |
-| `EASEL_HTTP_PORT` | `8765` | Port of the HTTP server; the endpoint is `/mcp` |
-| `EASEL_HTTP_TOKEN` | empty | Bearer token every HTTP request must carry, at least 24 characters |
-| `EASEL_PUBLIC_URL` | empty | Address the HTTP server is reached at from outside. When set, results carry a signed `image_url` |
-| `EASEL_COMFYUI_MODELS_DIR` | empty | ComfyUI's `models` folder, when easel runs on the same disk (e.g. `/workspace/models`). Turns on `install_file` (unset, it answers that it is not available) and lets easel identify the files there on Civitai by their hash |
-| `EASEL_COMFYUI_OUTPUT_DIR` | empty | ComfyUI's `output` folder, when easel runs on the same disk (e.g. `/workspace/output`). The image ComfyUI saved there gets the same Civitai resources as easel's copy |
-| `EASEL_INSTALL_MAX_MB` | `8192` | Largest file `install_file` downloads |
+| `ARTHOUSE_COMFYUI_URL` | `http://127.0.0.1:8188` | Where ComfyUI answers by default. The `connect` tool overrides it at runtime |
+| `ARTHOUSE_COMFYUI_AUTH` | empty | Value of the `Authorization` header, e.g. `Bearer <token>`. For a ComfyUI exposed on the internet |
+| `ARTHOUSE_MODELS_DIR` | `<repo>/models` | Where model packages live |
+| `ARTHOUSE_DATA_DIR` | `<repo>/data` | Where images and generation records are written |
+| `ARTHOUSE_RENDER_WAIT` | `100` | Seconds one tool call waits before returning a "running" generation |
+| `ARTHOUSE_TRANSPORT` | `stdio` | `stdio`, or `http` to serve streamable HTTP for a client on another machine |
+| `ARTHOUSE_HTTP_HOST` | `127.0.0.1` | Address the HTTP server binds to. Anything but loopback requires a token |
+| `ARTHOUSE_HTTP_PORT` | `8765` | Port of the HTTP server; the endpoint is `/mcp` |
+| `ARTHOUSE_HTTP_TOKEN` | empty | Bearer token every HTTP request must carry, at least 24 characters |
+| `ARTHOUSE_PUBLIC_URL` | empty | Address the HTTP server is reached at from outside. When set, results carry a signed `image_url` |
+| `ARTHOUSE_COMFYUI_MODELS_DIR` | empty | ComfyUI's `models` folder, when arthouse runs on the same disk (e.g. `/workspace/models`). Turns on `install_file` (unset, it answers that it is not available) and lets arthouse identify the files there on Civitai by their hash |
+| `ARTHOUSE_COMFYUI_OUTPUT_DIR` | empty | ComfyUI's `output` folder, when arthouse runs on the same disk (e.g. `/workspace/output`). The image ComfyUI saved there gets the same Civitai resources as arthouse's copy |
+| `ARTHOUSE_INSTALL_MAX_MB` | `8192` | Largest file `install_file` downloads |
 | `HF_TOKEN`, `CIVITAI_TOKEN` | empty | Tokens `install_file` sends to huggingface.co and to civitai.com or civitai.red (gated or login-only files), and the plugin gives to their MCP servers. Read from the environment only, never taken from chat |
 
 ### Remote ComfyUI
 
 A ComfyUI reachable from the internet (a cloud pod behind a proxy URL) lets anyone
 with the address queue workflows and run custom-node code on that machine. Put it
-behind a proxy that checks a credential, and give easel the same credential in
-`EASEL_COMFYUI_AUTH`. Keep it in your environment, not in chat or in a committed file.
-easel sends the credential only over HTTPS, or over plain HTTP to this machine.
+behind a proxy that checks a credential, and give arthouse the same credential in
+`ARTHOUSE_COMFYUI_AUTH`. Keep it in your environment, not in chat or in a committed file.
+arthouse sends the credential only over HTTPS, or over plain HTTP to this machine.
 
-easel waits for renders by polling with short requests, so proxies that cut long
+arthouse waits for renders by polling with short requests, so proxies that cut long
 connections (such as a 100-second limit) do not interrupt it.
 
 ### Serving over HTTP
 
-By default the MCP client starts easel and talks to it over stdio. To run easel on
+By default the MCP client starts arthouse and talks to it over stdio. To run arthouse on
 another machine, such as a cloud pod next to ComfyUI, serve it over streamable HTTP:
 
 ```bash
-export EASEL_TRANSPORT=http EASEL_HTTP_HOST=0.0.0.0 EASEL_HTTP_PORT=8765
-export EASEL_HTTP_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
-export EASEL_COMFYUI_URL=http://127.0.0.1:8188 EASEL_DATA_DIR=/workspace/easel-data
-uv run --project /path/to/easel python -m easel.server
+export ARTHOUSE_TRANSPORT=http ARTHOUSE_HTTP_HOST=0.0.0.0 ARTHOUSE_HTTP_PORT=8765
+export ARTHOUSE_HTTP_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+export ARTHOUSE_COMFYUI_URL=http://127.0.0.1:8188 ARTHOUSE_DATA_DIR=/workspace/arthouse-data
+uv run --project /path/to/arthouse python -m arthouse.server
 ```
 
 The client connects to `http://<host>:8765/mcp` and sends `Authorization: Bearer <token>`.
-Anyone who reaches the endpoint can queue renders, so easel refuses to bind to a
-non-loopback address without a token. With easel on the same machine as ComfyUI,
+Anyone who reaches the endpoint can queue renders, so arthouse refuses to bind to a
+non-loopback address without a token. With arthouse on the same machine as ComfyUI,
 ComfyUI's own port need not be exposed at all. The alternative to a token is binding to
 `127.0.0.1` and reaching the server through an SSH tunnel.
 
 Behind a plain-HTTP port the token travels in clear; put the endpoint behind HTTPS
 (the Runpod proxy URL is HTTPS) or a tunnel.
 
-With `EASEL_PUBLIC_URL` set (for example `https://<pod-id>-8765.proxy.runpod.net`),
+With `ARTHOUSE_PUBLIC_URL` set (for example `https://<pod-id>-8765.proxy.runpod.net`),
 `render`, `get_generation` and `list_generations` also return an `image_url` that serves
 the full image from `/images/<file>`. A browser cannot send the bearer header, so each
 URL carries its own signature, `?sig=`, an HMAC of the file name under a key derived
@@ -213,21 +213,21 @@ custom_nodes:
 
 With that, `check_environment` can tell a machine's user what to do about a missing
 node: install that custom node, or, for a type named nowhere, update ComfyUI, which is
-where the rest come from. easel installs model files (`install_file`), not custom
+where the rest come from. arthouse installs model files (`install_file`), not custom
 nodes.
 
 ### Civitai resources in the image
 
 ComfyUI writes the graph into every PNG, and Civitai reads the prompt and the settings
-from it. The graph only has file names, so easel adds a `parameters` text chunk that
+from it. The graph only has file names, so arthouse adds a `parameters` text chunk that
 names the Civitai model version of each file it knows. It learns the version in three
 ways, and keeps the first two in `sources.json` in the data directory:
 
 - from the link, for a file `install_file` downloaded from Civitai;
-- from the file's SHA-256, for a file that was already on the disk. easel reads the file
+- from the file's SHA-256, for a file that was already on the disk. arthouse reads the file
   while the render runs and asks Civitai which version has that hash. Only the hash is
-  sent, once per file, and only when easel shares ComfyUI's disk
-  (`EASEL_COMFYUI_MODELS_DIR`). The first image made with a large file may be saved
+  sent, once per file, and only when arthouse shares ComfyUI's disk
+  (`ARTHOUSE_COMFYUI_MODELS_DIR`). The first image made with a large file may be saved
   before the answer comes; the next ones have it;
 - from the package, which can name its own files:
 
@@ -244,7 +244,7 @@ known file is left as ComfyUI saved it.
 
 ## Tags: the mcp-danbooru server
 
-easel renders; it does not know any tag. For a tag-trained model such as Anima, the
+arthouse renders; it does not know any tag. For a tag-trained model such as Anima, the
 plugin also registers [mcp-danbooru-characters](https://github.com/tcpassos/mcp-danbooru-characters)
 (`.mcp.json`, server `danbooru`), which serves `check_tags`, `search_tags`,
 `suggest_tags`, the character lookups and related tags. Its character descriptions are
@@ -254,7 +254,7 @@ and says the rest in plain language.
 
 ## Searching: Civitai and Hugging Face
 
-easel installs a file from a link; it does not search. The plugin registers one MCP
+arthouse installs a file from a link; it does not search. The plugin registers one MCP
 server per site for that (`.mcp.json`, servers `civitai` and `huggingface`), each with a
 skill that tells the agent how to find a file, show examples and hand the link to
 `install_file`.

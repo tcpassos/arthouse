@@ -10,11 +10,11 @@ import httpx
 import pytest
 from test_edit import FakeComfy, _png, _summary
 
-from easel import server
-from easel.modelpkg import PackageError, load_package
-from easel.render import edit
-from easel.render import generate as gen_mod
-from easel.render.client import ComfyClient
+from arthouse import server
+from arthouse.modelpkg import PackageError, load_package
+from arthouse.render import edit
+from arthouse.render import generate as gen_mod
+from arthouse.render.client import ComfyClient
 
 MODELS = Path(__file__).parents[1] / "models"
 
@@ -32,7 +32,7 @@ EDIT_NODES = ["LoraLoaderModelOnly", "VAEEncode", "Krea2EditGroundedEncode", "Kr
 def test_instruct_gives_the_image_to_the_model_and_to_the_text_encoder():
     pkg, graph = _filled("krea2")
     operation = pkg.operation("generate")
-    edit.instruct(graph, operation, pkg.instruct(), "easel-x.png", "make the car red", (1024, 768))
+    edit.instruct(graph, operation, pkg.instruct(), "arthouse-x.png", "make the car red", (1024, 768))
     by_type = {node["class_type"]: node for node in graph.values()}
     sampler = by_type["KSampler"]["inputs"]
     patch = graph[sampler["model"][0]]
@@ -48,7 +48,7 @@ def test_instruct_gives_the_image_to_the_model_and_to_the_text_encoder():
     assert told["class_type"] == untold["class_type"] == "Krea2EditGroundedEncode"
     assert told["inputs"]["prompt"] == "make the car red" and untold["inputs"]["prompt"] == ""
     load = by_type["LoadImage"]
-    assert load["inputs"]["image"] == "easel-x.png"
+    assert load["inputs"]["image"] == "arthouse-x.png"
     assert graph[told["inputs"]["image"][0]] is load
 
 
@@ -89,14 +89,14 @@ def test_the_guide_lists_instruct_where_the_model_has_it(tmp_path):
 
 def test_a_model_that_reads_the_instruction_as_its_prompt():
     pkg, graph = _filled("anima")
-    edit.instruct(graph, pkg.operation("generate"), pkg.instruct(), "easel-x.png",
+    edit.instruct(graph, pkg.operation("generate"), pkg.instruct(), "arthouse-x.png",
                   "safe, 1girl\n\nChange the coat to red.", (896, 1152))
     by_type = {node["class_type"]: node for node in graph.values()}
     sampler = by_type["KSampler"]["inputs"]
     adapter = graph[sampler["model"][0]]
     assert adapter["class_type"] == "AnimaRefAdapter"
     assert adapter["inputs"]["lora_name"] == "AnimaEdit_v4_pre.safetensors"
-    assert graph[adapter["inputs"]["image"][0]]["inputs"]["image"] == "easel-x.png"
+    assert graph[adapter["inputs"]["image"][0]]["inputs"]["image"] == "arthouse-x.png"
     assert graph[adapter["inputs"]["clip"][0]]["class_type"] == "CLIPLoader"
     assert graph[sampler["positive"][0]]["inputs"]["text"].endswith("Change the coat to red.")
     assert sampler["denoise"] == 1.0
@@ -106,7 +106,7 @@ def test_a_model_that_reads_the_instruction_as_its_prompt():
 
 @pytest.fixture
 def krea(monkeypatch, tmp_path):
-    monkeypatch.setenv("EASEL_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ARTHOUSE_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(server, "_settings", None)
     monkeypatch.setattr(server, "_packages", None)
     fake = FakeComfy()
@@ -176,7 +176,7 @@ async def test_instruct_refuses_what_it_cannot_do(krea):
 
 @pytest.mark.asyncio
 async def test_check_environment_says_what_instruct_lacks(monkeypatch, tmp_path):
-    monkeypatch.setenv("EASEL_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ARTHOUSE_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(server, "_settings", None)
     monkeypatch.setattr(server, "_packages", None)
     pkg = load_package(MODELS / "krea2")

@@ -8,17 +8,17 @@ from pathlib import Path
 import httpx
 import pytest
 
-from easel import connection
-from easel.modelpkg import PackageError, list_packages, load_package
-from easel.render import generate as gen_mod
-from easel.render import slots
-from easel.render.client import (
+from arthouse import connection
+from arthouse.modelpkg import PackageError, list_packages, load_package
+from arthouse.render import generate as gen_mod
+from arthouse.render import slots
+from arthouse.render.client import (
     ComfyClient,
     ComfyRejected,
     ComfyUnauthorized,
     ComfyUnreachable,
 )
-from easel.settings import PROJECT_ROOT
+from arthouse.settings import PROJECT_ROOT
 
 MODELS_DIR = PROJECT_ROOT / "models"
 
@@ -427,6 +427,6 @@ def test_shipped_package_is_presented(name):
 
 
 def test_catalog_is_up_to_date():
-    """models/index.json is generated; regenerate it with `python -m easel.catalog`."""
-    from easel.catalog import INDEX_FILE, render_index
+    """models/index.json is generated; regenerate it with `python -m arthouse.catalog`."""
+    from arthouse.catalog import INDEX_FILE, render_index
     assert (MODELS_DIR / INDEX_FILE).read_text(encoding="utf-8") == render_index(MODELS_DIR)

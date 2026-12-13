@@ -18,4 +18,4 @@ def _only_package(request, monkeypatch, tmp_path_factory):
         return
     models = tmp_path_factory.mktemp("models")
     (models / name).symlink_to(MODELS_DIR / name, target_is_directory=True)
-    monkeypatch.setenv("EASEL_MODELS_DIR", str(models))
+    monkeypatch.setenv("ARTHOUSE_MODELS_DIR", str(models))

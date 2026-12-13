@@ -6,7 +6,7 @@
 #
 # Licence: the model files are under the Krea 2 Community License
 # (https://krea.ai/krea-2-licensing), not an open-source licence. Whoever runs the
-# model accepts it, and it requires them to put content filtering in place. easel
+# model accepts it, and it requires them to put content filtering in place. arthouse
 # does not ship the files and has no filter of its own.
 name: krea2
 title: Krea 2
@@ -76,7 +76,7 @@ operations:
       large: [2048, 2048]   # about 53 s on an RTX A6000, against 15 s for square
 
   # Operations on an earlier image, built on the generate workflow above with ComfyUI
-  # core nodes (see src/easel/render/edit.py). `strength` is how much of the image the
+  # core nodes (see src/arthouse/render/edit.py). `strength` is how much of the image the
   # sampler redoes when the caller does not say.
   inpaint:
     strength: 1.0
@@ -114,7 +114,7 @@ operations:
   # on a person come out right with the rest untouched; taking a thing away and
   # swapping the whole background can come out half done; turning a drawing into a
   # photo did nothing; 18 s at 1 megapixel, 36 s at 2; 10 GB of VRAM at the peak.
-  # Through easel (L40S): Turbo fp8 and nvfp4 gave the same seven edits, about 30 s
+  # Through arthouse (L40S): Turbo fp8 and nvfp4 gave the same seven edits, about 30 s
   # each; a style LoRA the image was made with, and a LoRA added to a photo, left the
   # edit as good; Raw worked too, overdone at cfg 3.5 and better at cfg 2 with 28
   # steps (100 s), and its background swap dropped the person. The author says the
@@ -172,7 +172,7 @@ library:
         class_type: KSampler
         input: model
 
-# Following an earlier image (see src/easel/render/control.py).
+# Following an earlier image (see src/arthouse/render/control.py).
 controls:
   depth:
     # A control LoRA for Krea 2 by Patil (trained on Krea 2 Raw, made to work on Turbo

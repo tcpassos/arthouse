@@ -1,9 +1,9 @@
 {
-  "name": "easel",
-  "owner": { "name": "easel" },
+  "name": "arthouse",
+  "owner": { "name": "arthouse" },
   "plugins": [
     {
-      "name": "easel",
+      "name": "arthouse",
       "source": "./",
       "description": "Generate illustrations from a chat idea through your own ComfyUI: scene ideation, model-specific prompting, rendering and iteration."
     }

@@ -95,7 +95,7 @@ class ComfyClient:
         self.base_url = base_url.rstrip("/")
         self._headers = {"Authorization": auth} if auth else {}
         self._transport = transport
-        self.client_id = client_id or f"easel-{uuid.uuid4().hex[:8]}"
+        self.client_id = client_id or f"arthouse-{uuid.uuid4().hex[:8]}"
 
     def _http(self, timeout: float) -> httpx.AsyncClient:
         return httpx.AsyncClient(base_url=self.base_url, timeout=timeout,
@@ -109,13 +109,13 @@ class ComfyClient:
         except httpx.HTTPError as exc:
             raise ComfyUnreachable(
                 f"ComfyUI did not answer at {self.base_url} ({type(exc).__name__}). "
-                "Is it running, and is EASEL_COMFYUI_URL correct?") from exc
+                "Is it running, and is ARTHOUSE_COMFYUI_URL correct?") from exc
         if response.status_code in (401, 403):
             # Never echo the credential itself, only whether one was sent.
             sent = "the configured credential was refused" if self._headers else "no credential is set"
             raise ComfyUnauthorized(
                 f"ComfyUI at {self.base_url} answered HTTP {response.status_code}: {sent}. "
-                "Set EASEL_COMFYUI_AUTH to the Authorization header value it expects.")
+                "Set ARTHOUSE_COMFYUI_AUTH to the Authorization header value it expects.")
         return response
 
     async def submit(self, graph: dict, *, extra_pnginfo: dict | None = None) -> str:

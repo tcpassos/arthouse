@@ -1,8 +1,8 @@
 {
   "mcpServers": {
-    "easel": {
+    "arthouse": {
       "command": "uv",
-      "args": ["run", "--project", "${CURSOR_PLUGIN_ROOT}", "python", "-m", "easel.server"]
+      "args": ["run", "--project", "${CURSOR_PLUGIN_ROOT}", "python", "-m", "arthouse.server"]
     },
     "danbooru": {
       "command": "uvx",

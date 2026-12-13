@@ -1,10 +1,10 @@
 {
   "mcpServers": {
-    "easel": {
+    "arthouse": {
       "command": "uv",
-      "args": ["run", "--project", "${CLAUDE_PLUGIN_ROOT}", "python", "-m", "easel.server"],
+      "args": ["run", "--project", "${CLAUDE_PLUGIN_ROOT}", "python", "-m", "arthouse.server"],
       "env": {
-        "EASEL_DATA_DIR": "${CLAUDE_PLUGIN_DATA}"
+        "ARTHOUSE_DATA_DIR": "${CLAUDE_PLUGIN_DATA}"
       }
     },
     "danbooru": {

@@ -31,8 +31,8 @@ from typing import Any
 
 from PIL import Image, ImageChops, ImageFilter
 
-from easel.modelpkg import Anchors
-from easel.render import control, library, slots
+from arthouse.modelpkg import Anchors
+from arthouse.render import control, library, slots
 
 #: Sides of an enlarged image are multiples of this, as the image models expect.
 SIDE_STEP = 16
@@ -63,7 +63,7 @@ def cutout_graph(image_name: str, file: str) -> dict:
               "inputs": {"bg_removal_model": ["2", 0], "image": ["1", 0]}},
         "4": {"class_type": "InvertMask", "inputs": {"mask": ["3", 0]}},
         "5": {"class_type": "JoinImageWithAlpha", "inputs": {"image": ["1", 0], "alpha": ["4", 0]}},
-        "6": {"class_type": "SaveImage", "inputs": {"images": ["5", 0], "filename_prefix": "easel"}},
+        "6": {"class_type": "SaveImage", "inputs": {"images": ["5", 0], "filename_prefix": "arthouse"}},
     }
 
 

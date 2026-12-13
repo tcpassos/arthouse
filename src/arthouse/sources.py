@@ -1,12 +1,12 @@
 """Which Civitai model version an installed file is.
 
-A file from Civitai is one version of a model there. easel learns the version id in two
+A file from Civitai is one version of a model there. arthouse learns the version id in two
 ways: from the link, when `install_file` downloaded the file, and from the file's
 SHA-256, which Civitai can look up, for a file that was already on the disk. Either way
 the answer is kept in a small file in the data directory, like `choices.py`, so a render
 can say which Civitai resources it used (see `render/pnginfo.py`).
 
-The file's size is kept with the answer (and its modification time, when easel read the
+The file's size is kept with the answer (and its modification time, when arthouse read the
 file itself): a file of the same name that differs is another file, and the record no
 longer applies. "Civitai does not know this file" is an answer too, and is kept.
 """
@@ -108,7 +108,7 @@ def identify(data_dir: Path, models_dir: Path, folder: str, name: str, *,
                 digest.update(block)
         sha = digest.hexdigest()
         with httpx.Client(transport=transport, timeout=20.0, follow_redirects=True,
-                          headers={"user-agent": "easel"}) as client:
+                          headers={"user-agent": "arthouse"}) as client:
             response = client.get(BY_HASH + sha)
         if response.status_code == 404:
             version = None

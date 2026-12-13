@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from easel import server
-from easel.modelpkg import PackageError, load_package
-from easel.render.client import ComfyUnauthorized, ComfyUnreachable
+from arthouse import server
+from arthouse.modelpkg import PackageError, load_package
+from arthouse.render.client import ComfyUnauthorized, ComfyUnreachable
 
 ONLY_PACKAGE = "anima"
 MODELS = next(p for p in Path(server.__file__).parents if (p / "models" / "anima").is_dir()) / "models"
@@ -30,7 +30,7 @@ class _Client:
 
 @pytest.fixture
 def env(monkeypatch, tmp_path):
-    monkeypatch.setenv("EASEL_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ARTHOUSE_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(server, "_settings", None)
     monkeypatch.setattr(server, "_packages", None)
     naps = []

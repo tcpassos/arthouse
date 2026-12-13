@@ -1,11 +1,11 @@
-"""Which ComfyUI easel talks to, switchable while the server runs.
+"""Which ComfyUI arthouse talks to, switchable while the server runs.
 
-The default comes from `EASEL_COMFYUI_URL`. The `connect` tool overrides it by writing
-a small file in the data directory, so pointing easel at a freshly created cloud pod
+The default comes from `ARTHOUSE_COMFYUI_URL`. The `connect` tool overrides it by writing
+a small file in the data directory, so pointing arthouse at a freshly created cloud pod
 does not need the MCP server restarted, and the choice survives a restart.
 
 Only the address is stored. A credential never is: it comes from the environment
-(`EASEL_COMFYUI_AUTH`) and is attached only to connections that can keep it private.
+(`ARTHOUSE_COMFYUI_AUTH`) and is attached only to connections that can keep it private.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
 class ConnectionError_(ValueError):
-    """A ComfyUI address that easel will not use."""
+    """A ComfyUI address that arthouse will not use."""
 
 
 def normalize(url: str) -> str:
@@ -28,7 +28,7 @@ def normalize(url: str) -> str:
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ConnectionError_(f"'{url}' is not an http(s) URL")
     if parts.username or parts.password:
-        raise ConnectionError_("put no credentials in the URL; set EASEL_COMFYUI_AUTH instead")
+        raise ConnectionError_("put no credentials in the URL; set ARTHOUSE_COMFYUI_AUTH instead")
     if parts.query or parts.fragment:
         raise ConnectionError_("the URL must be the ComfyUI base address, without ?query or #fragment")
     return candidate.rstrip("/")

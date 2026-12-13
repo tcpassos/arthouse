@@ -213,7 +213,7 @@ wheels = [
 ]
 
 [[package]]
-name = "easel"
+name = "arthouse"
 version = "0.3.7"
 source = { editable = "." }
 dependencies = [

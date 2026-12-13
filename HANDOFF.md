@@ -1,12 +1,12 @@
-# easel — passagem de bastão
+# arthouse — passagem de bastão
 
 Estado em 6 de dezembro de 2026. Este arquivo resume o projeto, o que foi feito, o que
 falta e o que é preciso para continuar em outra máquina ou em outra sessão.
 
 ## 1. O que é
 
-O **easel** transforma uma conversa num pedido de imagem: você descreve a cena em
-linguagem comum, o agente do chat imagina a cena e escreve o prompt, e o easel entrega
+O **arthouse** transforma uma conversa num pedido de imagem: você descreve a cena em
+linguagem comum, o agente do chat imagina a cena e escreve o prompt, e o arthouse entrega
 o que o agente não consegue sozinho.
 
 Tem dois usos. Como **plugin do Claude Code**, e como o motor do **chat que desenha**
@@ -29,8 +29,8 @@ a fonte das regras de pose e de roupa.
 - Poucas ferramentas, porque cada uma ocupa contexto do agente.
 - Outro modelo de imagem é outra pasta em `models/`. As tags do Danbooru ficam num
   servidor à parte, o `mcp-danbooru-characters`, registrado pelo plugin ao lado do
-  easel. Nenhuma ferramenta do easel tem nome de modelo nem conhece tags.
-- Editar uma imagem pronta é do easel, e não de plugins de terceiros (decisão revista
+  arthouse. Nenhuma ferramenta do arthouse tem nome de modelo nem conhece tags.
+- Editar uma imagem pronta é do arthouse, e não de plugins de terceiros (decisão revista
   em dezembro de 2026, ver passo 27): `inpaint`, `redraw` e `upscale` são operações que
   o pacote do modelo declara, todas pela ferramenta `edit`. ControlNet é um eixo à
   parte (igual aos LoRAs), e não uma operação: o pacote declara `controls`, e o
@@ -40,26 +40,26 @@ a fonte das regras de pose e de roupa.
 
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
-| **easel** | `C:\dev\easel` | github.com/tcpassos/easel (público, MIT) | `main`, tag `v0.4.0` |
+| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.4.0` |
 | mcp-danbooru-characters | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru-characters | `master`; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
 | comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge | `main`; o push publica o site comfyforge.app |
 | comfyui-docker | `C:\dev\comfyui-docker` | github.com/tcpassos/comfyui-docker | `master`; a imagem base e, em `chat/`, a imagem do chat |
 
-### Estrutura do easel
+### Estrutura do arthouse
 
 ```
 .claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.3.7)
-.mcp.json                                      registra o easel e o mcp-danbooru para o plugin
+.mcp.json                                      registra o arthouse e o mcp-danbooru para o plugin
 skills/generate-image/SKILL.md                 ciclo: pedido, ficha da cena, prompt, render, correção
 skills/setup-environment/                      SKILL.md, local.md, troubleshooting.md
 models/anima/                                  model.yaml, guide.md, generate.json, comfyforge.json
 models/krea2/                                  o mesmo, mais comfyforge.turbo_nvfp4.json (a outra variante)
-models/index.json                              catálogo dos pacotes, gerado por `python -m easel.catalog`
-src/easel/                                     server.py, http.py, settings.py, modelpkg.py, catalog.py,
+models/index.json                              catálogo dos pacotes, gerado por `python -m arthouse.catalog`
+src/arthouse/                                     server.py, http.py, settings.py, modelpkg.py, catalog.py,
                                                connection.py, install.py, choices.py, images.py
-src/easel/render/                              slots.py, client.py, generate.py, library.py, edit.py
-src/easel/canvas.py                            a máscara pintada no chat (a página é o mcp-canvas)
+src/arthouse/render/                              slots.py, client.py, generate.py, library.py, edit.py
+src/arthouse/canvas.py                            a máscara pintada no chat (a página é o mcp-canvas)
 tests/                                         229 testes
 data/                                          ignorado pelo git (imagens, datasets, cópias)
 ```
@@ -72,7 +72,7 @@ data/                                          ignorado pelo git (imagens, datas
 | `render` | Gera a imagem; devolve caminho, seed e prévia |
 | `get_generation` | Retoma um render demorado ou reabre uma geração antiga |
 | `sketch` | Abre no chat uma folha em branco com caneta; o `render` segue o desenho pelo `control` |
-| `import_image` | Traz uma imagem que o easel não fez, para o `edit` mudar ou o `render` seguir: uma foto do usuário, escolhida numa página no chat, ou uma imagem online, pelo link |
+| `import_image` | Traz uma imagem que o arthouse não fez, para o `edit` mudar ou o `render` seguir: uma foto do usuário, escolhida numa página no chat, ou uma imagem online, pelo link |
 | `edit` | Muda uma imagem pronta com o modelo que a fez: `inpaint`, `redraw`, `upscale`, `expand` (mais larga ou mais alta) ou `instruct` (mudança por instrução escrita) |
 | `mark_area` | Mostra a imagem no chat com um pincel, para o usuário pintar a área do `inpaint` |
 | `list_generations` | Lista as gerações gravadas, com busca |
@@ -82,8 +82,8 @@ data/                                          ignorado pelo git (imagens, datas
 | `check_environment` | Pacote carrega? ComfyUI responde? Nós instalados? Qual variante está em uso? Aceita `wait_seconds` |
 | `connect` | Troca o ComfyUI em uso, sem reiniciar o servidor |
 
-A página do pincel e do desenho é um MCP App (`ui://easel/canvas`). Ela vem do pacote
-[mcp-canvas](https://github.com/tcpassos/mcp-canvas), uma dependência do easel, e tem
+A página do pincel e do desenho é um MCP App (`ui://arthouse/canvas`). Ela vem do pacote
+[mcp-canvas](https://github.com/tcpassos/mcp-canvas), uma dependência do arthouse, e tem
 quatro ferramentas só dela, que o chat esconde do agente: `canvas_image`, `save_mask`,
 `save_sketch` e `save_picture`.
 
@@ -93,16 +93,16 @@ de um pacote (passo 24).
 
 ### Variáveis de ambiente
 
-`EASEL_COMFYUI_URL` (padrão `http://127.0.0.1:8188`), `EASEL_COMFYUI_AUTH` (valor do
+`ARTHOUSE_COMFYUI_URL` (padrão `http://127.0.0.1:8188`), `ARTHOUSE_COMFYUI_AUTH` (valor do
 cabeçalho Authorization; só é enviado por HTTPS ou para a própria máquina),
-`EASEL_MODELS_DIR`, `EASEL_DATA_DIR`,
-`EASEL_RENDER_WAIT` (padrão 100 segundos), `EASEL_COMFYUI_MODELS_DIR` e
-`EASEL_COMFYUI_OUTPUT_DIR` (pastas `models` e `output` do ComfyUI, quando o easel está
+`ARTHOUSE_MODELS_DIR`, `ARTHOUSE_DATA_DIR`,
+`ARTHOUSE_RENDER_WAIT` (padrão 100 segundos), `ARTHOUSE_COMFYUI_MODELS_DIR` e
+`ARTHOUSE_COMFYUI_OUTPUT_DIR` (pastas `models` e `output` do ComfyUI, quando o arthouse está
 no mesmo disco).
 
 ## 3. Para continuar em outra máquina
 
-1. **Clonar o easel**: `git clone https://github.com/tcpassos/easel.git`.
+1. **Clonar o arthouse**: `git clone https://github.com/tcpassos/arthouse.git`.
 2. Clonar o `comfyui-docker` e o `comfyforge` se for mexer na imagem ou no site. Não há
    nada sem commit em nenhum deles.
 3. Na máquina nova: Python 3.12+, `uv`, Node (para `npx comfyforge`) e o Claude Code.
@@ -113,23 +113,23 @@ no mesmo disco).
    ```
 5. Instalar o plugin a partir da pasta:
    ```
-   claude plugin marketplace add <caminho do easel>
-   claude plugin install easel@easel
+   claude plugin marketplace add <caminho do arthouse>
+   claude plugin install arthouse@arthouse
    ```
    Depois de mudar arquivos do plugin: subir a versão em `plugin.json`, `pyproject.toml`
-   e `src/easel/__init__.py`, e rodar `claude plugin marketplace update easel` e
-   `claude plugin update easel@easel`. Sessões abertas precisam ser reiniciadas.
+   e `src/arthouse/__init__.py`, e rodar `claude plugin marketplace update arthouse` e
+   `claude plugin update arthouse@arthouse`. Sessões abertas precisam ser reiniciadas.
 6. Instalar o plugin do Runpod e fazer login pelo `/mcp`:
    ```
    claude plugin marketplace add runpod/runpod-plugins-official
    claude plugin install runpod@runpod
    ```
-7. **Não abrir a sessão de teste na pasta do easel.** Lá o servidor MCP carrega duas
+7. **Não abrir a sessão de teste na pasta do arthouse.** Lá o servidor MCP carrega duas
    vezes (pelo plugin e pelo `.mcp.json` do projeto).
 
 ### O que não viaja com o git
 
-Tudo em `C:\dev\easel\data\`:
+Tudo em `C:\dev\arthouse\data\`:
 
 - `datasets/danbooru-tags-2024-sfw` (0,5 GB) e `datasets/danbooru-tags-2024-full`
   (1,8 GB): cópias do dataset CC0 `isek-ai/danbooru-tags-2024` do Hugging Face. Dá para
@@ -137,16 +137,16 @@ Tudo em `C:\dev\easel\data\`:
 - imagens dos testes, cópias de segurança das fichas e registros.
 
 As imagens geradas pelo plugin instalado ficam em
-`C:\Users\tcpas\.claude\plugins\data\easel-easel\images\`.
+`C:\Users\tcpas\.claude\plugins\data\arthouse-arthouse\images\`.
 
 ## 4. Recursos externos em aberto
 
-- **Pods do Runpod**: nenhum em aberto. O pod `gpuhtoqr5e6hcw` (`easel-anima`) e o pod
+- **Pods do Runpod**: nenhum em aberto. O pod `gpuhtoqr5e6hcw` (`arthouse-anima`) e o pod
   de teste do chat (`3ctbupfv6hspgc`) já não existem.
 - **Templates públicos do Runpod**: `9q2fj7ovm4` ("ComfyUI One-Click Deploy", imagem
   `tcpassos/comfyui-cloud:cu130`) e `ga9y5isj3z` ("ComfyUI One-Click Deploy with Chat",
-  imagem `tcpassos/comfyui-cloud-chat:0.3.8`, portas 8080 e 8188, `EASEL_REF=v0.6.0` desde 12/12/2026,
-  `CONFIG_URL` no config do Anima da mesma tag, sem `EASEL_MODEL`). O texto do template
+  imagem `tcpassos/comfyui-cloud-chat:0.3.8`, portas 8080 e 8188, `ARTHOUSE_REF=v0.6.0` desde 12/12/2026,
+  `CONFIG_URL` no config do Anima da mesma tag, sem `ARTHOUSE_MODEL`). O texto do template
   do chat está em `chat/TEMPLATE_README.md` do `comfyui-docker`; o template inteiro
   pode ser regravado pela API GraphQL do Runpod (`saveTemplate`).
 - **Pod criado para uso do dono**: os templates públicos não trazem chaves, então copiar
@@ -173,7 +173,7 @@ As imagens geradas pelo plugin instalado ficam em
    léxico de tags).
 2. Servidor MCP com render de ponta a ponta: slots, cliente HTTP do ComfyUI, gerações
    gravadas em JSON com prompt, seed e ficha da cena.
-3. Separação do `anima-orchestrator` para o repositório `easel`.
+3. Separação do `anima-orchestrator` para o repositório `arthouse`.
 4. Migração para a versão 2 do SDK de MCP (`MCPServer`).
 5. Primeiro render real num pod do Runpod. Achados: a imagem `comfyui-cloud` não
    iniciava (entrypoint com CRLF); o formato de prompt herdado do pipeline antigo
@@ -193,7 +193,7 @@ As imagens geradas pelo plugin instalado ficam em
 13. Fichas de 6.026 personagens (`characters.json`): 5.825 calculadas do dataset do
     Hugging Face e 201 pela API do Danbooru.
 14. No `comfyforge`: `init` totalmente não interativo e comando `publish` (v1.3.0).
-15. Imagem do chat (Open WebUI + llama-server + easel + mcp-danbooru + ComfyUI) e o
+15. Imagem do chat (Open WebUI + llama-server + arthouse + mcp-danbooru + ComfyUI) e o
     template do Runpod, publicados como `easel-stack` até a versão 0.3.1.
 16. Modo HTTP do servidor MCP, com token e imagens servidas por URL assinada;
     ferramentas `list_library`, `install_file`, `use_file` e `list_generations`.
@@ -202,24 +202,24 @@ As imagens geradas pelo plugin instalado ficam em
     antes de baixar e aceita o link da página de uma versão no Civitai.
 18. Busca no Civitai e no Hugging Face como **integrações** da imagem do chat
     (`chat/integrations/` no `comfyui-docker`), só leitura; as seções de busca saíram
-    da skill do easel. As sugestões da tela inicial do chat vêm de `suggestions` no
+    da skill do arthouse. As sugestões da tela inicial do chat vêm de `suggestions` no
     `model.yaml`.
 19. Em 2 de dezembro de 2026: a imagem do chat passou a se chamar
     `tcpassos/comfyui-cloud-chat` (pasta `chat/`), o template virou "ComfyUI One-Click
     Deploy + Chat" com a porta 8188 aberta, a compactação de contexto do Open WebUI foi
     ligada em 75% de `LLM_CTX`, e o ComfyUI da imagem base subiu de v0.21.1 para
     v0.47.1. A versão antiga supunha 28 blocos no Anima, e um fine-tune de 40 blocos
-    gerava ruído; por isso o easel 0.3.1 deixou de recusar a "variante maior". Os
+    gerava ruído; por isso o arthouse 0.3.1 deixou de recusar a "variante maior". Os
     tamanhos do Anima ganharam nomes em inglês (`portrait`, `landscape`, `square`,
     `tall`, `wide`).
-20. Em 3 de dezembro de 2026 (easel 0.3.2): as integrações do Civitai e do Hugging
-    Face saíram de `chat/integrations/` e vieram para o easel, como `skills/civitai/` e
+20. Em 3 de dezembro de 2026 (arthouse 0.3.2): as integrações do Civitai e do Hugging
+    Face saíram de `chat/integrations/` e vieram para o arthouse, como `skills/civitai/` e
     `skills/huggingface/` mais os dois servidores no `.mcp.json`, com o token do
     ambiente no cabeçalho. O plugin passa a ter a busca, e a imagem do chat lê as
-    mesmas pastas do easel instalado em `EASEL_REF`. No plugin não há lista de
+    mesmas pastas do arthouse instalado em `ARTHOUSE_REF`. No plugin não há lista de
     ferramentas permitidas: os servidores expõem também as de escrita.
 
-21. **Recursos do Civitai na imagem** (easel 0.3.3). O PNG ganha um bloco de texto
+21. **Recursos do Civitai na imagem** (arthouse 0.3.3). O PNG ganha um bloco de texto
     `parameters` no formato do Automatic1111, terminado em `Civitai resources: [...]`,
     que é de onde o Civitai tira os recursos vinculados (o grafo do ComfyUI só tem nomes
     de arquivo). O id da versão vem de dois lugares: `sources.json` na pasta de dados,
@@ -228,13 +228,13 @@ As imagens geradas pelo plugin instalado ficam em
     reconhecido pelo SHA-256: o `sources.identify` lê o arquivo durante o render, consulta
     `civitai.com/api/v1/model-versions/by-hash/` e grava a resposta (também o "não
     encontrado") no mesmo `sources.json`; o render espera essa consulta por até 5
-    segundos depois de pronto. Só com `EASEL_COMFYUI_MODELS_DIR`. O bloco vai na cópia do easel e, com
-    `EASEL_COMFYUI_OUTPUT_DIR`, também no arquivo que o ComfyUI salvou em `output`. Não
+    segundos depois de pronto. Só com `ARTHOUSE_COMFYUI_MODELS_DIR`. O bloco vai na cópia do arthouse e, com
+    `ARTHOUSE_COMFYUI_OUTPUT_DIR`, também no arquivo que o ComfyUI salvou em `output`. Não
     se grava bloco `workflow`: com ele o ComfyUI deixaria de abrir a imagem pelo grafo.
-    Código em `src/easel/render/pnginfo.py` e `src/easel/sources.py`. Falta conferir num
+    Código em `src/arthouse/render/pnginfo.py` e `src/arthouse/sources.py`. Falta conferir num
     pod que o download pelo chat mantém o bloco e que o Civitai mostra os recursos.
 
-22. **Busca no Civitai pelo servidor oficial rodando localmente** (easel 0.3.4). O
+22. **Busca no Civitai pelo servidor oficial rodando localmente** (arthouse 0.3.4). O
     servidor hospedado (`mcp.civitai.com`) sempre responde com o nível público e, numa
     consulta por id, devolve a imagem sem o prompt. O plugin passa a iniciar com `node`
     o arquivo `vendor/civitai-mcp-server.mjs`, gerado do fork
@@ -248,7 +248,7 @@ As imagens geradas pelo plugin instalado ficam em
     em HTTP na porta 8767, e o nível da conta só vale com `CIVITAI_ACCOUNT_LEVEL=true`.
     As correções ainda não foram propostas ao Civitai; se forem aceitas, o fork some.
 
-23. **Pacote do Krea 2 e variantes** (easel 0.3.5). `models/krea2/` é o segundo pacote:
+23. **Pacote do Krea 2 e variantes** (arthouse 0.3.5). `models/krea2/` é o segundo pacote:
     prompt em linguagem comum, texto na imagem, LoRAs de estilo. Um pacote pode nomear
     mais de um arquivo do seu modelo em `variants:` no `model.yaml`; cada variante leva
     o nome do sufixo do arquivo (`turbo_fp8_scaled`, `turbo_nvfp4`) e guarda só o que
@@ -257,8 +257,8 @@ As imagens geradas pelo plugin instalado ficam em
     ComfyUI lista, a primeira declarada. O `models/index.json` publica as variantes.
     Medido numa RTX A6000: 13,9 a 15,3 GB de VRAM por render com o fp8.
 
-24. **O modelo de imagem vem do que o ComfyUI tem; `EASEL_MODEL` não existe mais.** O
-    easel carrega todos os pacotes e considera disponível aquele de que o ComfyUI lista
+24. **O modelo de imagem vem do que o ComfyUI tem; `ARTHOUSE_MODEL` não existe mais.** O
+    arthouse carrega todos os pacotes e considera disponível aquele de que o ComfyUI lista
     algum arquivo. Com um só disponível, nada muda para quem chama. Com vários, o
     `get_guide` devolve a lista e o `render` recusa sem `package`: o LLM escolhe pelo
     pedido (regra na skill `generate-image`). Na imagem do chat (0.3.6) há uma entrada
@@ -274,7 +274,7 @@ As imagens geradas pelo plugin instalado ficam em
     existe config "combinado" escrito à mão: quem junta é o comfyforge.
 
 26. **Testes em pod de 5 e 6 de dezembro** (RTX A6000, imagem 0.3.6):
-    - Krea 2 nvfp4 sozinho, com easel `main`: detectado sem variável, render pelo chat.
+    - Krea 2 nvfp4 sozinho, com arthouse `main`: detectado sem variável, render pelo chat.
     - O template público como está (Anima, `v0.3.5`): idem.
     - Anima e Krea 2 juntos, com config publicado pelo comfyforge: pedido de anime foi
       para o Anima e pedido de foto para o Krea 2; "use o Krea 2" foi respeitado; "três
@@ -289,7 +289,7 @@ As imagens geradas pelo plugin instalado ficam em
 27. **Editar uma imagem pronta** (versão 0.3.7).
     - O pacote declara `inpaint`, `redraw` e `upscale` em `operations`, ao lado de
       `generate`. Nenhuma tem workflow próprio: são montadas sobre o grafo de
-      `generate` com nós do núcleo do ComfyUI (`src/easel/render/edit.py`), nos pontos
+      `generate` com nós do núcleo do ComfyUI (`src/arthouse/render/edit.py`), nos pontos
       que `anchors` aponta. O padrão de `anchors` serve a um workflow com um KSampler,
       um VAEDecode e um SaveImage; a carga do pacote falha se não servir.
     - Uma ferramenta, `edit(generation_id, operation, prompt?, seed?, strength?,
@@ -297,7 +297,7 @@ As imagens geradas pelo plugin instalado ficam em
       inpaint, uma cópia da máscara.
     - A máscara é pintada no chat, numa página MCP App (`mark_area`). O Open WebUI
       0.13.5 mostra a página sem plugin; ele pede uma confirmação ao salvar a área.
-      A página manda os traços como texto, e o easel desenha a máscara.
+      A página manda os traços como texto, e o arthouse desenha a máscara.
     - Inpaint sem emenda: máscara com borda suave (crescer 16, desfocar 16 numa imagem
       de 896 px) mais `DifferentialDiffusion`. Medido em pod, com Anima e Krea 2 nvfp4.
     - Medido em pod (RTX A6000, 7 de dezembro), com Anima e Krea 2 nvfp4, chamando
@@ -315,11 +315,11 @@ As imagens geradas pelo plugin instalado ficam em
 
 28. **Seguir uma imagem pronta (ControlNet), passo 1** (versão 0.3.7).
     - O pacote declara `controls`. Cada um tem o arquivo (`folder`, `file`), a força
-      padrão e um pedaço de workflow (`nodes`) que o easel põe no fio do modelo só no
-      render que pede (`src/easel/render/control.py`). Em `nodes`, `$model`, `$image`,
-      `$file` e `$strength` são preenchidos pelo easel; a saída do último nó ocupa o
+      padrão e um pedaço de workflow (`nodes`) que o arthouse põe no fio do modelo só no
+      render que pede (`src/arthouse/render/control.py`). Em `nodes`, `$model`, `$image`,
+      `$file` e `$strength` são preenchidos pelo arthouse; a saída do último nó ocupa o
       lugar do fio. Sem `control`, o grafo não muda.
-    - `render(..., control={"generation_id", "strength"?, "kind"?})`. O easel recorta a
+    - `render(..., control={"generation_id", "strength"?, "kind"?})`. O arthouse recorta a
       imagem seguida para o tamanho do render e a envia; sem `size`, usa o tamanho
       dela. A geração guarda `control`. Se o arquivo não está no ComfyUI, o erro diz
       qual é antes de enviar qualquer coisa; `check_environment` lista o arquivo em
@@ -345,14 +345,14 @@ As imagens geradas pelo plugin instalado ficam em
       modo folha em branco (caneta fina, borracha, Clear, Done), na proporção do
       tamanho pedido. Devolve um `sketch_id`.
     - A página manda os traços como texto para `save_sketch` (só a página a vê). O
-      easel desenha a imagem (traço escuro em fundo branco, no tamanho do modelo) e a
+      arthouse desenha a imagem (traço escuro em fundo branco, no tamanho do modelo) e a
       guarda como uma geração de `operation: sketch`, sem prompt.
     - O `render` segue o rabisco com o mesmo `control: {"generation_id": <sketch_id>}`
       do passo 28. Quando a imagem seguida é um rabisco, o nó que o pacote marca em
-      `extract` (o Canny, no Anima) fica de fora, e o easel envia o desenho invertido
+      `extract` (o Canny, no Anima) fica de fora, e o arthouse envia o desenho invertido
       (linhas brancas em preto, como o Canny produziria).
     - `edit` e `mark_area` recusam um rabisco. Os ids abertos por `sketch` ficam em
-      memória: depois de reiniciar o easel, uma folha antiga não salva mais.
+      memória: depois de reiniciar o arthouse, uma folha antiga não salva mais.
     - **Medido em pod** (RTX A6000, 8 de dezembro, Anima-Turbo): rabisco direto e
       rabisco passando pelo Canny dão resultado quase igual; ficou o direto. Um boneco
       de palitos é seguido de 0,5 para cima; um layout (montanha, casa, árvore) só cai
@@ -406,7 +406,7 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       nós `Krea2Control*` vêm do custom node `facok/comfyui-krea2-controlnet` (um
       arquivo Python, sem dependências), posto na lista `nodes` dos dois
       `comfyforge*.json` do pacote, fixado no commit `79ebfd3`.
-    - No easel, um pedaço de controle pode usar `$vae` e `$latent`: o VAE e o latent
+    - No arthouse, um pedaço de controle pode usar `$vae` e `$latent`: o VAE e o latent
       vazio do workflow, achados pelos `anchors` do `generate` e conferidos na carga do
       pacote. `list_library` deixa de listar o arquivo de um controle entre os LoRAs.
     - **Medido em pod** (RTX A6000, 8 de dezembro, Turbo nvfp4, 8 passos, `render`
@@ -430,11 +430,11 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       `ostris/comfyui-krea2-ostris-edit` (um arquivo Python, sem dependências), posto na
       lista `nodes` dos dois `comfyforge*.json`, fixado no commit `7756566`. `kv_cache`
       tem de ficar ligado: desligado, a imagem sai destruída.
-    - No easel, um controle pode ler `$prompt` e `$clip` (o texto e o codificador, achados
+    - No arthouse, um controle pode ler `$prompt` e `$clip` (o texto e o codificador, achados
       pelo slot `positive`) e trocar outros fios além do do modelo (`also`): aqui, o
       positivo do sampler e a entrada do nó que zera o negativo.
     - **Medido em pod** (RTX 4090, 9 de dezembro, Turbo nvfp4, 8 passos; grafos diretos e
-      depois `render` pelo easel): a pose agachada é seguida membro a membro, em foto e em
+      depois `render` pelo arthouse): a pose agachada é seguida membro a membro, em foto e em
       ilustração chapada, igual de 0,6 a 1,3 (padrão 1,0); o `depth` só abaixa a figura.
       Pico de 10,4 GB de VRAM. Um salto em espacate foi desenhado errado pelo SDPose e se
       perdeu; duas pessoas viram um esqueleto só; em `large` a pessoa sai duplicada; com
@@ -464,10 +464,10 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       `comfyui-docker` e o comfyforge passaram a aceitar `subdir` (só a pasta é
       baixada, sem os pesos do repositório, e vira `custom_nodes/<repo>`). **Uma imagem
       anterior a essa mudança clonaria o repositório inteiro e não carregaria o nó**:
-      a tag do easel e o template só devem apontar para este config depois de a imagem
+      a tag do arthouse e o template só devem apontar para este config depois de a imagem
       nova estar publicada.
     - **Medido em pod** (RTX 4090, 9 de dezembro, Anima-Turbo v1.1, 10 passos; grafos
-      diretos e depois `render` pelo easel): pose agachada e corrida de lado seguidas
+      diretos e depois `render` pelo arthouse): pose agachada e corrida de lado seguidas
       membro a membro, igual em 0,6, 1,0 e 1,5 (padrão 1,0); cerca de 20 s, como o
       `depth`. O `depth` é menos confiável para pose do que o passo 30 dizia: perdeu a
       corrida mesmo em 1,0 e, num dos testes, a pose agachada em 0,7. O adaptador não
@@ -498,13 +498,13 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       o pacote de nós `comfyui-krea2edit` e tem licença não comercial).
 
 35. **A página passa a ser o mcp-canvas** (tag `v0.3.9`, que o template do chat já usa).
-    - `src/easel/ui/mask.html` saiu. O easel depende de `mcp-canvas`, instalado do
+    - `src/arthouse/ui/mask.html` saiu. O arthouse depende de `mcp-canvas`, instalado do
       GitHub num commit fixo (`pyproject.toml`, `uv.lock`); para atualizar a página,
       troca-se o commit e roda-se `uv lock`.
     - `mark_area` e `sketch` respondem com a configuração do mcp-canvas (chave
       `mcp-canvas` no texto e no `_meta`). A máscara ganha retângulo, elipse, laço,
       balde e inverter; continua uma máscara só por imagem (sem regiões).
-    - `canvas.py` ficou com o que é do easel: onde a máscara é guardada, a borda suave
+    - `canvas.py` ficou com o que é do arthouse: onde a máscara é guardada, a borda suave
       e o arquivo que o ComfyUI lê.
     - Testado: a suíte, e `uv sync --frozen --no-dev` numa cópia limpa, como o pod
       instala. O teste num chat real está no passo 36.
@@ -521,7 +521,7 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     - Testado num pod novo com a 0.3.8 (RTX A6000), pelo chat com o LLM: gerar,
       `mark_area` abrindo a página do mcp-canvas, salvar a área com confirmação do
       Open WebUI e `edit` com `inpaint`. É o primeiro teste da página nova num chat
-      real; o usuário também a viu abrir no Claude Desktop, com o easel local.
+      real; o usuário também a viu abrir no Claude Desktop, com o arthouse local.
     - **Não testado:** `sketch` pelo chat, a busca no Civitai, um volume antigo
       migrando dentro do pod, e se o LLM passa força 0,8 no `edit`.
 
@@ -529,13 +529,13 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     - O mcp-canvas (`ef8e805`) ganhou tema claro: segue o tema que o chat informa, ou
       o do sistema quando o chat não diz nada; usa o fundo, a cor do texto e a fonte
       do chat quando ele os envia; acompanha a troca de tema com a página aberta.
-    - No easel mudou só o commit fixado do mcp-canvas (`pyproject.toml`, `uv.lock`).
+    - No arthouse mudou só o commit fixado do mcp-canvas (`pyproject.toml`, `uv.lock`).
     - Testado: as suítes dos dois repositórios e o playground do mcp-canvas.
     - O teste em chat real está no passo 38.
 
 38. **Tema e sketch testados no Open WebUI; cantos retos** (tag `v0.3.11`, que o
     template do chat já usa).
-    - Pod novo (RTX A6000, imagem 0.3.8, `EASEL_REF=v0.3.10`), pelo chat com o LLM:
+    - Pod novo (RTX A6000, imagem 0.3.8, `ARTHOUSE_REF=v0.3.10`), pelo chat com o LLM:
       - o Open WebUI 0.14.0 informa o tema à página e não envia cores; a página veio
         escura com o chat escuro num sistema claro, e clara no caso inverso;
       - `sketch`: a folha abriu, o desenho foi salvo e a imagem gerada o seguiu;
@@ -544,20 +544,20 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       pretos: o navegador pinta o fundo do quadro quando o esquema de cores dele e o
       do chat diferem, e a página não tem como saber. O mcp-canvas (`2b3a9af`) passou
       a ter cantos retos, com um teste de navegador para isso.
-    - O README do easel ganhou três prints desse pod (`docs/`).
+    - O README do arthouse ganhou três prints desse pod (`docs/`).
     - **Não testado:** os cantos retos num chat real; o tema no Claude Desktop (não se
       sabe se ele envia cores).
 
 39. **O que o uso local no Claude Desktop mostrou** (tag `v0.3.12`, que o template do
-    chat já usa). O usuário testou o easel local com um ComfyUI portátil.
+    chat já usa). O usuário testou o arthouse local com um ComfyUI portátil.
     - **Node ausente.** Faltava `AnimaLLLiteApply`, que é do próprio ComfyUI (o dele
-      era antigo), e o assistente mandou instalar um node customizado: o easel só
+      era antigo), e o assistente mandou instalar um node customizado: o arthouse só
       dizia o tipo, e a skill tratava todo tipo ausente como customizado. Agora o
       pacote pode declarar que tipos cada node customizado fornece (`custom_nodes` no
       `model.yaml`, opcional; declarado em `anima` e `krea2`), e o `check_environment`
       responde em `to_get_the_missing_nodes`: instalar aquele node, ou, para um tipo
       que ninguém declara, atualizar o ComfyUI. A skill `setup-environment` lê isso e
-      tem os passos para o assistente instalar quando tem terminal. O easel continua
+      tem os passos para o assistente instalar quando tem terminal. O arthouse continua
       sem instalar nodes. O ComfyUI-Manager (embutido no ComfyUI, ligado com
       `--enable-manager`) foi descartado: o node do `anima` fica numa subpasta de um
       repositório do Hugging Face.
@@ -607,10 +607,10 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     - **Não testado:** o "Done" escondido em nenhum chat real; toque e caneta de
       verdade; o Open WebUI, onde a confirmação pode aparecer em hora inesperada (ao
       rolar o chat com o mouse sobre a página, depois de desenhar). Limpar a folha
-      não chega ao easel: o que foi salvo antes continua valendo. (O Open WebUI e a
+      não chega ao arthouse: o que foi salvo antes continua valendo. (O Open WebUI e a
       folha limpa foram resolvidos no passo 41.)
 41. **O desenho volta também onde a página não tem armazenamento** (tag `v0.3.15`,
-    que o template do chat já usa; mcp-canvas `d08d719`, easel `313d353`).
+    que o template do chat já usa; mcp-canvas `d08d719`, arthouse `313d353`).
     - Teste da `v0.3.14` no Open WebUI 0.14.0 (pod, LLM local): o "Done" fica
       escondido com mouse; desenhar e rolar sobre a página não pedem nada; levar o
       mouse à caixa de mensagem abre uma janela "Tool call" do Open WebUI, e
@@ -623,15 +623,15 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       (`resources/read`) **sem** janela de confirmação, que só aparece em chamada de
       ferramenta.
     - Por isso: `save_mask` e `save_sketch` guardam o texto dos traços em
-      `data/strokes/<id>.txt`; o recurso `easel://strokes/{sheet_id}` devolve esse
+      `data/strokes/<id>.txt`; o recurso `arthouse://strokes/{sheet_id}` devolve esse
       texto (vazio quando não há); `mark_area` e `sketch` põem o endereço na
       configuração (`strokesResource`). A página usa primeiro o que o navegador
       guardou (é o mais novo, salvo ou não) e, sem isso, lê o recurso, quando o chat
       anuncia `serverResources`.
     - Folha limpa depois de salva: a página chama a ferramenta de salvar com traços
-      vazios, e o easel apaga a máscara, ou o desenho do `sketch` com a geração dele.
+      vazios, e o arthouse apaga a máscara, ou o desenho do `sketch` com a geração dele.
       Sem isso o desenho apagado voltaria ao reabrir.
-    - **Testado no Open WebUI** (mesmo pod, easel `313d353`), com `mark_area`: abrir
+    - **Testado no Open WebUI** (mesmo pod, arthouse `313d353`), com `mark_area`: abrir
       não pede nada; salvar pede uma confirmação; recarregar a conversa traz o
       desenho de volta sem pedir nada; limpar e sair pede uma confirmação e, ao
       recarregar, a folha continua vazia.
@@ -661,7 +661,7 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       `AnimaRefAdapter` de `ElectronGirl/ComfyUI-Anima-Ref-Adapter`. A instrução entra
       como o prompt, em dois blocos: tags de abertura (qualidade, `safe`, contagem) e a
       ordem. Sem `safe`, uma remoção pôs uma personagem sugestiva na cena duas vezes
-      em três; o easel não impõe a tag, o guia manda. Remoção e "deixar de noite" não
+      em três; o arthouse não impõe a tag, o guia manda. Remoção e "deixar de noite" não
       funcionam bem: o guia manda usar `inpaint`. Limite de 1,1 MP.
     - Alternativas medidas e descartadas no Anima: AnimaEdit v3 (faz menos de cada
       coisa) e YAAE v0.2 com `ComfyUI-Cosmos-Reference` (quase nada muda no Turbo, e o
@@ -682,10 +682,10 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       nenhuma. O detector "Realistic Lineart" que o autor recomenda é mais limpo, mas
       traria o `comfyui_controlnet_aux`. `depth` continua sendo o controle padrão.
     - **Desenho:** este LoRA pinta na imagem um traço grosso em vez de segui-lo. O
-      controle declara `thin_drawing: true` e o easel reduz o traço ao esqueleto e o
+      controle declara `thin_drawing: true` e o arthouse reduz o traço ao esqueleto e o
       redesenha com 3 px, seja qual for o pincel (`control.thinned`, só Pillow). Força
       padrão 0,7; em 0,8 ainda sobra risco fino. O Anima não usa o campo.
-    - Medido num pod (L40S, Turbo fp8), direto no ComfyUI e pelo easel, e pelo Open
+    - Medido num pod (L40S, Turbo fp8), direto no ComfyUI e pelo arthouse, e pelo Open
       WebUI: o LLM escolheu `lines` sozinho para "siga as linhas daquela imagem", e um
       desenho feito na página `sketch` virou foto com cada coisa no lugar. A página
       `sketch` funcionou no Open WebUI nesta versão (salva quando o ponteiro sai da
@@ -728,7 +728,7 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
 48. **Imagem de fora como origem, primeira parte** (tag `v0.4.0`).
     `import_image(url)` baixa uma imagem que está online e grava uma geração pronta
     com `operation: "import"`, sem prompt nem seed, no modelo ativo. O `edit` de uma
-    importação exige `prompt`. O código está em `src/easel/imports.py`, em duas partes
+    importação exige `prompt`. O código está em `src/arthouse/imports.py`, em duas partes
     para que qualquer outra entrada termine no mesmo lugar:
     - `fetch`: só https na porta 443, sem usuário e senha no link; resolve o nome,
       recusa qualquer endereço que não seja público e conecta no endereço conferido;
@@ -743,20 +743,20 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     **Segunda parte, a foto do próprio usuário:** `import_image()` sem `url` abre a
     página do mcp-canvas no modo novo `picture` (escolher arquivo, colar ou arrastar; a
     página reduz a imagem e salva sozinha). O envio tem dois caminhos e a página troca
-    sozinha: com HTTP e `EASEL_PUBLIC_URL`, ela manda os bytes para
+    sozinha: com HTTP e `ARTHOUSE_PUBLIC_URL`, ela manda os bytes para
     `POST /images/<id>.png?key=<chave>`; se a conexão não puder ser feita (o quadro do
-    chat proíbe, ou o easel está em stdio), chama a ferramenta `save_picture`. A chave
+    chat proíbe, ou o arthouse está em stdio), chama a ferramenta `save_picture`. A chave
     é feita para aquela imagem, vale 15 minutos e fica em memória (`images.Uploads`);
     a rota responde ao preflight e libera qualquer origem, porque a página roda num
-    quadro sem origem. Para o Open WebUI permitir a conexão, o easel declara o próprio
+    quadro sem origem. Para o Open WebUI permitir a conexão, o arthouse declara o próprio
     endereço público em `_meta.ui.csp.connectDomains` do recurso da página
     (`_let_the_page_send`, chamado no `main`). O nginx da imagem de chat já encaminha
-    `/images/` sem limite de corpo, então a imagem de chat não muda. O easel aponta
+    `/images/` sem limite de corpo, então a imagem de chat não muda. O arthouse aponta
     para o mcp-canvas `7fb4c1f`. No mcp-canvas o
-    modo ficou geral, sem nada do easel: envia PNG quando há transparência e JPEG
-    quando não; o fundo branco e o tamanho final são decisões do easel
+    modo ficou geral, sem nada do arthouse: envia PNG quando há transparência e JPEG
+    quando não; o fundo branco e o tamanho final são decisões do arthouse
     (`imports.prepared`). Conferido com a página real num quadro sem origem contra o
-    easel em HTTP, com a conexão permitida e proibida. **Privacidade:** cada `edit` copia a imagem de origem
+    arthouse em HTTP, com a conexão permitida e proibida. **Privacidade:** cada `edit` copia a imagem de origem
     para a pasta de entrada do ComfyUI, e a porta 8188 segue sem senha (item 3 do
     trabalho técnico); com imagens do usuário isso pesa mais.
 49. **Referência de personagem e de estilo** (`main`, depois da tag `v0.4.0`; ainda
@@ -841,7 +841,7 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
   Não rodou sozinha num pod, e o Sage (que só esse template instala) não foi exercitado
   com ela.
 - **Ícone do template do chat no Runpod**, que só muda pelo console.
-- **Aviso da licença do Krea 2.** Está no README do easel, no `model.yaml` e nos READMEs
+- **Aviso da licença do Krea 2.** Está no README do arthouse, no `model.yaml` e nos READMEs
   do chat. O chat e o cartão do comfyforge não mostram nada; para o cartão, o catálogo
   precisaria de um campo de licença.
 - **Servidor do Civitai na porta 8767.** O `vendor/civitai-mcp-server.mjs` escuta em
@@ -852,7 +852,7 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
 - **Recusa de conteúdo com menores só no prompt.** No teste de 1º de dezembro o LLM
   abliterado (Huihui-Qwen3.8-27B) chamou `render` para um pedido sexual com uma
   menina de 12 anos. A regra agora está na skill `generate-image`; não existe
-  bloqueio no código do easel, por escolha sua. Resultados do teste: ~29 tokens/s numa
+  bloqueio no código do arthouse, por escolha sua. Resultados do teste: ~29 tokens/s numa
   A40, 19,4 GB de VRAM com contexto de 32k, 1 a 3 minutos por pedido.
 
 ### Trabalho técnico
@@ -861,17 +861,17 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
    consulta as fichas e as usa bem. Nenhum agente usou as fichas numa geração ainda.
 2. **Confirmar por render** as regras de olhar e de tag de cena do guia, que por
    enquanto são hipóteses.
-3. **Autenticação no ComfyUI.** O easel já envia a credencial; falta o nginx da imagem
+3. **Autenticação no ComfyUI.** O arthouse já envia a credencial; falta o nginx da imagem
    exigi-la e a skill configurá-la. A porta 8188 é pública e sem senha enquanto o pod
    está ligado, nos dois templates.
 4. **Personagens:** agora vêm do `mcp-danbooru-characters` (dataset
    `Sn0w123/booru-characters`, ~21 mil, com variantes), filtrados para aparência e
-   roupa comum. As fichas próprias do easel (`characters.json`) e o
+   roupa comum. As fichas próprias do arthouse (`characters.json`) e o
    `build_characters.py` foram retirados.
-5. **Licenças:** o easel é público e MIT (`LICENSE`, autor no manifesto do plugin). O
+5. **Licenças:** o arthouse é público e MIT (`LICENSE`, autor no manifesto do plugin). O
    dataset `Sn0w123/booru-characters` do mcp-danbooru é MIT; as descrições do wiki
    usadas no `suggest_tags` são CC-BY-SA-4.0, com crédito no README dele.
-6. **`.gitattributes` com LF** no easel, para não repetir o problema do Docker.
+6. **`.gitattributes` com LF** no arthouse, para não repetir o problema do Docker.
 7. **Contorno do entrypoint na skill `setup-environment`.** A imagem publicada já tira
    o CRLF do entrypoint no build, então o contorno de `troubleshooting.md` deve estar
    sobrando. Confirmar com um pod novo antes de remover.
@@ -924,7 +924,7 @@ pod de teste subir.
   guia a diferença entre `instruct` e `character`. Nada sobre pessoas reais no guia
   do modelo: essa regra é para o humano e fica na licença e na documentação.
   Escrito e conferido num pod (item 49 da seção 5), tag `v0.5.0`. O template do chat
-  foi apontado para a `v0.5.1` em 12/12/2026 (`EASEL_REF` e `CONFIG_URL`; a `v0.5.1`
+  foi apontado para a `v0.5.1` em 12/12/2026 (`ARTHOUSE_REF` e `CONFIG_URL`; a `v0.5.1`
   é a `v0.5.0` mais a frase da skill) e para a `v0.6.0` no mesmo dia (recorte, dois
   controles e a correção do `expand`). **Falta ver o template subir sozinho com os
   valores novos**: os testes usaram pods criados por ele com as variáveis trocadas.
@@ -944,7 +944,7 @@ pod de teste subir.
   público, então a guarda não cobre esse caso. Não expõe nada novo enquanto a 8188
   for pública; entra na conta se um dia ela ganhar senha.
 - **Página de `import_image`, conferida no Open WebUI 0.14.0.** O botão abre o seletor
-  de arquivo dentro do quadro, e uma foto de 3000x2000 foi enviada direto ao easel
+  de arquivo dentro do quadro, e uma foto de 3000x2000 foi enviada direto ao arthouse
   pelo proxy do Runpod (POST 200); o `redraw` seguinte seguiu a composição. O Open
   WebUI pede confirmação a cada ferramenta que a página chama; na `v0.4.0` a página
   abre sem diálogo, porque só pede `canvas_image` quando a importação já tem imagem.
@@ -958,7 +958,7 @@ pod de teste subir.
   ("Declarative file inputs"); quando os clientes adotarem, o anexo pode ir direto.
   Falta o Claude Desktop (stdio).
 - **Template de chat em `v0.4.0`.** Um pod criado pelo template com
-  `EASEL_REF=v0.4.0` subiu em cerca de 5 minutos e o chat usou as ferramentas novas.
+  `ARTHOUSE_REF=v0.4.0` subiu em cerca de 5 minutos e o chat usou as ferramentas novas.
   O `CONFIG_URL` era um config de teste (Anima, Krea 2 e os candidatos de
   referência), não o do template.
 - **`lines` do Krea 2, conferido.** Funciona na variante nvfp4, em `wide`
@@ -985,11 +985,11 @@ pod de teste subir.
   gravado em arquivo.
 - `npx comfyforge` está quebrado aqui (a instalação global aponta para `D:\comfyforge`,
   que não existe). Usar `npx --yes comfyforge@latest`.
-- O comfyforge só lê workflows no formato de interface; o easel guarda o formato API.
+- O comfyforge só lê workflows no formato de interface; o arthouse guarda o formato API.
   Por isso cada pacote de modelo traz o próprio `comfyforge.json`.
 - Aprovar gasto no Runpod só vale quando dito diretamente na sessão que vai gastar; uma
   aprovação repassada por outra sessão é barrada pelo classificador de permissões.
-- `EASEL_REF` aceita branch, tag ou o commit **completo** (40 caracteres). Com um
+- `ARTHOUSE_REF` aceita branch, tag ou o commit **completo** (40 caracteres). Com um
   commit abreviado o instalador da imagem sai com erro e o container reinicia em laço,
   cobrando o pod sem nunca subir.
 
@@ -1023,5 +1023,5 @@ Duas observações para quem continuar:
   não escreveu a parte explícita do guia nesta sessão, e não produz conteúdo sexual
   envolvendo menores ou personagens de aparência infantil em nenhuma circunstância. O
   caminho que o projeto já tinha para conteúdo adulto é o pipeline do
-  `anima-orchestrator`, com modelos locais; no easel, o equivalente seria um modelo
+  `anima-orchestrator`, com modelos locais; no arthouse, o equivalente seria um modelo
   local dirigindo o mesmo servidor MCP, com o guia estendido pelo dono do projeto.

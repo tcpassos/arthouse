@@ -4,7 +4,7 @@ A tool that lets a person choose a package (comfyforge's editor) reads this one 
 instead of walking the folders and parsing YAML. It is generated from each package's
 `model.yaml` and comfyforge config, never edited by hand:
 
-    python -m easel.catalog
+    python -m arthouse.catalog
 
 A test fails when the file is out of date.
 """
@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from easel.modelpkg import ModelPackage, list_packages, load_package
+from arthouse.modelpkg import ModelPackage, list_packages, load_package
 
 INDEX_FILE = "index.json"
 

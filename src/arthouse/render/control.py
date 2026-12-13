@@ -1,11 +1,11 @@
 """Make a new image follow the shapes of an earlier one.
 
 A package declares each control it has under `controls`: the file that does it and a
-small piece of workflow (`nodes`) that easel puts on the model wire for the one render
+small piece of workflow (`nodes`) that arthouse puts on the model wire for the one render
 that asks for it. With no control asked for, the graph is unchanged.
 
 In `nodes`, an input may be a link to another node of the piece (`[key, output]`) or
-one of the values easel fills in: `$model` (the wire being replaced), `$image` (the
+one of the values arthouse fills in: `$model` (the wire being replaced), `$image` (the
 earlier image, already at the size of the render), `$file`, `$strength` (a piece that
 works at one setting leaves it out, and the caller is then refused one), and what the
 piece reads off the workflow: `$vae` and `$latent` (the VAE and the empty latent,
@@ -26,7 +26,7 @@ from typing import Any
 
 from PIL import Image, ImageFilter, ImageMorph, ImageOps
 
-from easel.render import library, slots
+from arthouse.render import library, slots
 
 PLACEHOLDERS = ("$model", "$image", "$file", "$strength", "$vae", "$latent",
                 "$prompt", "$clip")

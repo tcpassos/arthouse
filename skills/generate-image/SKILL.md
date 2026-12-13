@@ -6,7 +6,7 @@ description: Turn a user's idea into a finished illustration through their own C
 # Generate an image from an idea
 
 You take a person's idea, decide what the picture actually shows, write the prompt the
-image model needs, render it, look at the result, and fix what is off. The `easel` MCP
+image model needs, render it, look at the result, and fix what is off. The `arthouse` MCP
 server gives you the model's prompt rules and does the rendering; the thinking is yours.
 
 Work in this order. Do not skip step 3.
@@ -25,7 +25,7 @@ When more than one image model is installed, `get_guide` returns the list of the
 instead. Choose by the request: the model the user named, else the one whose
 description fits what they asked for; ask only when neither tells. Call `get_guide`
 again with `package` set to it, and pass the same `package` to `render` and to every
-other easel tool for that image. Say which model you used. Each model has its own
+other arthouse tool for that image. Say which model you used. Each model has its own
 guide: when a later request suits another model, read that model's guide first.
 Everything about tags, prompt structure and negative prompts comes from that guide,
 never from memory of other models.
@@ -114,7 +114,7 @@ install it:
    output, needs a clear yes first, unless the user picked it from a list you showed
    them. Never install a file the user did not ask for.
 3. Call `install_file` with the link and `kind` set to the LoRA kind from `get_guide`.
-   Do not pass a token: easel reads tokens from its own environment. Never ask the user
+   Do not pass a token: arthouse reads tokens from its own environment. Never ask the user
    to paste one into chat.
 4. On `installed`, pass the returned `file` in `params` as with any listed LoRA. On
    `refused`, tell the user the reason it gives and stop; do not try another link or
@@ -128,7 +128,7 @@ link, or a file already in `list_library`):
 
 1. **Only the same model family.** `get_guide` names the active model. A file from
    another family (SDXL, Flux, Illustrious next to Anima, say) does not work with this
-   workflow and prompt guide; say so instead of trying. easel also checks the weights and
+   workflow and prompt guide; say so instead of trying. arthouse also checks the weights and
    refuses such a file.
 2. **From a link:** the same rule as for a LoRA (its step 2), then call `install_file` with
    `kind` set to the model kind from `get_guide`. Report `checked_against`: when it says
@@ -239,7 +239,7 @@ the operations `get_guide` lists for the model:
 - **"Edit this photo of mine" / "same pose as this picture" / "change this image:
   <link>":** the image is not one you rendered, so bring it in with `import_image`.
   For a picture the user has (also one they attached to the chat: an attachment
-  reaches you, not easel), call it with nothing: a page appears where they choose the
+  reaches you, not arthouse), call it with nothing: a page appears where they choose the
   file. Ask them to choose it, and when they say it is there call `get_generation`
   with the id to see it. For an image that is online, pass the address of the image
   file as `url`. Then use the `generation_id` with `edit`, or with `render` and

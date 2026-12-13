@@ -1,10 +1,10 @@
-# Image capabilities easel does not have yet
+# Image capabilities arthouse does not have yet
 
-A survey made on 11 December 2026 of what a chat cannot ask easel for today, how
+A survey made on 11 December 2026 of what a chat cannot ask arthouse for today, how
 other projects offer each thing, and what could carry it here. It is a starting point
 for deciding what to build, not a plan anyone has committed to.
 
-**Nothing below was rendered.** It comes from reading easel, ComfyUI (v0.47.1, the
+**Nothing below was rendered.** It comes from reading arthouse, ComfyUI (v0.47.1, the
 version the image pins, and master), model pages and repositories. Every candidate has
 to be measured on a real ComfyUI before it goes into a package, as
 [Adding an image model](adding-a-model.md) describes. Where a claim was not checked at
@@ -15,12 +15,12 @@ its source it says so.
 | # | Capability | Where it would enter | New files or nodes | Effort |
 |---|---|---|---|---|
 | 1 | [Several variations in one call](#1-several-variations-in-one-call) | not built: the skill asks for N renders | none | — |
-| 2 | [Expand the image](#2-expand-the-image) | `edit(id, "expand")`, built by easel | none at first | S |
+| 2 | [Expand the image](#2-expand-the-image) | `edit(id, "expand")`, built by arthouse | none at first | S |
 | 3 | [Character reference](#3-character-and-style-reference) | built: the control kind `character` | one file for Anima, none for Krea 2 | done |
 | 4 | [Style reference](#3-character-and-style-reference) | built: the control kind `style` | one file per model; a node for Anima | done |
 | 5 | [An image of the user's as the source](#4-an-image-of-the-users-as-the-source) | a new tool and page | none | M |
 | 6 | [Transparent background](#5-transparent-background) | built: `edit(id, "cutout")` | one file, core nodes | done |
-| 7 | [Redo faces automatically](#6-redo-faces-automatically) | `edit(id, "detail")`, built by easel | a detector file, core nodes | M |
+| 7 | [Redo faces automatically](#6-redo-faces-automatically) | `edit(id, "detail")`, built by arthouse | a detector file, core nodes | M |
 | 8 | [More than one control](#7-more-than-one-control) | built: `control` takes a list of two | none | done for Anima |
 | 9 | [A prompt for each region](#8-a-prompt-for-each-region) | not built: one prompt already places each subject | none | — |
 
@@ -50,7 +50,7 @@ WebUI 0.14.0 showed the four images together when the answer ended, so a `count`
 would not show any of them sooner. The skill says how to ask for several of the same.
 
 Not ComfyUI's `batch_size` either: it draws the noise of every image from one seed, so
-the second image cannot be made again from a seed, and easel's record, preview and
+the second image cannot be made again from a seed, and arthouse's record, preview and
 `edit` only know `images[0]`.
 
 ## 2. Expand the image
@@ -63,7 +63,7 @@ how the new area is pre-filled. ComfyUI core has `ImagePadForOutpaint`.
 
 **Status.** Built and measured on both packages: see "Measured".
 
-**For easel.** A new operation built by easel, `edit(id, "expand", sides=[…])`, with a
+**For arthouse.** A new operation built by arthouse, `edit(id, "expand", sides=[…])`, with a
 fixed amount like Fooocus: 30% of the picture for each side, on the 16 px grid. It is
 the `inpaint` graph on a larger canvas filled with the picture's edge, with all the
 new area as the mask and the paint fading 64 px into the old picture. The caller
@@ -124,7 +124,7 @@ set `beside`, and Ostris's style reference with `kv_cache` on, both with no
 strength. The reference is cropped to the render's shape like any control: whole or
 cropped measured alike. Checked through the chat on a pod at tag `v0.5.0`.
 
-**For easel.** Two new control kinds. The one change to the server beyond their line
+**For arthouse.** Two new control kinds. The one change to the server beyond their line
 in `_CONTROL_HELP`: a control whose piece does not use `$strength` takes none.
 
 | Kind | What it would promise |
@@ -136,7 +136,7 @@ Candidates, each one a file and a piece of workflow that fits the control contra
 
 | Model | Kind | Candidate | Node | Notes |
 |---|---|---|---|---|
-| Anima | `character` | [AnticPan/Anima-Role-Ref-KV](https://huggingface.co/AnticPan/Anima-Role-Ref-KV) v2.0, 264 MB | `AnimaRoleRefKVApply`, already installed | It is a character-reference adapter first; easel uses only its pose input today. The author recommends v2.0 for character alone |
+| Anima | `character` | [AnticPan/Anima-Role-Ref-KV](https://huggingface.co/AnticPan/Anima-Role-Ref-KV) v2.0, 264 MB | `AnimaRoleRefKVApply`, already installed | It is a character-reference adapter first; arthouse uses only its pose input today. The author recommends v2.0 for character alone |
 | Anima | `character`, `style` | [SnapRef v2s](https://huggingface.co/0ppxnhximxr/snapref-v2s), 543 MB | its own `SnapRef` node (new) | One file with modes `cs`, `char` and `style`. The style mode is a preview |
 | Anima | `character` | SnapRef v2a, 382 MB | `AnimaRefAdapter`, already installed | No style mode through this node |
 | Krea 2 | `style` | [ostris/krea2_turbo_style_reference](https://huggingface.co/ostris/krea2_turbo_style_reference), 457 MB | Ostris nodes, already installed | Trained on Turbo; 1–2 images. Whether `kv_cache` should be on is not stated |
@@ -147,7 +147,7 @@ pose until [7](#7-more-than-one-control)); the reference is cropped to the shape
 render; neither kind may be first in the file, since the first is the default.
 
 **Risks.** The Anima adapters were tested by their authors on the base model with
-CFG around 4. easel runs Anima-Turbo at CFG 1, where a reference that lives only in
+CFG around 4. arthouse runs Anima-Turbo at CFG 1, where a reference that lives only in
 the positive pass may weigh less. The Anima files and Identity Edit are non-commercial.
 
 **Measured** (L40S, 11 December 2026; each candidate as one more control kind in a
@@ -188,20 +188,20 @@ Not measured: two references at once, and more than one seed for most rows.
 
 ## 4. An image of the user's as the source
 
-**The gap.** `edit` and `control` take only a `generation_id`: an image easel made, or
+**The gap.** `edit` and `control` take only a `generation_id`: an image arthouse made, or
 a drawing from `sketch`. A photo attached in the chat cannot be edited or followed.
 Everything else on this page gets more useful once this exists.
 
 **Status.** Written as one tool, `import_image`: with `url` it brings in an image that
 is online (design D below, with the guards); without it, a page lets the user give a
 file (design A; the page is mcp-canvas's `picture` mode). Both end in the same core.
-What A needed beyond this table: the page's frame may connect only to hosts easel
-declares, so easel declares its public address on the page's resource; the picture
-goes to `POST /images/<id>.png?key=`, the one prefix that reaches easel from the
+What A needed beyond this table: the page's frame may connect only to hosts arthouse
+declares, so arthouse declares its public address on the page's resource; the picture
+goes to `POST /images/<id>.png?key=`, the one prefix that reaches arthouse from the
 browser in the chat image, with a key made for that picture and kept in memory; and
-where the page cannot connect (the frame forbids it, or easel runs over stdio) it
+where the page cannot connect (the frame forbids it, or arthouse runs over stdio) it
 hands the picture to a tool of its own instead, without being told to. Checked with
-the real page in a frame with no origin against easel over HTTP, both ways. Seen inside Open WebUI
+the real page in a frame with no origin against arthouse over HTTP, both ways. Seen inside Open WebUI
 0.14.0 on a pod: the file chooser, a drop and a paste by hand all work, and a URL is
 fetched from real hosts. When a chat starts with the picture attached, the local LLM
 opens the import page and asks for the picture again, which is the right thing: the
@@ -233,7 +233,7 @@ and an import has none).
 
 | | How | Both clients | Notes |
 |---|---|---|---|
-| A | A page (an mcp-canvas "import" mode: pick, paste or drop) that posts the file straight to easel on a signed one-use URL, like `/images/` | Yes, if easel is reachable from the browser | The recommended one. Needs an upload route, a size cap, a check of the bytes |
+| A | A page (an mcp-canvas "import" mode: pick, paste or drop) that posts the file straight to arthouse on a signed one-use URL, like `/images/` | Yes, if arthouse is reachable from the browser | The recommended one. Needs an upload route, a size cap, a check of the bytes |
 | B | The page sends base64 through its tool call | Poor in Open WebUI (the dialog) | Only after shrinking the image hard |
 | C | `import_image(file_id)`, fetched from Open WebUI's files API | Open WebUI only | Small; needs an API key and a setting changed |
 | D | `import_image(url)` | Yes, for images already online | Fetching a URL the model gives is a risk to guard (private addresses, redirects, size) |
@@ -255,9 +255,9 @@ with no sampler; the result keeps the source's prompt, seed and size; the previe
 shows the cut over grey squares; a cut-out takes no further `edit`. Not yet run on a
 pod as written.
 
-**For easel.** ComfyUI core already has it (`comfy_extras/nodes_bg_removal.py`):
+**For arthouse.** ComfyUI core already has it (`comfy_extras/nodes_bg_removal.py`):
 `LoadBackgroundRemovalModel` and `RemoveBackground`, then `InvertMask` and
-`JoinImageWithAlpha`. A new operation built by easel, `edit(id, "cutout")`, with no
+`JoinImageWithAlpha`. A new operation built by arthouse, `edit(id, "cutout")`, with no
 sampler; the package declares the file.
 
 | File | Size | Licence | For |
@@ -267,7 +267,7 @@ sampler; the package declares the file.
 
 "Generate it transparent" is then a render on a plain background followed by `cutout`.
 
-**What easel has to change.** A graph that is not built on the `generate` workflow; a
+**What arthouse has to change.** A graph that is not built on the `generate` workflow; a
 preview that shows the cut (today it converts to RGB, which would show the image
 uncut); later edits of a cut-out either keep the alpha or are refused.
 
@@ -286,13 +286,13 @@ whether Open WebUI shows the transparency.
 crop with padding, sample at a low strength, paste back. They depend on ultralytics
 (AGPL) or are GPL, and bring large dependencies.
 
-**For easel.** Detection with core nodes, cropping and pasting in easel with Pillow:
+**For arthouse.** Detection with core nodes, cropping and pasting in arthouse with Pillow:
 
 1. A small detection graph that ends in an image of the mask.
-2. easel finds the regions; with none, it says so.
+2. arthouse finds the regions; with none, it says so.
 3. For each one, the existing `inpaint` path on a padded crop enlarged to about 1 MP,
    at a strength near 0.4.
-4. easel scales the result back and pastes it with a soft edge.
+4. arthouse scales the result back and pastes it with a soft edge.
 
 Detectors in core: `SAM3_Detect` with the word "face"
 ([Comfy-Org/sam3.1](https://huggingface.co/Comfy-Org/sam3.1), 1.75 GB, Meta's SAM
@@ -328,7 +328,7 @@ lists under `control_pairs` the pairs measured to work; any other two are refuse
 Anima lists `lines` with `depth` and `depth` with `pose`; Krea 2 lists none. Not yet
 run on a pod as written.
 
-**For easel.** `control` also accepts a list. The code that places a control can
+**For arthouse.** `control` also accepts a list. The code that places a control can
 already be run twice; what is missing is the argument, the record, and one generic
 rule: refuse two controls whose `also` name the same wire. That rule covers the known
 collision without naming a model: on Krea 2, `pose` and `lines` both replace the
@@ -348,7 +348,7 @@ rows or columns; its author says that covers most uses. Regional Prompter's tabl
 lists Anima and Krea 2 as supported. Krita AI Diffusion has region layers, each with a
 prompt.
 
-**For easel.** `render(regions=[{"area": "left", "prompt": …}])` with named areas, so
+**For arthouse.** `render(regions=[{"area": "left", "prompt": …}])` with named areas, so
 it works by text in any chat. Built with core `ConditioningSetMask` and
 `ConditioningCombine`: the sampler handles masked prompts for any model, and still
 does at CFG 1. Each region is one more pass of the model.

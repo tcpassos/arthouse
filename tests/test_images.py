@@ -4,7 +4,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from easel import images
+from arthouse import images
 
 KEY = images.signing_key("test-token-0123456789abcdef")
 
@@ -86,6 +86,6 @@ async def test_a_url_from_before_the_short_signature_still_opens(tmp_path):
     old = images._sign_v1(saved.name, KEY)
     assert len(old) == 32
     transport = httpx.ASGITransport(app=images.ImageRoute(tmp_path, KEY))
-    async with httpx.AsyncClient(transport=transport, base_url="http://easel.test") as client:
+    async with httpx.AsyncClient(transport=transport, base_url="http://arthouse.test") as client:
         assert (await client.get(f"/images/{saved.name}", params={"sig": old})).status_code == 200
         assert (await client.get(f"/images/{saved.name}", params={"sig": old[:-1]})).status_code == 403

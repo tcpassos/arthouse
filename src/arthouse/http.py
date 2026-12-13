@@ -1,7 +1,7 @@
-"""Serving easel over streamable HTTP, for an MCP client on another machine.
+"""Serving arthouse over streamable HTTP, for an MCP client on another machine.
 
-stdio stays the default: a client that starts easel itself needs nothing here. HTTP
-is for the cloud layout, where easel runs next to ComfyUI on a pod and the agent
+stdio stays the default: a client that starts arthouse itself needs nothing here. HTTP
+is for the cloud layout, where arthouse runs next to ComfyUI on a pod and the agent
 (a hosted chat UI, a self-hosted LLM) reaches it over the network.
 
 Anyone who reaches this endpoint can queue renders on the GPU behind it, so a server
@@ -17,7 +17,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from easel import images
+from arthouse import images
 
 logger = logging.getLogger(__name__)
 
@@ -35,19 +35,19 @@ ASGIApp = Callable[[Scope, Receive, Send], Awaitable[None]]
 
 
 class HttpConfigError(ValueError):
-    """An HTTP setup easel will not start with."""
+    """An HTTP setup arthouse will not start with."""
 
 
 def check_config(host: str, token: str) -> None:
     """Refuse an exposed server without a credential, or with a weak one."""
     if token and len(token) < MIN_TOKEN_LENGTH:
         raise HttpConfigError(
-            f"EASEL_HTTP_TOKEN is shorter than {MIN_TOKEN_LENGTH} characters; "
+            f"ARTHOUSE_HTTP_TOKEN is shorter than {MIN_TOKEN_LENGTH} characters; "
             "generate one with: python -c \"import secrets; print(secrets.token_urlsafe(32))\"")
     if not token and host not in LOOPBACK_HOSTS:
         raise HttpConfigError(
-            f"EASEL_HTTP_HOST is {host}, which other machines can reach, and "
-            "EASEL_HTTP_TOKEN is not set. Set a token, or bind to 127.0.0.1 and reach "
+            f"ARTHOUSE_HTTP_HOST is {host}, which other machines can reach, and "
+            "ARTHOUSE_HTTP_TOKEN is not set. Set a token, or bind to 127.0.0.1 and reach "
             "the server through an SSH tunnel.")
 
 
@@ -70,7 +70,7 @@ class BearerTokenMiddleware:
         await send({"type": "http.response.start", "status": 401, "headers": [
             (b"content-type", b"application/json"),
             (b"content-length", str(len(body)).encode()),
-            (b"www-authenticate", b'Bearer realm="easel"'),
+            (b"www-authenticate", b'Bearer realm="arthouse"'),
         ]})
         await send({"type": "http.response.body", "body": body})
 
@@ -101,7 +101,7 @@ def build_app(server: Any, *, host: str, token: str, images_dir: Path | None = N
     """The MCP server's streamable HTTP app, behind the token when one is set.
 
     With `images_dir`, `/images/<file>` serves generated images to signed URLs
-    (see easel.images), and with `uploads` takes the pictures it is waiting for."""
+    (see arthouse.images), and with `uploads` takes the pictures it is waiting for."""
     check_config(host, token)
     app: ASGIApp = server.streamable_http_app(streamable_http_path=path, host=host)
     if token:

@@ -9,10 +9,10 @@ from pathlib import Path
 import pytest
 import yaml
 
-from easel import server
-from easel.modelpkg import PackageError, load_package
-from easel.render import control
-from easel.render import generate as gen_mod
+from arthouse import server
+from arthouse.modelpkg import PackageError, load_package
+from arthouse.render import control
+from arthouse.render import generate as gen_mod
 from tests.test_edit import MODELS, _summary, world  # noqa: F401  (a fixture)
 
 ONLY_PACKAGE = "anima"
@@ -28,7 +28,7 @@ def test_the_nodes_go_on_the_model_wire_over_a_lora():
     graph, _ = gen_mod.build_graph(pkg, prompt="p", seed=1,
                                    params={"loras": [{"name": "a.safetensors"}]})
     before = dict(graph)
-    control.apply(graph, pkg.controls["lines"], "easel-x.png", 0.7)
+    control.apply(graph, pkg.controls["lines"], "arthouse-x.png", 0.7)
     nodes = _by_type(graph)
     applied = graph[nodes["KSampler"]["inputs"]["model"][0]]
     assert applied["class_type"] == "AnimaLLLiteApply"
@@ -37,7 +37,7 @@ def test_the_nodes_go_on_the_model_wire_over_a_lora():
     assert graph[applied["inputs"]["model_patch"][0]]["inputs"] == {"name": FILE}
     edges = graph[applied["inputs"]["image"][0]]
     assert edges["class_type"] == "Canny"
-    assert graph[edges["inputs"]["image"][0]]["inputs"] == {"image": "easel-x.png"}
+    assert graph[edges["inputs"]["image"][0]]["inputs"] == {"image": "arthouse-x.png"}
     assert all(graph[key] == node for key, node in before.items() if key != "7")
 
 
@@ -100,7 +100,7 @@ def test_krea2_depth_encodes_the_map_with_the_vae_and_the_latent_of_the_workflow
                             ("geometry_estimation", "depth_anything_3_small.safetensors")]
     graph, _ = gen_mod.build_graph(pkg, prompt="p", seed=1,
                                    params={"loras": [{"name": "a.safetensors"}]})
-    control.apply(graph, spec, "easel-x.png", 0.6,
+    control.apply(graph, spec, "arthouse-x.png", 0.6,
                   operation=pkg.operation(gen_mod.OPERATION))
     nodes = _by_type(graph)
     applied = graph[nodes["KSampler"]["inputs"]["model"][0]]
@@ -120,7 +120,7 @@ def test_krea2_pose_goes_in_through_the_prompt_as_well_as_the_model():
     spec = pkg.controls["pose"]
     graph, _ = gen_mod.build_graph(pkg, prompt="a knight", seed=1,
                                    params={"loras": [{"name": "a.safetensors"}]})
-    control.apply(graph, spec, "easel-x.png", 1.0, operation=pkg.operation(gen_mod.OPERATION))
+    control.apply(graph, spec, "arthouse-x.png", 1.0, operation=pkg.operation(gen_mod.OPERATION))
     nodes = _by_type(graph)
     sampler = nodes["KSampler"]["inputs"]
     lora = graph[sampler["model"][0]]
@@ -180,7 +180,7 @@ async def test_render_follows_an_image_and_records_it(world, monkeypatch):  # no
     assert fake.uploaded[0].size == (896, 1152)
     nodes = _by_type(fake.submitted[0])
     assert "AnimaLLLiteApply" in nodes and nodes["KSampler"]["inputs"]["denoise"] == 1
-    assert nodes["LoadImage"]["inputs"]["image"].startswith(f"easel-{source.id}-")
+    assert nodes["LoadImage"]["inputs"]["image"].startswith(f"arthouse-{source.id}-")
 
 
 @pytest.mark.asyncio
@@ -214,7 +214,7 @@ def test_krea2_lines_reads_edges_as_a_picture_of_the_prompt():
     assert (spec.drawing_strength, spec.thin_drawing) == (0.7, True)
     operation = pkg.operation(gen_mod.OPERATION)
     graph, _ = gen_mod.build_graph(pkg, prompt="a cottage", seed=1)
-    control.apply(graph, spec, "easel-x.png", 1.0, operation=operation)
+    control.apply(graph, spec, "arthouse-x.png", 1.0, operation=operation)
     nodes = _by_type(graph)
     sampler = nodes["KSampler"]["inputs"]
     assert graph[sampler["model"][0]]["inputs"]["lora_name"] == "krea2_lineart_edit_v1.safetensors"
@@ -224,7 +224,7 @@ def test_krea2_lines_reads_edges_as_a_picture_of_the_prompt():
     assert nodes["ConditioningZeroOut"]["inputs"]["conditioning"] == sampler["positive"]
 
     graph, _ = gen_mod.build_graph(pkg, prompt="a cottage", seed=1)
-    control.apply(graph, spec, "easel-x.png", 0.7, drawing=True, operation=operation)
+    control.apply(graph, spec, "arthouse-x.png", 0.7, drawing=True, operation=operation)
     nodes = _by_type(graph)
     assert "Canny" not in nodes
     assert graph[nodes["TextEncodeKrea2OstrisEdit"]["inputs"]["image1"][0]]["class_type"] == "LoadImage"
@@ -249,7 +249,7 @@ def test_a_drawing_is_made_thin_whatever_the_pen(tmp_path, pen):
 def test_a_drawing_goes_in_without_the_edge_detector():
     pkg = load_package(MODELS / "anima")
     graph, _ = gen_mod.build_graph(pkg, prompt="p", seed=1)
-    control.apply(graph, pkg.controls["lines"], "easel-x.png", 0.5, drawing=True)
+    control.apply(graph, pkg.controls["lines"], "arthouse-x.png", 0.5, drawing=True)
     nodes = _by_type(graph)
     assert "Canny" not in nodes
     applied = graph[nodes["KSampler"]["inputs"]["model"][0]]
@@ -299,7 +299,7 @@ async def test_the_user_draws_and_render_follows_the_drawing(world):  # noqa: F8
 
     # The page reads the drawing back when the chat shows it again, and a sheet the
     # user cleared is no drawing any more.
-    assert sheet["strokesResource"] == f"easel://strokes/{sketch_id}"
+    assert sheet["strokesResource"] == f"arthouse://strokes/{sketch_id}"
     assert server.saved_strokes(sketch_id) == STROKES
     assert "empty now" in json.loads(server.save_sketch(sketch_id, ""))["message"]
     assert server.saved_strokes(sketch_id) == ""
@@ -309,7 +309,7 @@ async def test_the_user_draws_and_render_follows_the_drawing(world):  # noqa: F8
 
 
 @pytest.mark.asyncio
-async def test_a_sheet_easel_did_not_open_is_not_saved(world):  # noqa: F811
+async def test_a_sheet_arthouse_did_not_open_is_not_saved(world):  # noqa: F811
     _, _, source = world
     assert "no longer open" in json.loads(server.save_sketch(source.id, STROKES))["error"]
     assert "a mark is not" in json.loads(server.save_sketch(
@@ -323,7 +323,7 @@ def test_depth_reads_the_picture_with_its_own_model():
     assert spec.files() == [("model_patches", "anima-lllite-depth-1.safetensors"),
                             ("geometry_estimation", "depth_anything_3_small.safetensors")]
     graph, _ = gen_mod.build_graph(pkg, prompt="p", seed=1)
-    control.apply(graph, spec, "easel-x.png", 0.7)
+    control.apply(graph, spec, "arthouse-x.png", 0.7)
     nodes = _by_type(graph)
     applied = graph[nodes["KSampler"]["inputs"]["model"][0]]
     assert graph[applied["inputs"]["image"][0]]["class_type"] == "DA3Render"
@@ -336,11 +336,11 @@ def test_anima_pose_hands_the_picture_itself_to_the_adapter():
     spec = pkg.controls["pose"]
     assert spec.files() == [("loras", "anima-role-ref-kv-v3.1.safetensors")]
     graph, _ = gen_mod.build_graph(pkg, prompt="p", seed=1)
-    control.apply(graph, spec, "easel-x.png", 1.0, operation=pkg.operation(gen_mod.OPERATION))
+    control.apply(graph, spec, "arthouse-x.png", 1.0, operation=pkg.operation(gen_mod.OPERATION))
     nodes = _by_type(graph)
     applied = graph[nodes["KSampler"]["inputs"]["model"][0]]
     assert applied["class_type"] == "AnimaRoleRefKVApply"
-    assert graph[applied["inputs"]["pose_image"][0]]["inputs"] == {"image": "easel-x.png"}
+    assert graph[applied["inputs"]["pose_image"][0]]["inputs"] == {"image": "arthouse-x.png"}
     assert graph[applied["inputs"]["vae"][0]]["class_type"] == "VAELoader"
     assert "image" not in applied["inputs"]
 
@@ -393,10 +393,10 @@ def test_a_reference_reads_the_picture_itself(package, kind, node, wire):
     graph, _ = gen_mod.build_graph(pkg, prompt="a fox", seed=1)
     asked = control.settle(control.parse({"generation_id": "x", "kind": kind}, pkg.controls),
                            pkg.controls, drawing=False)
-    control.apply(graph, spec, "easel-x.png", asked["strength"],
+    control.apply(graph, spec, "arthouse-x.png", asked["strength"],
                   operation=pkg.operation(gen_mod.OPERATION))
     reader = _by_type(graph)[node]
-    assert graph[reader["inputs"][wire][0]]["inputs"] == {"image": "easel-x.png"}
+    assert graph[reader["inputs"][wire][0]]["inputs"] == {"image": "arthouse-x.png"}
     assert not any(isinstance(value, str) and value.startswith("$")
                    for each in graph.values() for value in each["inputs"].values())
 
@@ -404,7 +404,7 @@ def test_a_reference_reads_the_picture_itself(package, kind, node, wire):
 def test_krea2_character_sets_the_reference_beside_the_new_picture():
     pkg = load_package(MODELS / "krea2")
     graph, _ = gen_mod.build_graph(pkg, prompt="the same woman on a beach", seed=1)
-    control.apply(graph, pkg.controls["character"], "easel-x.png", None,
+    control.apply(graph, pkg.controls["character"], "arthouse-x.png", None,
                   operation=pkg.operation(gen_mod.OPERATION))
     nodes = _by_type(graph)
     patch = nodes["Krea2EditModelPatch"]["inputs"]
@@ -425,7 +425,7 @@ def test_two_controls_go_on_the_model_wire_one_over_the_other():
     graph, _ = gen_mod.build_graph(pkg, prompt="p", seed=1)
     for item in asked:
         item = control.settle(item, pkg.controls, drawing=False)
-        control.apply(graph, pkg.controls[item["kind"]], "easel-x.png", item["strength"])
+        control.apply(graph, pkg.controls[item["kind"]], "arthouse-x.png", item["strength"])
     outer = graph[_by_type(graph)["KSampler"]["inputs"]["model"][0]]
     inner = graph[outer["inputs"]["model"][0]]
     assert outer["class_type"] == inner["class_type"] == "AnimaLLLiteApply"

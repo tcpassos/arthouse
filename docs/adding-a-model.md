@@ -74,9 +74,9 @@ package carries it out, and how well.
 
 There are two kinds of capability, and they ask different things of a package.
 
-### Built by easel: `inpaint`, `redraw`, `upscale`, `expand`
+### Built by arthouse: `inpaint`, `redraw`, `upscale`, `expand`
 
-easel builds these itself on the `generate` workflow, with ComfyUI's own nodes. The
+arthouse builds these itself on the `generate` workflow, with ComfyUI's own nodes. The
 package opts in and gives the default strength, or for `expand` the largest image it
 makes (and a `strength` below 1 when the model draws a second subject in the new area):
 
@@ -98,7 +98,7 @@ operations:
 They need the workflow to have one sampler, one VAE decode and one output node. A
 workflow built differently names its own nodes under `anchors` of `generate`.
 
-`cutout` is built by easel too, and not on `generate`: a small graph of ComfyUI's own
+`cutout` is built by arthouse too, and not on `generate`: a small graph of ComfyUI's own
 background-removal nodes, with no sampler. The package names the file that finds the
 subject, and nothing else:
 
@@ -114,12 +114,12 @@ the image model, so a new package can copy this line and the link in
 
 ### Brought by the package: `controls` and `instruct`
 
-Here the package supplies a file and a small piece of workflow (`nodes`), and easel
+Here the package supplies a file and a small piece of workflow (`nodes`), and arthouse
 places it on the graph for the one run that asks for it. The contract is the same for
 every model:
 
 - In `nodes`, an input is a literal, a link to another node of the piece
-  (`[key, output]`), or one of the values easel fills in:
+  (`[key, output]`), or one of the values arthouse fills in:
 
   | Value | What it is |
   |---|---|
@@ -138,7 +138,7 @@ every model:
 - `extract` names the node that turns a picture into what the file expects (an edge
   detector). It is left out when the image followed is a drawing the user made.
 
-`check_nodes` in `src/easel/render/control.py` is the exact rule; a piece that breaks
+`check_nodes` in `src/arthouse/render/control.py` is the exact rule; a piece that breaks
 it stops the package from loading, with a message naming the node.
 
 A control, then:
@@ -190,7 +190,7 @@ called `pose` follows a pose. That is why the promise is written here: **use one
 these names only for a control that keeps this promise**, so the chat can ask any
 model for the same thing. For something none of them describes (a normal map, a
 colour layout), pick a new name and add its one-sentence promise to `_CONTROL_HELP`
-in `src/easel/server.py`; without it the chat is told only that the control "follows
+in `src/arthouse/server.py`; without it the chat is told only that the control "follows
 the earlier image".
 
 `instruct` is the same contract under `operations`, with `max_pixels` in place of a
@@ -270,6 +270,6 @@ A weakness that is written down is acceptable; one the chat walks into is not.
 - [ ] Every declared capability was rendered on a real ComfyUI and looked at.
 - [ ] Measured values and their limits are in `model.yaml`; weaknesses are in `guide.md`.
 - [ ] The licence of the model and of each extra file is noted where the file is named.
-- [ ] `python -m easel.catalog` was run (it rewrites `models/index.json`) and the
+- [ ] `python -m arthouse.catalog` was run (it rewrites `models/index.json`) and the
       package has its row in the README's "Supported models" table.
 - [ ] `status: tested`, once all of the above holds; `experimental` until then.

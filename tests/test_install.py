@@ -7,7 +7,7 @@ import struct
 import httpx
 import pytest
 
-from easel import install, server
+from arthouse import install, server
 
 ONLY_PACKAGE = "anima"
 
@@ -42,11 +42,11 @@ class FakeHost:
 
 @pytest.fixture
 def shared(monkeypatch, tmp_path):
-    """easel with ComfyUI's models folder on the same disk, and a fake ComfyUI."""
+    """arthouse with ComfyUI's models folder on the same disk, and a fake ComfyUI."""
     models = tmp_path / "comfy-models"
     (models / "loras").mkdir(parents=True)
-    monkeypatch.setenv("EASEL_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.setenv("EASEL_COMFYUI_MODELS_DIR", str(models))
+    monkeypatch.setenv("ARTHOUSE_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("ARTHOUSE_COMFYUI_MODELS_DIR", str(models))
     monkeypatch.setattr(server, "_settings", None)
     monkeypatch.setattr(server, "_packages", None)
 
@@ -143,7 +143,7 @@ async def test_a_file_that_is_not_safetensors_is_discarded(shared, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_a_file_over_the_limit_is_refused_before_download(shared, monkeypatch):
-    monkeypatch.setenv("EASEL_INSTALL_MAX_MB", "1")
+    monkeypatch.setenv("ARTHOUSE_INSTALL_MAX_MB", "1")
     monkeypatch.setattr(server, "_settings", None)
     host = FakeHost(_safetensors(2 * 2**20))
     _use(monkeypatch, host)
@@ -156,13 +156,13 @@ async def test_a_file_over_the_limit_is_refused_before_download(shared, monkeypa
 
 @pytest.mark.asyncio
 async def test_without_a_shared_disk_the_tool_says_why(monkeypatch, tmp_path):
-    monkeypatch.delenv("EASEL_COMFYUI_MODELS_DIR", raising=False)
-    monkeypatch.setenv("EASEL_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("ARTHOUSE_COMFYUI_MODELS_DIR", raising=False)
+    monkeypatch.setenv("ARTHOUSE_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(server, "_settings", None)
     report = json.loads(await server.install_file(
         "https://huggingface.co/u/r/resolve/main/style.safetensors"))
     assert report["status"] == "not_applicable"
-    assert "EASEL_COMFYUI_MODELS_DIR" in report["reason"]
+    assert "ARTHOUSE_COMFYUI_MODELS_DIR" in report["reason"]
 
 
 @pytest.mark.asyncio

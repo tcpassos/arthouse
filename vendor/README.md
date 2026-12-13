@@ -1,6 +1,6 @@
 # vendor
 
-Code easel ships but did not write.
+Code arthouse ships but did not write.
 
 ## civitai-mcp-server.mjs
 

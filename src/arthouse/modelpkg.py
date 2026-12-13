@@ -6,7 +6,7 @@ values the caller may tune (params) and which sizes are allowed. The guide tells
 agent how to write a prompt for this model; it is the only place that knowledge lives. Nothing here is Anima-specific;
 everything Anima-specific lives in `models/anima/`.
 
-Only fields that something actually reads are part of the schema: easel itself, or
+Only fields that something actually reads are part of the schema: arthouse itself, or
 (for `title`, `description`, `status` and `requirements`) the tools that list the
 packages for a person choosing one, such as comfyforge. Loading validates
 the whole package against its workflow, so a broken package fails at startup
@@ -23,9 +23,9 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from easel.render import control as control_mod
-from easel.render import library as library_mod
-from easel.render import slots
+from arthouse.render import control as control_mod
+from arthouse.render import library as library_mod
+from arthouse.render import slots
 
 #: The prompting guide every package ships, next to model.yaml.
 GUIDE_FILE = "guide.md"
@@ -147,7 +147,7 @@ class Expand(BaseModel):
 
 class Cutout(BaseModel):
     """Cutting the subject of an earlier image out of its background: the file that
-    finds the subject. easel builds the graph from ComfyUI's own nodes (see
+    finds the subject. arthouse builds the graph from ComfyUI's own nodes (see
     `render.edit.cutout_graph`); the image model takes no part."""
     model_config = ConfigDict(extra="forbid")
     #: The ComfyUI model folder that holds `file`.
@@ -164,7 +164,7 @@ class Cutout(BaseModel):
 
 
 class LoaderInsert(BaseModel):
-    """One loader node per list item. Input names are the node's, not easel's."""
+    """One loader node per list item. Input names are the node's, not arthouse's."""
     model_config = ConfigDict(extra="forbid")
     class_type: str
     name_input: str
@@ -188,7 +188,7 @@ class LibraryEntry(BaseModel):
     insert: LoaderInsert | None = None
     #: File name -> Civitai model version id, for files the package's own config
     #: installs (its default model). Files installed by `install_file` are recorded
-    #: by easel itself. Used to link a generated image to its resources on Civitai.
+    #: by arthouse itself. Used to link a generated image to its resources on Civitai.
     civitai_versions: dict[str, int] = Field(default_factory=dict)
 
     @model_validator(mode="after")
@@ -353,7 +353,7 @@ class ModelPackage(BaseModel):
     #: Whether the model takes a negative prompt (requires a `negative` slot).
     negative: bool = False
     #: Name of the tag vocabulary this model was trained on (`danbooru`). Its tag
-    #: tools are served by the mcp-danbooru server, not by easel. Omit it for a model
+    #: tools are served by the mcp-danbooru server, not by arthouse. Omit it for a model
     #: prompted in plain language only.
     vocabulary: str | None = None
     #: `generate` is a workflow; the other keys are operations on an earlier image.
@@ -369,7 +369,7 @@ class ModelPackage(BaseModel):
     #: together on this model. Any other two are refused. Absent means one at a time.
     control_pairs: list[tuple[str, str]] = Field(default_factory=list)
     #: Starter prompts that suit this model, for a chat's empty screen. A chat front
-    #: end reads them from model.yaml; easel itself does not use them.
+    #: end reads them from model.yaml; arthouse itself does not use them.
     suggestions: list[Suggestion] = Field(default_factory=list)
     #: Other files of this model the package knows, by name. The first is the one
     #: used when nothing else decides (see `with_variant`). Absent means the params'

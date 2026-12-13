@@ -8,12 +8,12 @@ import httpx
 import pytest
 from PIL import Image
 
-from easel import install, server, sources
-from easel.modelpkg import load_package
-from easel.render import generate as gen_mod
-from easel.render import pnginfo
-from easel.render.client import ComfyClient
-from easel.settings import PROJECT_ROOT
+from arthouse import install, server, sources
+from arthouse.modelpkg import load_package
+from arthouse.render import generate as gen_mod
+from arthouse.render import pnginfo
+from arthouse.render.client import ComfyClient
+from arthouse.settings import PROJECT_ROOT
 
 ONLY_PACKAGE = "anima"
 
@@ -93,8 +93,8 @@ def test_the_source_of_a_file_is_remembered(tmp_path):
 async def test_install_file_records_a_civitai_download(monkeypatch, tmp_path):
     models = tmp_path / "comfy-models"
     (models / "loras").mkdir(parents=True)
-    monkeypatch.setenv("EASEL_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.setenv("EASEL_COMFYUI_MODELS_DIR", str(models))
+    monkeypatch.setenv("ARTHOUSE_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("ARTHOUSE_COMFYUI_MODELS_DIR", str(models))
     monkeypatch.setattr(server, "_settings", None)
     monkeypatch.setattr(server, "_packages", None)
 
@@ -175,8 +175,8 @@ async def test_a_render_looks_up_only_the_files_it_knows_nothing_of(monkeypatch,
         (models / folder).mkdir(parents=True)
     (models / "loras" / "old.safetensors").write_bytes(b"old lora")
     (models / "diffusion_models" / DEFAULT_MODEL).write_bytes(b"model")
-    monkeypatch.setenv("EASEL_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.setenv("EASEL_COMFYUI_MODELS_DIR", str(models))
+    monkeypatch.setenv("ARTHOUSE_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("ARTHOUSE_COMFYUI_MODELS_DIR", str(models))
     monkeypatch.setattr(server, "_settings", None)
     monkeypatch.setattr(server, "_packages", None)
     asked: list[tuple[str, str]] = []
@@ -218,7 +218,7 @@ class FakeComfy:
             return httpx.Response(200, json={"pid-1": {
                 "status": {"status_str": "success", "completed": True},
                 "outputs": {"9": {"images": [
-                    {"filename": "easel_00001_.png", "subfolder": "", "type": "output"}]}}}})
+                    {"filename": "arthouse_00001_.png", "subfolder": "", "type": "output"}]}}}})
         if path == "/view":
             return httpx.Response(200, content=_png({"prompt": "{}"}))
         return httpx.Response(404)
@@ -237,10 +237,10 @@ async def _render(tmp_path, known, **kwargs):
     assert gen.parameters is None
     output = tmp_path / "output"
     output.mkdir()
-    (output / "easel_00001_.png").write_bytes(_png({"prompt": "{}"}))
+    (output / "arthouse_00001_.png").write_bytes(_png({"prompt": "{}"}))
     gen = await gen_mod.finish(client, gen, gens, images, timeout=5.0, poll=0.0,
                                pkg=pkg, civitai_version=_lookup(known), output_dir=output)
-    return gen, output / "easel_00001_.png"
+    return gen, output / "arthouse_00001_.png"
 
 
 @pytest.mark.asyncio
@@ -258,7 +258,7 @@ async def test_an_image_names_the_civitai_resources_it_used(tmp_path):
         "Size: 896x1152, Civitai resources: "
         '[{"type":"checkpoint","modelVersionId":3263843},'
         '{"type":"lora","weight":0.8,"modelVersionId":42}]')
-    # easel's copy and the file ComfyUI saved carry the same text, next to the graph.
+    # arthouse's copy and the file ComfyUI saved carry the same text, next to the graph.
     for path in (gen.images[0], in_output):
         text, _ = _read(open(path, "rb").read())
         assert text == {"prompt": "{}", "parameters": gen.parameters}

@@ -1,5 +1,5 @@
 [project]
-name = "easel"
+name = "arthouse"
 version = "0.3.7"
 description = "Turn a chat idea into an image through your own ComfyUI: an MCP server and agent skill."
 readme = "README.md"
@@ -22,7 +22,7 @@ dev = [
 ]
 
 [project.scripts]
-easel = "easel.server:main"
+arthouse = "arthouse.server:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -32,7 +32,7 @@ build-backend = "hatchling.build"
 allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/easel"]
+packages = ["src/arthouse"]
 
 [tool.ruff]
 line-length = 100

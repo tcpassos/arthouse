@@ -1,17 +1,17 @@
 ---
 name: setup-environment
-description: Get a ComfyUI ready for easel to render with, and put it away afterwards. Use when the user asks to set up, prepare, start, launch, stop or shut down the image-generation environment or a GPU pod; when they want to add a model or LoRA to it; or when they ask for an image and easel's check_environment says no ComfyUI is ready.
+description: Get a ComfyUI ready for arthouse to render with, and put it away afterwards. Use when the user asks to set up, prepare, start, launch, stop or shut down the image-generation environment or a GPU pod; when they want to add a model or LoRA to it; or when they ask for an image and arthouse's check_environment says no ComfyUI is ready.
 ---
 
 # Set up the rendering environment
 
-You get one ComfyUI into a state where easel can render with it: the model files
-installed, the machine running, easel connected and a test render done. Then you hand
+You get one ComfyUI into a state where arthouse can render with it: the model files
+installed, the machine running, arthouse connected and a test render done. Then you hand
 over to the `generate-image` skill. When the work is finished you put the machine away.
 
 Three tools do the work. You only sequence them:
 
-- **easel** (`check_environment`, `connect`, `render`) says what the model needs and
+- **arthouse** (`check_environment`, `connect`, `render`) says what the model needs and
   whether a ComfyUI is ready.
 - **comfyforge** (a CLI: `npx comfyforge ...`) turns a list of models into a published
   config that a cloud machine installs from.
@@ -32,14 +32,14 @@ Make these reads first, every time:
    installed), settle with the user which model the environment is for and call it
    again with `package` set to that name.
 2. If the Runpod tools are present, list the pods. Only pods whose name starts with
-   `easel-` are candidates.
+   `arthouse-` are candidates.
 
 Then take exactly one path:
 
 | What you found | Path |
 |---|---|
 | `ready` is true | Nothing to set up. Say so and stop, unless the user wants a different model or extra files |
-| A stopped `easel-` pod exists | **Ask the user** whether to start it, naming it and its price per hour. On a yes, step 5, **start** it. Its volume already holds the models |
+| A stopped `arthouse-` pod exists | **Ask the user** whether to start it, naming it and its price per hour. On a yes, step 5, **start** it. Its volume already holds the models |
 | No usable pod, Runpod tools present | Steps 2 to 6, **create** one |
 | The user wants their own computer, or there are no Runpod tools | [local.md](local.md) |
 
@@ -103,7 +103,7 @@ price you read and go ahead.
 
 **Create** with:
 
-- name `easel-<model>` (add a short suffix if that name is taken)
+- name `arthouse-<model>` (add a short suffix if that name is taken)
 - image `tcpassos/comfyui-cloud:latest`, CUDA floor 13.0
 - env `CONFIG_URL` = the published URL, and `INSTALL_SAGE=false` unless the user's
   workflow needs SageAttention
@@ -156,7 +156,7 @@ read, and state its consequence from the table; do not offer the menu.
 | Stop | ends | kept, disk still billed at the stopped rate | start it; may fail if the GPU was taken |
 | Terminate | ends | **deleted** | create again, models download again |
 
-After a stop or terminate, call `connect` with no address so easel returns to its
+After a stop or terminate, call `connect` with no address so arthouse returns to its
 default ComfyUI.
 
 A stopped pod's disk keeps being billed. Quote that rate only if a read gave it to

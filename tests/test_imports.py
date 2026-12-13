@@ -1,4 +1,4 @@
-"""Bringing in an image easel did not make."""
+"""Bringing in an image arthouse did not make."""
 from __future__ import annotations
 
 import base64
@@ -9,8 +9,8 @@ import httpx
 import pytest
 from PIL import Image
 
-from easel import images, imports, server
-from easel.render import generate as gen_mod
+from arthouse import images, imports, server
+from arthouse.render import generate as gen_mod
 
 PUBLIC = "93.184.216.34"
 
@@ -125,7 +125,7 @@ def test_prepared_refuses_what_is_not_a_picture_it_takes(monkeypatch):
 
 @pytest.fixture
 def world(monkeypatch, tmp_path):
-    monkeypatch.setenv("EASEL_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ARTHOUSE_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(server, "_settings", None)
     monkeypatch.setattr(server, "_packages", None)
     monkeypatch.setattr(imports, "fetch", lambda url: _bytes((1600, 1200), fmt="JPEG"))
@@ -201,8 +201,8 @@ async def test_without_a_link_the_user_gives_the_picture_on_a_page(world):
 
 @pytest.mark.asyncio
 async def test_over_http_the_page_posts_the_picture_to_the_image_route(world, monkeypatch):
-    monkeypatch.setenv("EASEL_TRANSPORT", "http")
-    monkeypatch.setenv("EASEL_PUBLIC_URL", "https://pod.example")
+    monkeypatch.setenv("ARTHOUSE_TRANSPORT", "http")
+    monkeypatch.setenv("ARTHOUSE_PUBLIC_URL", "https://pod.example")
     monkeypatch.setattr(server, "_settings", None)
     cfg = server.settings()
     result = await server.import_image(package="anima")
@@ -212,7 +212,7 @@ async def test_over_http_the_page_posts_the_picture_to_the_image_route(world, mo
     route = images.ImageRoute(cfg.images_dir, images.signing_key(""), server.uploads)
     path = save_url.removeprefix("https://pod.example")
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=route),
-                                 base_url="http://easel") as client:
+                                 base_url="http://arthouse") as client:
         preflight = await client.options(path)
         assert preflight.status_code == 204
         assert preflight.headers["access-control-allow-origin"] == "*"

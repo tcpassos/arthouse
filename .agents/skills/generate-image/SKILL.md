@@ -7,4 +7,4 @@ description: Turn a user's idea into a finished illustration through their own C
 
 The procedure lives in one place, shared by every agent. Read and follow
 [skills/generate-image/SKILL.md](../../../skills/generate-image/SKILL.md) exactly.
-Do not improvise a prompt format. The model rules come from the easel tool `get_guide`.
+Do not improvise a prompt format. The model rules come from the arthouse tool `get_guide`.

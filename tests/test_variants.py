@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from easel import server
-from easel.catalog import build_index
-from easel.modelpkg import PackageError, load_package
-from easel.render import generate as gen_mod
+from arthouse import server
+from arthouse.catalog import build_index
+from arthouse.modelpkg import PackageError, load_package
+from arthouse.render import generate as gen_mod
 
 GRAPH = {
     "1": {"class_type": "Loader", "inputs": {"unet_name": "x"}},
@@ -78,8 +78,8 @@ def demo(monkeypatch, tmp_path):
     """Serve the demo package alone; returns a function that sets the files ComfyUI
     lists."""
     _write(tmp_path / "models" / "demo")
-    monkeypatch.setenv("EASEL_MODELS_DIR", str(tmp_path / "models"))
-    monkeypatch.setenv("EASEL_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("ARTHOUSE_MODELS_DIR", str(tmp_path / "models"))
+    monkeypatch.setenv("ARTHOUSE_DATA_DIR", str(tmp_path / "data"))
 
     def use(files=()):
         monkeypatch.setattr(server, "_settings", None)

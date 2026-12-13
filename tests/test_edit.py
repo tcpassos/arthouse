@@ -11,11 +11,11 @@ import httpx
 import pytest
 from PIL import Image
 
-from easel import canvas, server
-from easel.modelpkg import PackageError, load_package
-from easel.render import edit
-from easel.render import generate as gen_mod
-from easel.render.client import ComfyClient
+from arthouse import canvas, server
+from arthouse.modelpkg import PackageError, load_package
+from arthouse.render import edit
+from arthouse.render import generate as gen_mod
+from arthouse.render.client import ComfyClient
 
 MODELS = Path(__file__).parents[1] / "models"
 ONLY_PACKAGE = "anima"
@@ -30,13 +30,13 @@ def _filled(model: str):
 @pytest.mark.parametrize("model", ["anima", "krea2"])
 def test_inpaint_changes_only_the_marked_area(model):
     _, graph, anchors = _filled(model)
-    edit.apply(graph, anchors, "inpaint", "easel-x.png", 0.8)
+    edit.apply(graph, anchors, "inpaint", "arthouse-x.png", 0.8)
     by_type = {node["class_type"]: node for node in graph.values()}
     sampler = by_type["KSampler"]["inputs"]
     assert sampler["denoise"] == 0.8
     assert graph[sampler["latent_image"][0]]["class_type"] == "SetLatentNoiseMask"
     assert graph[sampler["model"][0]]["class_type"] == "DifferentialDiffusion"
-    assert by_type["LoadImage"]["inputs"]["image"] == "easel-x.png"
+    assert by_type["LoadImage"]["inputs"]["image"] == "arthouse-x.png"
     assert by_type["VAEEncode"]["inputs"]["vae"] == by_type["VAEDecode"]["inputs"]["vae"]
     paste = graph[by_type["SaveImage"]["inputs"]["images"][0]]
     assert paste["class_type"] == "ImageCompositeMasked"
@@ -47,7 +47,7 @@ def test_inpaint_changes_only_the_marked_area(model):
 @pytest.mark.parametrize("kind", ["redraw", "upscale"])
 def test_redraw_and_upscale_start_from_the_image(model, kind):
     _, graph, anchors = _filled(model)
-    edit.apply(graph, anchors, kind, "easel-x.png", 0.4)
+    edit.apply(graph, anchors, kind, "arthouse-x.png", 0.4)
     by_type = {node["class_type"]: node for node in graph.values()}
     sampler = by_type["KSampler"]["inputs"]
     assert sampler["denoise"] == 0.4
@@ -160,7 +160,7 @@ class FakeComfy:
 
 @pytest.fixture
 def world(monkeypatch, tmp_path):
-    monkeypatch.setenv("EASEL_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ARTHOUSE_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(server, "_settings", None)
     monkeypatch.setattr(server, "_packages", None)
     fake = FakeComfy()
@@ -195,7 +195,7 @@ def test_mark_area_opens_the_canvas_on_the_image(world):
     assert config["imageTool"] == {"name": "canvas_image", "arguments": {"generation_id": source.id}}
     assert config["saveTool"] == {"name": "save_mask", "arguments": {"generation_id": source.id}}
     saved = json.loads(server.save_mask(source.id, "60:100,100 200,200"))
-    assert config["strokesResource"] == f"easel://strokes/{source.id}"
+    assert config["strokesResource"] == f"arthouse://strokes/{source.id}"
     assert server.saved_strokes(source.id) == "60:100,100 200,200"
     assert server.saved_strokes("never-saved") == "" and server.saved_strokes("../x") == ""
     assert saved["painted_percent"] > 0 and "Area saved" in saved["message"]

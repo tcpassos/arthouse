@@ -17,7 +17,7 @@ from mcp.shared._httpx_utils import create_mcp_http_client
 # The fake ComfyUI from the stdio test, as a fixture here too.
 from test_server_stdio import comfy  # noqa: F401
 
-from easel import http
+from arthouse import http
 
 TOKEN = "test-token-0123456789abcdef"
 
@@ -28,7 +28,7 @@ async def _ok_app(scope, receive, send):
 
 
 def test_exposed_bind_needs_a_token():
-    with pytest.raises(http.HttpConfigError, match="EASEL_HTTP_TOKEN is not set"):
+    with pytest.raises(http.HttpConfigError, match="ARTHOUSE_HTTP_TOKEN is not set"):
         http.check_config("0.0.0.0", "")
     http.check_config("127.0.0.1", "")  # loopback alone is allowed
     http.check_config("0.0.0.0", TOKEN)
@@ -65,27 +65,27 @@ def _free_port() -> int:
 
 
 def _env(tmp_path, **extra) -> dict[str, str]:
-    env = dict(os.environ, EASEL_DATA_DIR=str(tmp_path / "data"),
-               EASEL_COMFYUI_URL="http://127.0.0.1:9", EASEL_TRANSPORT="http")
-    env.pop("EASEL_PUBLIC_URL", None)
+    env = dict(os.environ, ARTHOUSE_DATA_DIR=str(tmp_path / "data"),
+               ARTHOUSE_COMFYUI_URL="http://127.0.0.1:9", ARTHOUSE_TRANSPORT="http")
+    env.pop("ARTHOUSE_PUBLIC_URL", None)
     return {**env, **extra}
 
 
 def test_exposed_server_without_token_does_not_start(tmp_path):
-    env = _env(tmp_path, EASEL_HTTP_HOST="0.0.0.0", EASEL_HTTP_PORT=str(_free_port()))
-    env.pop("EASEL_HTTP_TOKEN", None)
-    done = subprocess.run([sys.executable, "-m", "easel.server"], env=env, cwd=str(tmp_path),
+    env = _env(tmp_path, ARTHOUSE_HTTP_HOST="0.0.0.0", ARTHOUSE_HTTP_PORT=str(_free_port()))
+    env.pop("ARTHOUSE_HTTP_TOKEN", None)
+    done = subprocess.run([sys.executable, "-m", "arthouse.server"], env=env, cwd=str(tmp_path),
                           capture_output=True, text=True, timeout=60, check=False)
-    assert done.returncode != 0 and "EASEL_HTTP_TOKEN" in done.stderr
+    assert done.returncode != 0 and "ARTHOUSE_HTTP_TOKEN" in done.stderr
 
 
 @pytest.fixture
 def http_server(tmp_path, comfy):  # noqa: F811  (the imported fixture)
     port = _free_port()
-    env = _env(tmp_path, EASEL_HTTP_HOST="127.0.0.1", EASEL_HTTP_PORT=str(port),
-               EASEL_HTTP_TOKEN=TOKEN, EASEL_COMFYUI_URL=comfy,
-               EASEL_PUBLIC_URL=f"http://127.0.0.1:{port}/")
-    proc = subprocess.Popen([sys.executable, "-m", "easel.server"], env=env, cwd=str(tmp_path),
+    env = _env(tmp_path, ARTHOUSE_HTTP_HOST="127.0.0.1", ARTHOUSE_HTTP_PORT=str(port),
+               ARTHOUSE_HTTP_TOKEN=TOKEN, ARTHOUSE_COMFYUI_URL=comfy,
+               ARTHOUSE_PUBLIC_URL=f"http://127.0.0.1:{port}/")
+    proc = subprocess.Popen([sys.executable, "-m", "arthouse.server"], env=env, cwd=str(tmp_path),
                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:

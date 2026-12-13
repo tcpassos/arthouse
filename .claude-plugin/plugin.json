@@ -1,5 +1,5 @@
 {
-  "name": "easel",
+  "name": "arthouse",
   "version": "0.3.7",
   "description": "Generate illustrations from a chat idea through your own ComfyUI: scene ideation, model-specific prompting, rendering and iteration.",
   "author": {

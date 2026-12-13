@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from easel.render import slots
+from arthouse.render import slots
 
 
 def parse_stack(value: Any, *, strength_default: float) -> list[dict[str, Any]]:

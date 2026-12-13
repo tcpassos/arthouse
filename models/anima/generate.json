@@ -53,6 +53,6 @@
   "9": {
     "class_type": "SaveImage",
     "_meta": {"title": "Save"},
-    "inputs": {"filename_prefix": "easel", "images": ["8", 0]}
+    "inputs": {"filename_prefix": "arthouse", "images": ["8", 0]}
   }
 }

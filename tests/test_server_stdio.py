@@ -1,6 +1,6 @@
 """Drive the real server over stdio, as an MCP client would, against a fake ComfyUI.
 
-The unit tests never import `easel.server`, so only this test notices a break in the
+The unit tests never import `arthouse.server`, so only this test notices a break in the
 MCP SDK surface, the tool wiring, or a path that depends on the working directory.
 """
 from __future__ import annotations
@@ -67,7 +67,7 @@ class _Comfy(BaseHTTPRequestHandler):
         elif path == "/object_info":
             self._json({"UNETLoader": {}})
         elif path == "/models/diffusion_models":
-            # Anima's file is the only image model here, so easel picks Anima itself.
+            # Anima's file is the only image model here, so arthouse picks Anima itself.
             self._json(["anima-turbo-v1.1.safetensors"])
         elif path.startswith("/models/"):
             self._json([])
@@ -88,10 +88,10 @@ def comfy():
 async def test_render_round_trip_over_stdio(comfy, tmp_path):
     # The configured default points at nothing: the server only works once `connect`
     # has switched it to the fake ComfyUI, with no restart in between.
-    env = dict(os.environ, EASEL_COMFYUI_URL="http://127.0.0.1:9", EASEL_COMFYUI_AUTH="Bearer t0ken",
-               EASEL_DATA_DIR=str(tmp_path / "data"))
+    env = dict(os.environ, ARTHOUSE_COMFYUI_URL="http://127.0.0.1:9", ARTHOUSE_COMFYUI_AUTH="Bearer t0ken",
+               ARTHOUSE_DATA_DIR=str(tmp_path / "data"))
     # Start the server from a directory that is NOT the project root, as MCP clients do.
-    params = StdioServerParameters(command=sys.executable, args=["-m", "easel.server"],
+    params = StdioServerParameters(command=sys.executable, args=["-m", "arthouse.server"],
                                    env=env, cwd=str(tmp_path))
     async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
         await session.initialize()
@@ -105,7 +105,7 @@ async def test_render_round_trip_over_stdio(comfy, tmp_path):
                          "save_picture"}
 
         # The page reads a sheet's saved strokes over MCP: nothing saved is empty text.
-        nothing = await session.read_resource("easel://strokes/never-saved")
+        nothing = await session.read_resource("arthouse://strokes/never-saved")
         assert nothing.contents[0].text == ""
 
         # No ComfyUI answers yet, so nothing says which model is installed: the report

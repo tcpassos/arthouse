@@ -86,9 +86,9 @@ def comfy():
 
 
 def _session(comfy: str, tmp_path: Path):
-    env = dict(os.environ, EASEL_COMFYUI_URL=comfy, EASEL_DATA_DIR=str(tmp_path / "data"))
-    env.pop("EASEL_MODEL", None)
-    return stdio_client(StdioServerParameters(command=sys.executable, args=["-m", "easel.server"],
+    env = dict(os.environ, ARTHOUSE_COMFYUI_URL=comfy, ARTHOUSE_DATA_DIR=str(tmp_path / "data"))
+    env.pop("ARTHOUSE_MODEL", None)
+    return stdio_client(StdioServerParameters(command=sys.executable, args=["-m", "arthouse.server"],
                                               env=env, cwd=str(tmp_path)))
 
 

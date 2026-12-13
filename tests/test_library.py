@@ -5,11 +5,11 @@ import json
 
 import pytest
 
-from easel import server
-from easel.modelpkg import PackageError, load_package
-from easel.render import generate as gen_mod
-from easel.render import library
-from easel.settings import PROJECT_ROOT
+from arthouse import server
+from arthouse.modelpkg import PackageError, load_package
+from arthouse.render import generate as gen_mod
+from arthouse.render import library
+from arthouse.settings import PROJECT_ROOT
 
 ONLY_PACKAGE = "anima"
 
@@ -87,7 +87,7 @@ def test_generations_are_newest_first_and_keep_the_prompt_out_of_the_page(tmp_pa
 
 @pytest.mark.asyncio
 async def test_list_library_uses_the_folder_the_package_declares(monkeypatch, tmp_path):
-    monkeypatch.setenv("EASEL_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ARTHOUSE_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(server, "_settings", None)
     monkeypatch.setattr(server, "_packages", None)
 

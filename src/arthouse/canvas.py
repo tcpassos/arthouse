@@ -2,11 +2,11 @@
 the area of an image to change, or draws what the next image should follow.
 
 The page and what it sends back are [mcp-canvas](https://github.com/tcpassos/mcp-canvas),
-an MCP App: the chat program shows it in a frame, and the page talks to easel through
+an MCP App: the chat program shows it in a frame, and the page talks to arthouse through
 that program, by calling tools only the page can see. Neither the image nor the mask
 passes through the language model.
 
-This module holds what is easel's own: where a mask is kept, its soft edge, and joining
+This module holds what is arthouse's own: where a mask is kept, its soft edge, and joining
 mask and image into the one file ComfyUI's `LoadImage` node reads.
 """
 from __future__ import annotations
@@ -18,7 +18,7 @@ from pathlib import Path
 import mcp_canvas
 from PIL import Image, ImageFilter
 
-RESOURCE_URI = "ui://easel/canvas"
+RESOURCE_URI = "ui://arthouse/canvas"
 RESOURCE_MIME = mcp_canvas.RESOURCE_MIME
 
 #: How far the mask is grown and how much its edge is blurred, in pixels of a 896 px

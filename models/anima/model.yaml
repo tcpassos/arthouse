@@ -56,7 +56,7 @@ operations:
       wide: [1344, 768]
 
   # Operations on an earlier image, built on the generate workflow above with ComfyUI
-  # core nodes (see src/easel/render/edit.py). `strength` is how much of the image the
+  # core nodes (see src/arthouse/render/edit.py). `strength` is how much of the image the
   # sampler redoes when the caller does not say.
   inpaint:
     strength: 1.0
@@ -95,7 +95,7 @@ operations:
   # "make it night" only lit a lamp; taking a cat away gave an empty sofa once in
   # three, and without the `safe` tag in front put a suggestive character there
   # twice. v3 of the same file did less of each; YAAE v0.2 with the Cosmos-Reference
-  # node changed almost nothing on Turbo. Through easel, with the lead tags in front
+  # node changed almost nothing on Turbo. Through arthouse, with the lead tags in front
   # of the instruction: the same edits, 14 s each from outside the pod; a style LoRA
   # the image was made with, kept or dropped, and one added to a plain image, left
   # the edit as good. Only sizes of the list were measured.
@@ -146,7 +146,7 @@ library:
 
 # Ways a render can follow an earlier image (render's `control`). `nodes` go on the
 # model wire for that one render: `$model`, `$image`, `$file` and `$strength` are
-# filled in by easel, and the last node's output replaces the wire. `lines` and
+# filled in by arthouse, and the last node's output replaces the wire. `lines` and
 # `depth` use core nodes only. The first is the one used when the caller names none.
 controls:
   lines:

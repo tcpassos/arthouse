@@ -1,11 +1,11 @@
-"""Bringing in an image easel did not make, so `edit` and `control` can work on it.
+"""Bringing in an image arthouse did not make, so `edit` and `control` can work on it.
 
 Two steps, kept apart so that every way an image arrives ends in the same one:
 `fetch` gets the bytes of an image that is online, and `prepared` turns any bytes
-into the picture easel stores.
+into the picture arthouse stores.
 
 `fetch` is given an address by the language model, which may have read it anywhere,
-and easel often runs beside services with no login (ComfyUI, a local LLM). So it only
+and arthouse often runs beside services with no login (ComfyUI, a local LLM). So it only
 talks https on the standard port to an address that is public, checks every redirect
 the same way, and connects to the address it checked rather than resolving again.
 """
@@ -97,7 +97,7 @@ def fetch(url: str, *, transport: httpx.BaseTransport | None = None,
                 with client.stream(
                         "GET", pinned, extensions={"sni_hostname": host},
                         headers={"Host": host, "Accept-Encoding": "identity",
-                                 "Accept": "image/*", "User-Agent": "easel"}) as response:
+                                 "Accept": "image/*", "User-Agent": "arthouse"}) as response:
                     if response.is_redirect:
                         target = response.headers.get("location", "")
                         current = str(httpx.URL(current).join(target))
@@ -132,7 +132,7 @@ def stored_size(size: tuple[int, int], area: int) -> tuple[int, int]:
 
 
 def prepared(data: bytes, area: int) -> Image.Image:
-    """The picture in `data` as easel stores it: upright, opaque, RGB, at
+    """The picture in `data` as arthouse stores it: upright, opaque, RGB, at
     `stored_size`, and with nothing of the file's own metadata. Raises ImportFailed."""
     try:
         with Image.open(io.BytesIO(data), formats=FORMATS) as img:

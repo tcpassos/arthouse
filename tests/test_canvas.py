@@ -6,7 +6,7 @@ import io
 import pytest
 from PIL import Image
 
-from easel import canvas
+from arthouse import canvas
 
 
 def _picture(tmp_path, size=(896, 1152)):

@@ -1,6 +1,6 @@
 """Download one model file by link into a ComfyUI model folder on a shared disk.
 
-Only used when easel and ComfyUI see the same disk (`EASEL_COMFYUI_MODELS_DIR`).
+Only used when arthouse and ComfyUI see the same disk (`ARTHOUSE_COMFYUI_MODELS_DIR`).
 Every rule lives here, not in the skill: the chat model may ignore a skill.
 
 - https only, and only from the hosts in `ALLOWED_HOSTS`;
@@ -180,7 +180,7 @@ def _probe(client: httpx.Client, url: str, host: str) -> _Probe:
                 continue
             if r.status_code in (401, 403):
                 env = ALLOWED_HOSTS[host]
-                hint = (f" Set {env} in easel's environment." if not headers and current == url
+                hint = (f" Set {env} in arthouse's environment." if not headers and current == url
                         else "")
                 raise InstallError(f"the host refused the download (HTTP {r.status_code}).{hint}")
             if r.status_code == 404:
@@ -416,7 +416,7 @@ def install(url: str, folder: Path, *, name: str | None, max_bytes: int,
             name = sanitize_name(probe.filename)
         if probe.size > max_bytes:
             raise InstallError(f"the file is {probe.size / 2**20:.0f} MB; the limit is "
-                               f"{max_bytes / 2**20:.0f} MB (EASEL_INSTALL_MAX_MB)")
+                               f"{max_bytes / 2**20:.0f} MB (ARTHOUSE_INSTALL_MAX_MB)")
         if probe.size <= 8:
             raise InstallError("the file is too small to be a safetensors file")
         dest = folder / name

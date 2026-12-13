@@ -1,4 +1,4 @@
-"""The plugin's manifests, and the search servers it registers next to easel.
+"""The plugin's manifests, and the search servers it registers next to arthouse.
 
 The plugin ships in two formats: Claude Code's (`.claude-plugin/`, `.mcp.json`), which
 the Grok Build terminal also loads, and the Grok Build editor's (`.cursor-plugin/`,
