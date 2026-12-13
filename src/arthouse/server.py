@@ -1278,6 +1278,23 @@ def _clamp(value: int, maximum: int) -> int:
     return min(maximum, max(1, int(value)))
 
 
+def _worth_listing(pkg: ModelPackage, entry: Any, files: list[str]) -> list[str]:
+    """The files of a video package's folder a caller can name: not the ones its
+    workflows already load, nor the low-noise half of a pair."""
+    fixed: set[str] = set()
+    if entry.insert is not None:
+        fixed = {value.casefold() for graph in pkg.graphs.values() for node in graph.values()
+                 if isinstance(node, dict) for value in (node.get("inputs") or {}).values()
+                 if isinstance(value, str)}
+    two = entry.pair is not None or (entry.insert is not None
+                                     and isinstance(entry.insert.into, list))
+    low_default = str(pkg.params[entry.pair].default).casefold() if entry.pair else None
+    return [file for file in files
+            if file.casefold() not in fixed and file.casefold() != low_default
+            and not (two and library.half(file) == "low"
+                     and len(library.other_half(file, files)) == 1)]
+
+
 @mcp.tool()
 async def list_library(kind: str, query: str | None = None, limit: int = 50,
                        package: str | None = None) -> str:
@@ -1309,6 +1326,10 @@ async def list_library(kind: str, query: str | None = None, limit: int = 50,
     taken = {file for control in pkg.controls.values() for folder, file in control.files()
              if folder == entry.folder}
     files = [file for file in files if not any(library.file_installed([file], t) for t in taken)]
+    hidden = 0
+    if gen_mod.OPERATION not in pkg.operations:
+        shown = _worth_listing(pkg, entry, files)
+        hidden, files = len(files) - len(shown), shown
     page, total = library.narrow(files, query, _clamp(limit, LIBRARY_LIMIT))
     report: dict[str, Any] = {
         "kind": kind,
@@ -1320,6 +1341,10 @@ async def list_library(kind: str, query: str | None = None, limit: int = 50,
     }
     if entry.insert is not None:
         report["shape"] = {"name": "string", "strength": entry.strength_default}
+    if hidden:
+        report["hidden"] = hidden
+        report["hidden_note"] = ("Left out: files the workflows already use, and the "
+                                 "low-noise half of each pair, which its high-noise file brings.")
     if not page:
         report["next"] = "No file matches. Try fewer words, or omit query to list the folder."
     return json.dumps(report, ensure_ascii=False, indent=2)
@@ -1448,12 +1473,13 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
     folder = cfg.comfyui_models_dir / entry.folder
     # A single-value kind (the model itself) must match the package's default file,
     # which the workflow and the guide were made for.
-    spec = pkg.operation(gen_mod.OPERATION).params.get(entry.param)
+    video = gen_mod.OPERATION not in pkg.operations
+    spec = None if video else pkg.operation(gen_mod.OPERATION).params.get(entry.param)
     reference = folder / str(spec.default) if entry.insert is None and spec else None
     try:
         done = await asyncio.to_thread(
             install_mod.install, url, folder, name=name,
-            max_bytes=cfg.install_max_mb * 2**20, reference=reference)
+            max_bytes=(entry.max_mb or cfg.install_max_mb) * 2**20, reference=reference)
     except install_mod.InstallError as exc:
         return json.dumps({"status": "refused", "error": str(exc)}, ensure_ascii=False, indent=2)
     except Exception as exc:  # network errors and the like
@@ -1467,15 +1493,31 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
         "file": done.name, "size_mb": round(done.size / 2**20, 1),
     }
     try:
-        listed = library.file_installed(await _client().model_files(entry.folder), done.name)
+        files = await _client().model_files(entry.folder)
     except ComfyError:
-        listed = False
+        files = []
+    listed = library.file_installed(files, done.name)
     report["listed"] = listed
+    if video:
+        report["package"] = pkg.name
+        two = entry.pair is not None or (entry.insert is not None
+                                         and isinstance(entry.insert.into, list))
+        said = library.half(done.name) if two else None
+        if said and not library.other_half(done.name, files):
+            other = "low" if said == "high" else "high"
+            report["pair"] = (f"This is the {said}-noise file. Its {other}-noise half is not "
+                              "installed: ask the person for that link too.")
     if reference is not None:
         report["checked_against"] = (reference.name if reference.is_file() else
                                      f"not checked: '{reference.name}' is not installed")
     if not listed:
         report["next"] = "ComfyUI does not list it yet; call list_library in a moment."
+    elif video and entry.insert is None:
+        report["next"] = (f'Call use_file(kind="{kind}", name="{done.name}", '
+                          f'package="{pkg.name}") to make it the checkpoint in use.')
+    elif video:
+        report["next"] = (f'Pass {{"name": "{done.name}"}} in `{entry.param}` of a '
+                          f"{pkg.name} workflow.")
     elif entry.insert is None:
         report["next"] = (f"Call use_file(kind=\"{kind}\", name=\"{done.name}\") if the user "
                           "wants every render to use it.")

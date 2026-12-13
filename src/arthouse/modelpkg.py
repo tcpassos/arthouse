@@ -267,6 +267,9 @@ class LibraryEntry(BaseModel):
     insert: LoaderInsert | None = None
     #: For a model that comes as two files: the param of the second, low-noise one.
     pair: str | None = None
+    #: The largest file `install_file` downloads for this kind, in MB. Absent means
+    #: the server's own limit (ARTHOUSE_INSTALL_MAX_MB).
+    max_mb: int | None = Field(default=None, gt=0)
     #: File name -> Civitai model version id, for files the package's own config
     #: installs (its default model). Files installed by `install_file` are recorded
     #: by arthouse itself. Used to link a generated image to its resources on Civitai.

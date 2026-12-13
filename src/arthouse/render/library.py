@@ -53,7 +53,7 @@ def parse_stack(value: Any, *, strength_default: float,
 _HALF = re.compile(r"(?:(?<![A-Za-z])|(?<=[a-z])(?=[A-Z]))(?:[Hh]igh|HIGH|[Ll]ow|LOW)(?![a-z])")
 
 
-def _half(name: str) -> str | None:
+def half(name: str) -> str | None:
     """"high" or "low" when the file name says which model it is for."""
     found = {m.group().lower() for m in _HALF.finditer(name.replace("\\", "/").split("/")[-1])}
     return found.pop() if len(found) == 1 else None
@@ -76,10 +76,10 @@ def sides(item: dict[str, Any]) -> tuple[str | None, str | None]:
     goes on both models."""
     if item.get("low"):
         return item["name"], item["low"]
-    half = _half(item["name"])
-    if half == "high":
+    said = half(item["name"])
+    if said == "high":
         return item["name"], None
-    if half == "low":
+    if said == "low":
         return None, item["name"]
     return item["name"], item["name"]
 
@@ -100,7 +100,7 @@ def pair(items: list[dict[str, Any]], files: list[str]) -> tuple[list[dict[str, 
             out.append(item)
             continue
         others = other_half(name, files)
-        half = _half(name)
+        said = half(name)
         if len(others) == 1:
             high, low = (name, others[0]) if is_high(name, others[0]) else (others[0], name)
             out.append({"name": high, "strength": item["strength"], "low": low})
@@ -108,10 +108,10 @@ def pair(items: list[dict[str, Any]], files: list[str]) -> tuple[list[dict[str, 
         elif len(others) > 1:
             problems.append(f"'{name}' has more than one possible other half: "
                             f"{', '.join(others)}. Ask the person which, and pass it as 'low'.")
-        elif half:
+        elif said:
             out.append(item)
-            notes.append(f"'{name}' has no {'low' if half == 'high' else 'high'}-noise half "
-                         f"here: it is applied to the {half}-noise model only")
+            notes.append(f"'{name}' has no {'low' if said == 'high' else 'high'}-noise half "
+                         f"here: it is applied to the {said}-noise model only")
         else:
             out.append(item)
     return out, notes, problems

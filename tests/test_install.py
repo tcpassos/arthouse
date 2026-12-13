@@ -417,3 +417,21 @@ def test_a_host_that_sends_nothing_fails_instead_of_waiting_forever(tmp_path, mo
                         name=None, max_bytes=2**30,
                         transport=httpx.MockTransport(_ranged(body, answer)))
     assert not list(tmp_path.glob("*.safetensors")) and not list(tmp_path.glob(".*.part"))
+
+
+@pytest.mark.asyncio
+async def test_a_lora_for_a_video_package_says_when_its_other_half_is_missing(shared, monkeypatch):
+    from arthouse.settings import PROJECT_ROOT
+    monkeypatch.setenv("ARTHOUSE_MODELS_DIR", str(PROJECT_ROOT / "models"))
+    monkeypatch.setattr(server, "_settings", None)
+    monkeypatch.setattr(server, "_packages", None)
+    _use(monkeypatch, FakeHost(_safetensors(4096)))
+    url = "https://huggingface.co/u/r/resolve/main/anime_high.safetensors"
+    report = json.loads(await server.install_file(url, kind="lora", package="wan22"))
+    assert report["status"] == "installed", report
+    assert report["package"] == "wan22"
+    assert "low-noise half is not installed" in report["pair"]
+    assert '{"name": "anime_high.safetensors"}' in report["next"]
+    report = json.loads(await server.install_file(
+        url.replace("_high", "_low"), kind="lora", package="wan22"))
+    assert report["status"] == "installed" and "pair" not in report

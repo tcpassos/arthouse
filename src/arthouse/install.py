@@ -416,7 +416,7 @@ def install(url: str, folder: Path, *, name: str | None, max_bytes: int,
             name = sanitize_name(probe.filename)
         if probe.size > max_bytes:
             raise InstallError(f"the file is {probe.size / 2**20:.0f} MB; the limit is "
-                               f"{max_bytes / 2**20:.0f} MB (ARTHOUSE_INSTALL_MAX_MB)")
+                               f"{max_bytes / 2**20:.0f} MB for this kind of file")
         if probe.size <= 8:
             raise InstallError("the file is too small to be a safetensors file")
         dest = folder / name

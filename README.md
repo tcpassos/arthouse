@@ -135,7 +135,7 @@ All through environment variables.
 | `ARTHOUSE_PUBLIC_URL` | empty | Address the HTTP server is reached at from outside. When set, results carry a signed `image_url` |
 | `ARTHOUSE_COMFYUI_MODELS_DIR` | empty | ComfyUI's `models` folder, when arthouse runs on the same disk (e.g. `/workspace/models`). Turns on `install_file` (unset, it answers that it is not available) and lets arthouse identify the files there on Civitai by their hash |
 | `ARTHOUSE_COMFYUI_OUTPUT_DIR` | empty | ComfyUI's `output` folder, when arthouse runs on the same disk (e.g. `/workspace/output`). The image ComfyUI saved there gets the same Civitai resources as arthouse's copy |
-| `ARTHOUSE_INSTALL_MAX_MB` | `8192` | Largest file `install_file` downloads |
+| `ARTHOUSE_INSTALL_MAX_MB` | `8192` | Largest file `install_file` downloads, where the package sets no limit of its own for the kind |
 | `HF_TOKEN`, `CIVITAI_TOKEN` | empty | Tokens `install_file` sends to huggingface.co and to civitai.com or civitai.red (gated or login-only files), and the plugin gives to their MCP servers. Read from the environment only, never taken from chat |
 
 ### Remote ComfyUI

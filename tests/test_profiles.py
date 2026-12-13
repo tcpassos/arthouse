@@ -77,3 +77,28 @@ async def test_what_is_refused_and_why():
     assert json.loads(await server.use_file(kind="lora", name="x", package="wan22"))
     assert "gone.safetensors" in await server.use_file(kind="model", name="gone.safetensors",
                                                        package="wan22")
+
+
+async def test_list_library_leaves_out_what_is_not_to_be_named(monkeypatch):
+    loras = ["wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors",
+             "wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors",
+             "anime_high.safetensors", "anime_low.safetensors", "glow.safetensors",
+             "zoom_low.safetensors"]
+
+    class Both:
+        async def model_files(self, folder):
+            return loras if folder == "loras" else FILES
+
+    monkeypatch.setattr(server, "_client", lambda *_: Both())
+    out = json.loads(await server.list_library(kind="lora", package="wan22"))
+    # The speed LoRAs and the paired low half are out; a low half alone stays.
+    assert out["files"] == ["anime_high.safetensors", "glow.safetensors", "zoom_low.safetensors"]
+    assert out["hidden"] == 3
+    out = json.loads(await server.list_library(kind="model", package="wan22"))
+    assert out["files"] == ["odd_name.safetensors", "other.safetensors",
+                            "SmoothMix_I2V_6steps_High.safetensors", FILES[0]]
+
+
+async def test_wan22_sets_how_large_a_download_may_be():
+    library_ = server.packages()["wan22"].library
+    assert (library_["model"].max_mb, library_["lora"].max_mb) == (16384, 2048)

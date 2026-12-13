@@ -54,10 +54,11 @@ params:
 
 # A LoRA goes after the speed LoRA on each model, in the order given.
 library:
-  model: {folder: diffusion_models, param: model_high, pair: model_low}
+  model: {folder: diffusion_models, param: model_high, pair: model_low, max_mb: 16384}
   lora:
     folder: loras
     param: loras
+    max_mb: 2048
     insert:
       class_type: LoraLoaderModelOnly
       name_input: lora_name
