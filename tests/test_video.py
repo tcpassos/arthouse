@@ -83,7 +83,11 @@ async def test_a_finished_video_comes_with_its_sheet(comfy, tmp_path, monkeypatc
     out = json.loads(result[0])
     assert out["status"] == "done"
     assert (out["duration_seconds"], out["fps"], out["width"], out["height"]) == (2.06, 16.0, 160, 96)
-    assert "contact sheet" in out["next"]
+    assert "contact sheet" in out["next"] and "sheet_url" not in out  # no public address
+    monkeypatch.setattr(server, "_image_url", lambda path: path and f"https://pod.test/{Path(path).name}")
+    shown = json.loads((await server.get_generation(out["generation_id"]))[0])
+    assert shown["sheet_url"] == f"https://pod.test/{out['generation_id']}_sheet.jpg"
+    assert shown["video_url"] == f"https://pod.test/{out['generation_id']}.mp4"
     assert len(result) == 2  # the sheet, as the picture of the result
     gen = server.gen_mod.load_generation(server.settings().generations_dir, out["generation_id"])
     assert gen.sheet.endswith(f"{gen.id}_sheet.jpg") and Path(gen.sheet).is_file()

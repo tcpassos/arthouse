@@ -666,6 +666,9 @@ async def _workflow_report(gen: Generation, *, with_inputs: bool = False,
         if url:
             summary[f"{key}_url"] = url
         if key == "video":
+            sheet_url = _image_url(gen.sheet)
+            if sheet_url:
+                summary["sheet_url"] = sheet_url
             summary["next"] = _VIDEO_NEXT if gen.sheet else _VIDEO_NEXT_BLIND
     result: list[Any] = [json.dumps(summary, ensure_ascii=False, indent=2)]
     shown = None
