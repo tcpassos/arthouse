@@ -214,7 +214,7 @@ wheels = [
 
 [[package]]
 name = "arthouse"
-version = "0.3.7"
+version = "0.7.0"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },
