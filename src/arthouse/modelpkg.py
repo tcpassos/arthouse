@@ -1,4 +1,4 @@
-"""Model packages — one folder per image model under `models/`.
+"""Model packages — one folder per model under `models/`.
 
 A package is data: `model.yaml`, the workflow file(s) it names, and `guide.md`.
 The YAML declares how the model's ComfyUI workflow takes its inputs (slots), which
@@ -61,11 +61,72 @@ class PackageError(ValueError):
     """A model package that is missing, malformed, or inconsistent with its workflow."""
 
 
+#: The names `run_workflow` takes beside a workflow's own inputs; no param may use one.
+RESERVED_INPUTS = ("prompt", "negative_prompt", "seed", "size")
+
+#: What a param's `type` may be, and the Python types its default may have.
+PARAM_TYPES: dict[str, tuple[type, ...]] = {
+    "text": (str,), "int": (int,), "float": (int, float), "bool": (bool,),
+    "image": (), "video": (),
+}
+
+
 class ParamSpec(BaseModel):
-    """A tunable value: where it enters the workflow and what it defaults to."""
+    """A tunable value: where it enters the workflow, what it defaults to and what a
+    caller may send for it. `generate` params need only `slot` and `default`; the rest
+    describes an input of a workflow that `run_workflow` runs."""
     model_config = ConfigDict(extra="forbid")
-    slot: Any
-    default: int | float | str
+    #: Where the value goes. None for a value the server places itself.
+    slot: Any = None
+    default: bool | int | float | str | None = None
+    #: Read from `default` when there is one; needed when there is none.
+    type: Literal["text", "int", "float", "bool", "image", "video"] | None = None
+    #: The caller must send it. Only for a param with no default.
+    required: bool = False
+    min: int | float | None = None
+    max: int | float | None = None
+    allowed: list[str] | None = None
+    #: One sentence for the agent, shown with the workflow's inputs.
+    help: str | None = None
+    #: Limits on a `video` input.
+    max_seconds: float | None = Field(gt=0, default=None)
+    fps: float | None = Field(gt=0, default=None)
+    max_side: int | None = Field(ge=64, default=None)
+
+    @model_validator(mode="after")
+    def _consistent(self) -> ParamSpec:
+        value = self.default
+        if self.type is None:
+            if value is None:
+                raise ValueError("a param with no 'default' needs a 'type'")
+            self.type = ("bool" if isinstance(value, bool) else "int" if isinstance(value, int)
+                         else "float" if isinstance(value, float) else "text")
+        elif value is not None:
+            kinds = PARAM_TYPES[self.type]
+            if not kinds:
+                raise ValueError(f"a param of type '{self.type}' takes no 'default'")
+            if not isinstance(value, kinds) or (isinstance(value, bool) and self.type != "bool"):
+                raise ValueError(f"default {value!r} is not of type '{self.type}'")
+        if self.required and value is not None:
+            raise ValueError("a param with a 'default' cannot be 'required'")
+        numeric = self.type in ("int", "float")
+        if (self.min is not None or self.max is not None) and not numeric:
+            raise ValueError("'min' and 'max' are for a param of type int or float")
+        if self.min is not None and self.max is not None and self.min > self.max:
+            raise ValueError("'min' is above 'max'")
+        if self.allowed is not None:
+            if self.type != "text" or not self.allowed:
+                raise ValueError("'allowed' is a list of at least one text value, "
+                                 "for a param of type text")
+            if value is not None and value not in self.allowed:
+                raise ValueError(f"default {value!r} is not among 'allowed'")
+        if numeric and value is not None and (
+                (self.min is not None and value < self.min)
+                or (self.max is not None and value > self.max)):
+            raise ValueError(f"default {value!r} is outside 'min' and 'max'")
+        if self.type != "video" and (self.max_seconds, self.fps, self.max_side) != (None,) * 3:
+            raise ValueError("'max_seconds', 'fps' and 'max_side' are for a param of type video")
+        return self
 
     def coerce(self, value: Any) -> int | float | str:
         """Cast a caller-supplied value to the default's type (bool is never numeric)."""
@@ -101,24 +162,30 @@ class Anchors(BaseModel):
     denoise: Any = Field(default_factory=lambda: {"class_type": "KSampler", "input": "denoise"})
 
 
+class Output(BaseModel):
+    """What a workflow run by `run_workflow` produces, and the node that saves it."""
+    model_config = ConfigDict(extra="forbid")
+    node: str
+    type: Literal["video"]
+
+
 class Operation(BaseModel):
-    """One workflow and the slots that drive it."""
+    """One workflow and the slots that drive it. `generate` is the image workflow the
+    image tools are built on. Any other is run by name through `run_workflow` and says
+    what it produces in `output`."""
     model_config = ConfigDict(extra="forbid")
     workflow: str
     #: Optional UI-format workflow, re-supplied as EXTRA_PNGINFO for nodes that read
     #: widgets from it at render time (e.g. WidgetToString) and crash without it.
     ui_workflow: str | None = None
-    slots: dict[str, Any]
+    #: One sentence on what the workflow does, for the agent choosing one.
+    description: str | None = None
+    slots: dict[str, Any] = Field(default_factory=dict)
     params: dict[str, ParamSpec] = Field(default_factory=dict)
     #: Named allowed sizes -> [width, height]. The first entry is the default.
-    sizes: dict[str, tuple[int, int]]
+    sizes: dict[str, tuple[int, int]] = Field(default_factory=dict)
     anchors: Anchors = Field(default_factory=Anchors)
-
-    @model_validator(mode="after")
-    def _has_sizes(self) -> Operation:
-        if not self.sizes:
-            raise ValueError("at least one entry in 'sizes' is required")
-        return self
+    output: Output | None = None
 
 
 class Edit(BaseModel):
@@ -358,6 +425,10 @@ class ModelPackage(BaseModel):
     vocabulary: str | None = None
     #: `generate` is a workflow; the other keys are operations on an earlier image.
     operations: dict[str, Operation | Edit | Expand | Instruct | Cutout]
+    #: Values shared by the workflows `run_workflow` runs (the model files, the steps).
+    #: Each applies to the workflows where its slot is found. The params of `generate`
+    #: stay under that operation.
+    params: dict[str, ParamSpec] = Field(default_factory=dict)
     requirements: Requirements | None = None
     #: ComfyUI folders this package can list and pass into a render. Keys are the
     #: kinds `list_library` accepts. Absent means the package lists nothing.
@@ -398,6 +469,19 @@ class ModelPackage(BaseModel):
             raise PackageError(f"model '{self.name}' has no workflow for '{name}' "
                                f"(it declares: {', '.join(sorted(self.operations))})")
         return op
+
+    def workflows(self) -> dict[str, Operation]:
+        """The workflows `run_workflow` runs, by name."""
+        return {name: op for name, op in self.operations.items()
+                if isinstance(op, Operation) and op.output is not None}
+
+    def workflow_params(self, name: str) -> dict[str, ParamSpec]:
+        """Every input of one such workflow: the package's params that apply to it,
+        then its own."""
+        op, graph = self.workflows()[name], self.graphs[name]
+        shared = {key: spec for key, spec in self.params.items()
+                  if _applies(graph, key, spec.slot)}
+        return {**shared, **op.params}
 
     def edits(self) -> dict[str, Edit]:
         """The operations on an earlier image this package declares, with every value
@@ -512,23 +596,82 @@ def _read_json(path: Path, what: str) -> dict:
     return data
 
 
+def _applies(graph: dict, name: str, spec: Any) -> bool:
+    """Whether a param of the package is one of this workflow's: every target of its
+    slot is a literal input of the workflow. None of them being there means the param
+    is another workflow's; only some of them is an error (SlotError)."""
+    found, first = 0, None
+    specs = spec if isinstance(spec, list) else [spec]
+    for one in specs:
+        try:
+            slots.resolve(graph, f"params.{name}", one)
+            found += 1
+        except slots.SlotError as exc:
+            first = first or exc
+    if first is not None and found:
+        raise first
+    return bool(specs) and first is None
+
+
 def _validate_operation(pkg: ModelPackage, op_name: str, op: Operation, graph: dict) -> None:
     """Every declared slot and param must resolve against the workflow."""
+    where = f"{pkg.name}.{op_name}"
     if "nodes" in graph and "links" in graph:
         raise PackageError(
             f"{pkg.name}/{op.workflow} is a UI-format workflow; export it with "
             "'Export (API)' in ComfyUI and reference the UI file as 'ui_workflow' instead")
-    required = list(REQUIRED_SLOTS) + (["negative"] if pkg.negative else [])
-    missing = [s for s in required if s not in op.slots]
-    if missing:
-        raise PackageError(f"{pkg.name}.{op_name}: missing required slot(s): {', '.join(missing)}")
+    if op_name == "generate":
+        if op.output is not None:
+            raise PackageError(f"{where}: 'output' is for a workflow other than 'generate'")
+        if not op.sizes:
+            raise PackageError(f"{where}: at least one entry in 'sizes' is required")
+        required = list(REQUIRED_SLOTS) + (["negative"] if pkg.negative else [])
+        missing = [s for s in required if s not in op.slots]
+        if missing:
+            raise PackageError(f"{where}: missing required slot(s): {', '.join(missing)}")
+        for name, param in op.params.items():
+            if param.slot is None or param.default is None or param.type not in (
+                    "text", "int", "float"):
+                raise PackageError(f"{where}: param '{name}' needs a 'slot' and a text or "
+                                   "number 'default'")
+    else:
+        if op.output is None:
+            raise PackageError(f"{where}: a workflow other than 'generate' needs an 'output'")
+        node = graph.get(op.output.node)
+        if not isinstance(node, dict):
+            raise PackageError(f"{where}: output node '{op.output.node}' is not in the workflow")
+        for name in op.params:
+            if name in RESERVED_INPUTS:
+                raise PackageError(f"{where}: '{name}' is an input of run_workflow itself; "
+                                   "name the param something else")
+            if name in pkg.params:
+                raise PackageError(f"{where}: param '{name}' is also a param of the package")
     try:
         for name, spec in op.slots.items():
             slots.resolve(graph, name, spec)
         for name, param in op.params.items():
-            slots.resolve(graph, f"params.{name}", param.slot)
+            if param.slot is not None:
+                slots.resolve(graph, f"params.{name}", param.slot)
+        if op.output is not None:
+            for name, param in pkg.params.items():
+                if param.slot is not None:
+                    _applies(graph, name, param.slot)
     except slots.SlotError as exc:
-        raise PackageError(f"{pkg.name}.{op_name}: {exc}") from None
+        raise PackageError(f"{where}: {exc}") from None
+
+
+def _validate_package_params(pkg: ModelPackage) -> None:
+    """Each param of the package has a slot, and a workflow it applies to."""
+    graphs = [pkg.graphs[name] for name in pkg.workflows()]
+    for name, param in pkg.params.items():
+        if name in RESERVED_INPUTS:
+            raise PackageError(f"{pkg.name}: '{name}' is an input of run_workflow itself; "
+                               "name the param something else")
+        if param.slot is None:
+            raise PackageError(f"{pkg.name}: param '{name}' needs a 'slot'")
+        if not any(_applies(graph, name, param.slot) for graph in graphs):
+            raise PackageError(f"{pkg.name}: param '{name}': its slot is in no workflow "
+                               "that has an 'output'")
 
 
 def _validate_library(pkg: ModelPackage, graph: dict) -> None:
@@ -706,6 +849,7 @@ def load_package(root: Path) -> ModelPackage:
                 root / op.ui_workflow, f"UI workflow for {pkg.name}.{op_name}")
     if pkg.library and "generate" not in pkg.graphs:
         raise PackageError(f"{pkg.name}: a library needs a 'generate' operation")
+    _validate_package_params(pkg)
     _validate_edits(pkg)
     _validate_instruct(pkg)
     _validate_controls(pkg)
