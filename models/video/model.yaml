@@ -1,19 +1,21 @@
-# Finishing a video that is already made: more frames a second.
+# Work on a video that is already made: more frames a second, a larger picture, a
+# piece of it, or two joined.
 #
-# The graph uses ComfyUI's own nodes only (v0.47 or newer) and one 22 MB file, RIFE
-# v4.26. It reads the video's frames and its frame rate, makes the frames in between
-# and writes the video again at the new rate, so the video keeps its length.
+# The graphs use ComfyUI's own nodes only (v0.47 or newer). `interpolate` needs one
+# 22 MB file (RIFE v4.26). `upscale` needs SeedVR2 3B in fp8 and its VAE (3.9 GB) and
+# follows the layout of ComfyUI's own SeedVR2 template: one step, no prompt. `trim`
+# and `join` need no model.
 #
-# Not run on a real ComfyUI yet. The graph was validated against ComfyUI v0.47.1's
+# Not run on a real ComfyUI yet. The graphs were validated against ComfyUI v0.47.1's
 # node definitions.
 name: video
 title: Video finishing
-description: Makes a finished video smoother, with twice the frames a second.
+description: Makes a finished video smoother or larger, cuts a piece of it, and joins two.
 status: experimental
 requirements:
-  min_vram_gb: 8
+  min_vram_gb: 12
   container_disk_gb: 20
-  volume_gb: 1
+  volume_gb: 5
   comfyforge_config: comfyforge.json
 
 operations:
@@ -29,3 +31,40 @@ operations:
         max: 4
         help: How many times the frames a second. 2 turns 16 into 32.
     output: {node: "8", type: video}
+  upscale:
+    workflow: upscale.json
+    description: The same video with a larger, sharper picture. It keeps its length and its frames a second.
+    slots: {seed: "10.seed"}
+    params:
+      video: {slot: "1.file", type: video, required: true, max_seconds: 15}
+      scale:
+        slot: "16.value"
+        default: 2.0
+        min: 1.0
+        max: 3.0
+        help: How many times larger each side gets.
+    output: {node: "15", type: video}
+  trim:
+    workflow: trim.json
+    description: A piece of a video, from one moment for a number of seconds.
+    params:
+      video: {slot: "1.file", type: video, required: true}
+      start:
+        slot: "2.start_time"
+        default: 0.0
+        min: 0.0
+        help: The second where the piece starts.
+      seconds:
+        slot: "2.duration"
+        type: float
+        required: true
+        min: 0.1
+        help: How long the piece is.
+    output: {node: "3", type: video}
+  join:
+    workflow: join.json
+    description: Two videos one after the other, as one video.
+    params:
+      first: {slot: "1.file", type: video, required: true}
+      second: {slot: "2.file", type: video, required: true}
+    output: {node: "4", type: video}

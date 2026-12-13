@@ -1,0 +1,6 @@
+{
+  "1": {"class_type": "LoadVideo", "inputs": {"file": "first.mp4"}, "_meta": {"title": "first"}},
+  "2": {"class_type": "LoadVideo", "inputs": {"file": "second.mp4"}, "_meta": {"title": "second"}},
+  "3": {"class_type": "ConcatenateVideo", "inputs": {"videos.video0": ["1", 0], "videos.video1": ["2", 0], "codec": "auto"}},
+  "4": {"class_type": "SaveVideo", "inputs": {"video": ["3", 0], "filename_prefix": "video/arthouse", "format": "mp4", "format.codec": "h264"}}
+}

@@ -279,6 +279,17 @@ def test_video_finishing_as_shipped():
 
     pkg = load_package(PROJECT_ROOT / "models" / "video")
     assert list(workflow_mod.inputs_of(pkg, "interpolate")) == ["video", "multiplier"]
+    assert {name: list(workflow_mod.inputs_of(pkg, name)) for name in pkg.workflows()} == {
+        "interpolate": ["video", "multiplier"], "upscale": ["seed", "video", "scale"],
+        "trim": ["video", "start", "seconds"], "join": ["first", "second"]}
+    up = workflow_mod.build(pkg, "upscale", {"video": "v1", "scale": 1.5, "seed": 9}, {"video": "v.mp4"})
+    assert up["16"]["inputs"]["value"] == 1.5 and up["10"]["inputs"]["seed"] == 9
+    assert up["3"]["inputs"]["resize_type.multiplier"] == ["16", 0]
+    cut = workflow_mod.build(pkg, "trim", {"video": "v1", "start": 1.0, "seconds": 2.5}, {"video": "v.mp4"})
+    assert (cut["2"]["inputs"]["start_time"], cut["2"]["inputs"]["duration"]) == (1.0, 2.5)
+    both = workflow_mod.build(pkg, "join", {"first": "a", "second": "b"},
+                              {"first": "a.mp4", "second": "b.mp4"})
+    assert (both["1"]["inputs"]["file"], both["2"]["inputs"]["file"]) == ("a.mp4", "b.mp4")
     graph = workflow_mod.build(pkg, "interpolate", {"video": "v1", "multiplier": 3},
                                {"video": "v.mp4"})
     assert graph["1"]["inputs"]["file"] == "v.mp4" and graph["6"]["inputs"]["value"] == 3
