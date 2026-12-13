@@ -17,6 +17,8 @@ negative: false
 
 # Not measured: 24 GB is where the fp8 files are said to run; the volume holds the
 # 38 GB of files with room for LoRAs.
+# Measured on a 48 GB card: ComfyUI peaks near 17 GB for 5 seconds at 576x736, and
+# the six files take 38 GB.
 requirements:
   min_vram_gb: 24
   container_disk_gb: 20
