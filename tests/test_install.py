@@ -435,3 +435,28 @@ async def test_a_lora_for_a_video_package_says_when_its_other_half_is_missing(sh
     report = json.loads(await server.install_file(
         url.replace("_high", "_low"), kind="lora", package="wan22"))
     assert report["status"] == "installed" and "pair" not in report
+
+
+@pytest.mark.asyncio
+async def test_a_piece_the_host_was_too_busy_for_is_asked_again(shared, monkeypatch):
+    monkeypatch.setattr(install, "PIECE", 1024)
+    monkeypatch.setattr(install, "BUSY_PAUSE", 0.01)
+    body = _safetensors(16 * 1024)
+
+    class Busy(FakeHost):
+        refused = 0
+
+        def __call__(self, request):
+            rng = request.headers.get("range", "")
+            if rng.startswith("bytes=4096-") and self.refused < 3:
+                self.refused += 1
+                self.requests.append(request)
+                return httpx.Response(429)
+            return super().__call__(request)
+
+    host = Busy(body)
+    _use(monkeypatch, host)
+    report = json.loads(await server.install_file(
+        "https://huggingface.co/u/r/resolve/main/style.safetensors"))
+    assert report["status"] == "installed", report
+    assert host.refused == 3 and (shared / "loras" / "style.safetensors").read_bytes() == body

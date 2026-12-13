@@ -49,6 +49,10 @@ THREADS = 8
 #: Bytes asked for in one request. Small, so that no connection lives long: a host
 #: can slow an old connection to a trickle without closing it.
 PIECE = 32 << 20
+#: A file is never asked for in more requests than this: the pieces grow instead.
+#: Civitai answered 429 to every request after about a hundred on one download link,
+#: however long the wait (measured on two 13.5 GB files).
+MAX_PIECES = 64
 #: A connection that brought less than SLOW_RATE bytes a second over SLOW_WINDOW
 #: seconds is dropped; the piece goes on over a new one. Each time that happens the
 #: window doubles for that piece, up to SLOW_WINDOW_MAX, so a link that is slow as a
@@ -59,6 +63,14 @@ SLOW_RATE = 256 << 10
 _SLOW = "the connection was too slow"
 #: Requests in a row that may bring nothing before the download fails.
 ATTEMPTS = 3
+#: A host that answers "too many requests" or "unavailable" is asked again for that
+#: piece after a pause that doubles up to BUSY_PAUSE_MAX seconds, BUSY_ATTEMPTS times
+#: in a row. A file of many gigabytes in parallel pieces meets these answers.
+BUSY_STATUS = frozenset({429, 502, 503, 504})
+BUSY_ATTEMPTS = 8
+BUSY_PAUSE = 2.0
+BUSY_PAUSE_MAX = 30.0
+_BUSY = "the host is busy"
 #: A safetensors header larger than this is not a model file.
 MAX_HEADER = 100 << 20
 #: Largest header read ahead of the download. A larger one is checked afterwards.
@@ -210,8 +222,9 @@ def _fetch(client: httpx.Client, probe: _Probe, part: Path) -> None:
             raise InstallError(f"download failed: {why or f'{pos} of {size} bytes'}")
         return
     pieces: queue.SimpleQueue[tuple[int, int]] = queue.SimpleQueue()
-    for start in range(0, size, PIECE):
-        pieces.put((start, min(size, start + PIECE) - 1))
+    piece = max(PIECE, -(-size // MAX_PIECES))
+    for start in range(0, size, piece):
+        pieces.put((start, min(size, start + piece) - 1))
     errors: list[str] = []
     failed = threading.Event()
 
@@ -221,12 +234,17 @@ def _fetch(client: httpx.Client, probe: _Probe, part: Path) -> None:
                 start, end = pieces.get_nowait()
             except queue.Empty:
                 return
-            empty, window = 0, SLOW_WINDOW
+            empty, busy, window = 0, 0, SLOW_WINDOW
             while start <= end and not failed.is_set():
                 try:
                     pos, why = _fetch_range(client, probe, part, (start, end), window)
                 except InstallError as exc:
                     pos, why, empty = start, str(exc), ATTEMPTS
+                if why.startswith(_BUSY) and pos == start and busy < BUSY_ATTEMPTS:
+                    failed.wait(min(BUSY_PAUSE * 2 ** busy, BUSY_PAUSE_MAX))
+                    busy += 1
+                    continue
+                busy = 0
                 if why == _SLOW:
                     window = min(window * 2, SLOW_WINDOW_MAX)
                 empty = 0 if pos > start else empty + 1
@@ -260,6 +278,8 @@ def _fetch_range(client: httpx.Client, probe: _Probe, part: Path,
     pos = start
     try:
         with client.stream("GET", probe.url, headers=headers) as r, open(part, "r+b") as f:
+            if span and r.status_code in BUSY_STATUS:
+                return pos, f"{_BUSY} (HTTP {r.status_code})"
             if r.status_code != (206 if span else 200):
                 raise InstallError(f"HTTP {r.status_code}")
             f.seek(start)
