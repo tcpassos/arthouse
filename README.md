@@ -88,6 +88,8 @@ changing a package.
 | `list_library` | List the files ComfyUI can load for one library kind (models, LoRAs) |
 | `list_generations` | List earlier renders, newest first, to find one by id |
 | `install_file` | Download a `.safetensors` file by link (huggingface.co, civitai.com, civitai.red) into ComfyUI's folder for a library kind. A model file must have the default model's weight layout, or it is refused. Only when arthouse shares ComfyUI's disk (`ARTHOUSE_COMFYUI_MODELS_DIR`) |
+| `install_package` | Install a package ComfyUI lacks: the model files and custom nodes of the package's own list. Describes first (size, room on the disk, each repository) and runs in the background once called with `confirm`; `check_environment` shows it under `installing`. Same shared disk as `install_file` |
+| `install_node` | Install a custom node from its repository (https, with an optional `ref` and `subdir`) in the `custom_nodes` folder beside ComfyUI's `models`, with its requirements, and restart ComfyUI when it is idle. Describes first, runs with `confirm`. Never replaces a node |
 | `use_file` | Make an installed file (such as another version of the image model) the one every later render uses; with no name, back to the package default. Stored in the data directory |
 
 ## Setup
@@ -137,6 +139,7 @@ All through environment variables.
 | `ARTHOUSE_COMFYUI_MODELS_DIR` | empty | ComfyUI's `models` folder, when arthouse runs on the same disk (e.g. `/workspace/models`). Turns on `install_file` (unset, it answers that it is not available) and lets arthouse identify the files there on Civitai by their hash |
 | `ARTHOUSE_COMFYUI_OUTPUT_DIR` | empty | ComfyUI's `output` folder, when arthouse runs on the same disk (e.g. `/workspace/output`). The image ComfyUI saved there gets the same Civitai resources as arthouse's copy |
 | `ARTHOUSE_INSTALL_MAX_MB` | `8192` | Largest file `install_file` downloads, where the package sets no limit of its own for the kind |
+| `ARTHOUSE_COMFYUI_RESTART` | empty | Command that restarts ComfyUI, run after a custom node is installed and ComfyUI is idle. Unset, arthouse asks ComfyUI-Manager when ComfyUI has it, and otherwise tells the person to restart ComfyUI |
 | `HF_TOKEN`, `CIVITAI_TOKEN` | empty | Tokens `install_file` sends to huggingface.co and to civitai.com or civitai.red (gated or login-only files), and the plugin gives to their MCP servers. Read from the environment only, never taken from chat |
 
 ### Remote ComfyUI
@@ -216,8 +219,8 @@ custom_nodes:
 
 With that, `check_environment` can tell a machine's user what to do about a missing
 node: install that custom node, or, for a type named nowhere, update ComfyUI, which is
-where the rest come from. arthouse installs model files (`install_file`), not custom
-nodes.
+where the rest come from, and `install_package` and `install_node` know which commit
+and folder of the repository to take.
 
 ### Civitai resources in the image
 

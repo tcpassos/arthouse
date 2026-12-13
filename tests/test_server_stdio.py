@@ -102,7 +102,7 @@ async def test_render_round_trip_over_stdio(comfy, tmp_path):
                          "connect", "list_library", "list_generations", "install_file",
                          "use_file", "mark_area", "canvas_image", "save_mask", "edit",
                          "sketch", "save_sketch", "import_image", "run_workflow",
-                         "save_picture"}
+                         "save_picture", "install_package", "install_node"}
 
         # The page reads a sheet's saved strokes over MCP: nothing saved is empty text.
         nothing = await session.read_resource("arthouse://strokes/never-saved")

@@ -52,6 +52,10 @@ class PluginSettings:
     comfyui_output_dir: Path | None = None
     #: Largest file `install_file` downloads, in MB.
     install_max_mb: int = 8192
+    #: Command that restarts ComfyUI, for a machine that has one (the chat image does).
+    #: Used after a custom node is installed. Unset, arthouse asks ComfyUI-Manager when
+    #: ComfyUI has it, and otherwise tells the person to restart ComfyUI.
+    comfyui_restart: str = ""
 
     @property
     def images_dir(self) -> Path:
@@ -77,4 +81,5 @@ def load_settings() -> PluginSettings:
         comfyui_models_dir=_optional_path("ARTHOUSE_COMFYUI_MODELS_DIR"),
         comfyui_output_dir=_optional_path("ARTHOUSE_COMFYUI_OUTPUT_DIR"),
         install_max_mb=int(os.environ.get("ARTHOUSE_INSTALL_MAX_MB", "8192")),
+        comfyui_restart=os.environ.get("ARTHOUSE_COMFYUI_RESTART", "").strip(),
     )

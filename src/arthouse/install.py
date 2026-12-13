@@ -395,6 +395,15 @@ def check_same_family(candidate: dict, reference: dict, reference_name: str) -> 
             "guide are made for that model, so this file would not work with them.")
 
 
+def size_of(url: str, *, transport: httpx.BaseTransport | None = None) -> int:
+    """How many bytes the file behind `url` has, asked of its host. Blocking."""
+    url, host = check_url(url)
+    url = resolve_page_link(url, host)
+    with httpx.Client(transport=transport, follow_redirects=False,
+                      timeout=httpx.Timeout(30.0, connect=20.0)) as client:
+        return _probe(client, url, host).size
+
+
 def _place(part: Path, dest: Path) -> None:
     """Move `part` to `dest` without ever replacing an existing file."""
     try:
