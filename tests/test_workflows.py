@@ -270,3 +270,24 @@ def test_extend_continues_with_what_made_the_clip():
     values, notes = check(loras=[], steps=4)  # the call says otherwise
     assert "loras" not in values and values["steps"] == 4
     assert not any("continues with" in note for note in notes)
+
+
+def test_video_finishing_as_shipped():
+    """The package of workflows that take a finished video: no prompt, no seed."""
+    from arthouse.render import workflow as workflow_mod
+    from arthouse.settings import PROJECT_ROOT
+
+    pkg = load_package(PROJECT_ROOT / "models" / "video")
+    assert list(workflow_mod.inputs_of(pkg, "interpolate")) == ["video", "multiplier"]
+    graph = workflow_mod.build(pkg, "interpolate", {"video": "v1", "multiplier": 3},
+                               {"video": "v.mp4"})
+    assert graph["1"]["inputs"]["file"] == "v.mp4" and graph["6"]["inputs"]["value"] == 3
+    # The new frame rate is the video's own times the multiplier, worked out in the graph.
+    assert graph["7"]["inputs"]["fps"] == ["5", 0] and graph["5"]["inputs"]["values.a"] == ["2", 2]
+    oi = {"LoadVideo": {"input": {"required": {"file": ["COMBO", {"options": []}]}}},
+          "FrameInterpolationModelLoader": {"input": {"required": {"model_name": ["COMBO", {"options": []}]}}},
+          **{name: {} for name in ("GetVideoComponents", "PrimitiveInt", "FrameInterpolate",
+                                   "ComfyMathExpression", "CreateVideo", "SaveVideo")}}
+    lacking = workflow_mod.missing(pkg, "interpolate", oi)
+    assert lacking == {"values": [{"node": "FrameInterpolationModelLoader",
+                                   "input": "model_name", "value": "rife_v4.26.safetensors"}]}

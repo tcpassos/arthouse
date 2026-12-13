@@ -6,13 +6,12 @@
 # graph turns `seconds` into frames (seconds * 16 + 1) and splits the steps between
 # the two models itself.
 #
-# Not rendered on a real ComfyUI yet: the values below are the starting recipe, to be
-# measured. The graphs were validated against ComfyUI v0.47.1's node definitions, and
-# the video part of `extend` (last frame, joining) was run without the models.
+# Rendered end to end on ComfyUI v0.47.1 with a 48 GB card: both workflows, LoRAs
+# and another checkpoint. More steps or a higher shift showed no gain there.
 name: wan22
 title: Wan 2.2
 description: Video from an image, in clips of up to 5 seconds that can be continued clip by clip.
-status: experimental
+status: tested
 negative: false
 
 # Not measured: 24 GB is where the fp8 files are said to run; the volume holds the

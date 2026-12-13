@@ -1,0 +1,31 @@
+# Finishing a video that is already made: more frames a second.
+#
+# The graph uses ComfyUI's own nodes only (v0.47 or newer) and one 22 MB file, RIFE
+# v4.26. It reads the video's frames and its frame rate, makes the frames in between
+# and writes the video again at the new rate, so the video keeps its length.
+#
+# Not run on a real ComfyUI yet. The graph was validated against ComfyUI v0.47.1's
+# node definitions.
+name: video
+title: Video finishing
+description: Makes a finished video smoother, with twice the frames a second.
+status: experimental
+requirements:
+  min_vram_gb: 8
+  container_disk_gb: 20
+  volume_gb: 1
+  comfyforge_config: comfyforge.json
+
+operations:
+  interpolate:
+    workflow: interpolate.json
+    description: The same video with more frames a second, so it moves more smoothly. It keeps its length.
+    params:
+      video: {slot: "1.file", type: video, required: true, max_seconds: 60}
+      multiplier:
+        slot: "6.value"
+        default: 2
+        min: 2
+        max: 4
+        help: How many times the frames a second. 2 turns 16 into 32.
+    output: {node: "8", type: video}

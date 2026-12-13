@@ -353,10 +353,38 @@
       ]
     },
     {
+      "name": "video",
+      "title": "Video finishing",
+      "description": "Makes a finished video smoother, with twice the frames a second.",
+      "status": "experimental",
+      "operations": [
+        "interpolate"
+      ],
+      "library": [],
+      "controls": [],
+      "vocabulary": null,
+      "requirements": {
+        "min_vram_gb": 8,
+        "container_disk_gb": 20,
+        "volume_gb": 1
+      },
+      "config": {
+        "schemaVersion": 1,
+        "nodes": [],
+        "models": [
+          {
+            "category": "frame_interpolation",
+            "url": "https://huggingface.co/Comfy-Org/Frame-Interpolation/resolve/main/frame_interpolation/rife_v4.26.safetensors"
+          }
+        ],
+        "workflows": []
+      }
+    },
+    {
       "name": "wan22",
       "title": "Wan 2.2",
       "description": "Video from an image, in clips of up to 5 seconds that can be continued clip by clip.",
-      "status": "experimental",
+      "status": "tested",
       "operations": [
         "extend",
         "image_to_video"

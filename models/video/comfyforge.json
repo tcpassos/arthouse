@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "nodes": [],
+  "models": [
+    {
+      "category": "frame_interpolation",
+      "url": "https://huggingface.co/Comfy-Org/Frame-Interpolation/resolve/main/frame_interpolation/rife_v4.26.safetensors"
+    }
+  ],
+  "workflows": []
+}
