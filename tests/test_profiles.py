@@ -1,0 +1,79 @@
+"""A checkpoint chosen with use_file brings its own recipe (wan22 as shipped)."""
+import json
+
+import pytest
+
+from arthouse import server
+from arthouse.render import workflow as workflow_mod
+
+pytestmark = pytest.mark.asyncio
+
+FILES = ["wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors",
+         "wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors",
+         "SmoothMix_I2V_6steps_High.safetensors", "SmoothMix_I2V_6steps_Low.safetensors",
+         "odd_name.safetensors", "other.safetensors"]
+
+
+class Client:
+    async def model_files(self, folder):
+        assert folder == "diffusion_models"
+        return FILES
+
+
+@pytest.fixture(autouse=True)
+def home(monkeypatch, tmp_path):
+    monkeypatch.setenv("ARTHOUSE_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(server, "_settings", None)
+    monkeypatch.setattr(server, "_packages", None)
+    monkeypatch.setattr(server, "_client", lambda *_: Client())
+
+
+async def use(name=None, params=None) -> dict:
+    return json.loads(await server.use_file(kind="model", name=name, package="wan22",
+                                            params=params))
+
+
+def graph_now() -> dict:
+    pkg, name = server._workflows()["wan22.image_to_video"]
+    values = {key: spec.default for key, spec in workflow_mod.inputs_of(pkg, name).items()
+              if spec.default is not None}
+    return workflow_mod.build(pkg, name, values, {})
+
+
+async def test_a_file_brings_its_pair_and_what_its_name_says():
+    out = await use("SmoothMix_I2V_6steps_Low.safetensors")  # either half names it
+    assert out["in_use"] == "SmoothMix_I2V_6steps_High.safetensors"
+    assert out["low"] == "SmoothMix_I2V_6steps_Low.safetensors"
+    assert out["source"] == "suggested" and out["defaults"] == {"steps": 4}
+    assert out["params"]["steps"] == 6 and out["cost"].startswith("about 1.5 times")
+    graph = graph_now()
+    assert graph["1"]["inputs"]["unet_name"] == "SmoothMix_I2V_6steps_High.safetensors"
+    assert graph["2"]["inputs"]["unet_name"] == "SmoothMix_I2V_6steps_Low.safetensors"
+    assert graph["22"]["inputs"]["value"] == 6
+
+    out = await use("SmoothMix_I2V_6steps_High.safetensors", {"speed_lora": 0, "shift": 8})
+    assert out["source"] == "given"
+    assert out["defaults"] == {"steps": 4, "shift": 5.0, "speed_lora": 1.0}
+    assert graph_now()["3"]["inputs"]["strength_model"] == 0
+    out = await use("SmoothMix_I2V_6steps_High.safetensors", {"shift": 5})  # the default: dropped
+    assert "shift" not in out["defaults"] and out["params"]["speed_lora"] == 0
+
+    out = await use()  # back to the package's own
+    assert out["in_use"] == FILES[0] and graph_now()["22"]["inputs"]["value"] == 4
+    out = await use("SmoothMix_I2V_6steps_High.safetensors")  # the profile was kept
+    assert out["params"]["speed_lora"] == 0 and out["source"] == "given"
+
+
+async def test_what_is_refused_and_why():
+    out = await use("odd_name.safetensors")
+    assert out["status"] == "error" and "params.low" in out["problems"][0]
+    out = await use("odd_name.safetensors", {"low": "other.safetensors"})
+    assert out["low"] == "other.safetensors" and "own recipe" in out["note"]
+    out = await use("odd_name.safetensors", {"steps": 40, "cfg": 3, "high_steps": 9})
+    assert len(out["problems"]) == 3  # no such value, out of range, and not silently brought in
+    assert any("steps: out of range" in line for line in out["problems"])
+    out = await use("odd_name.safetensors", {"steps": 6, "high_steps": 6})
+    assert "fewer than steps" in out["problems"][0]
+    assert json.loads(await server.use_file(kind="lora", name="x", package="wan22"))
+    assert "gone.safetensors" in await server.use_file(kind="model", name="gone.safetensors",
+                                                       package="wan22")

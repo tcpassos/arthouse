@@ -265,6 +265,8 @@ class LibraryEntry(BaseModel):
     param: str
     strength_default: float = 1.0
     insert: LoaderInsert | None = None
+    #: For a model that comes as two files: the param of the second, low-noise one.
+    pair: str | None = None
     #: File name -> Civitai model version id, for files the package's own config
     #: installs (its default model). Files installed by `install_file` are recorded
     #: by arthouse itself. Used to link a generated image to its resources on Civitai.
@@ -707,7 +709,11 @@ def _validate_workflow_library(pkg: ModelPackage) -> None:
     """In a package of workflows, a library entry is a stack every workflow takes."""
     for kind, entry in pkg.library.items():
         if entry.insert is None:
-            raise PackageError(f"{pkg.name} library '{kind}': needs 'insert'")
+            for param in (entry.param, entry.pair):
+                if param is not None and param not in pkg.params:
+                    raise PackageError(
+                        f"{pkg.name} library '{kind}': '{param}' is not a param of the package")
+            continue
         if entry.param in RESERVED_INPUTS or entry.param in pkg.params:
             raise PackageError(f"{pkg.name} library '{kind}': '{entry.param}' is already an input")
         for name in pkg.workflows():

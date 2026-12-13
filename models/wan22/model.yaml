@@ -54,6 +54,7 @@ params:
 
 # A LoRA goes after the speed LoRA on each model, in the order given.
 library:
+  model: {folder: diffusion_models, param: model_high, pair: model_low}
   lora:
     folder: loras
     param: loras

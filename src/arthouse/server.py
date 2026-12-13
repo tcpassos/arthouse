@@ -24,7 +24,16 @@ import mcp_canvas
 from mcp.server.mcpserver import Image, MCPServer
 from mcp.types import CallToolResult, ImageContent, TextContent
 
-from arthouse import canvas, choices, connection, images, imports, modelpkg, sources
+from arthouse import (
+    canvas,
+    choices,
+    connection,
+    images,
+    imports,
+    modelpkg,
+    profiles,
+    sources,
+)
 from arthouse import install as install_mod
 from arthouse.modelpkg import ModelPackage, PackageError, list_packages, load_package
 from arthouse.render import control as control_mod
@@ -376,7 +385,7 @@ async def get_guide(package: str | None = None) -> str:
             return "\n".join(["# No image model here", *await _video_lines()])
         pkg, _ = await active_package(package=package)
         if gen_mod.OPERATION not in pkg.operations:
-            return await _video_guide(pkg)
+            return await _video_guide(_profiled(pkg))
     except PackageChoice as exc:
         return await _model_list(str(exc))
     except PackageError as exc:
@@ -508,6 +517,13 @@ async def _video_guide(pkg: ModelPackage) -> str:
                   "Any workflow above takes these in `inputs` too, for that call only. Pass "
                   "one only when the person asks, or to adjust a result they commented on."]
         lines += [f"- {workflow_mod.describe(key, spec)}" for key, spec in pkg.params.items()]
+        for kind, entry in pkg.library.items():
+            if entry.insert is None:
+                lines.append(
+                    f'Another checkpoint: `use_file(kind="{kind}", name=<file from '
+                    f'list_library>, package="{pkg.name}")` makes it the one in use, '
+                    "with `params` for the values its page asks for. The result shows "
+                    "the recipe it will run with.")
         lines += [""]
     lines += ["---", "", pkg.guide, ""]
     return "\n".join(lines)
@@ -613,7 +629,29 @@ async def _follow(client: ComfyClient, pkg: ModelPackage, asked: dict[str, Any],
 def _workflows() -> dict[str, tuple[ModelPackage, str]]:
     """Every workflow `run_workflow` can run, by the name the caller uses."""
     return {f"{pkg.name}.{name}": (pkg, name)
-            for pkg in packages().values() for name in pkg.workflows()}
+            for pkg in map(_profiled, packages().values()) for name in pkg.workflows()}
+
+
+def _profiled(pkg: ModelPackage) -> ModelPackage:
+    """A package of workflows with the file chosen by `use_file` and that file's
+    profile as its defaults, so everything that reads a default reads those."""
+    data_dir = settings().data_dir
+    chosen = choices.read(data_dir, pkg.name) if pkg.workflows() else {}
+    entries = [entry for entry in pkg.library.values()
+               if entry.insert is None and chosen.get(entry.param)]
+    if not entries:
+        return pkg
+    pkg = pkg.model_copy(deep=True)
+    for entry in entries:
+        file = chosen[entry.param]
+        pkg.params[entry.param].default = file
+        profile = profiles.read(data_dir, pkg.name, file) or {}
+        if entry.pair and profile.get("low"):
+            pkg.params[entry.pair].default = profile["low"]
+        for key, value in (profile.get("params") or {}).items():
+            if key in pkg.params:
+                pkg.params[key].default = value
+    return pkg
 
 
 def _recent_media(kind: str) -> list[str]:
@@ -1453,8 +1491,109 @@ def _chosen(pkg: ModelPackage) -> dict[str, str]:
             if k in op.params}
 
 
+def _cost(params: dict[str, Any], defaults: dict[str, Any]) -> str | None:
+    """How much longer a clip takes with a profile, by its steps."""
+    if not defaults.get("steps") or params.get("steps") == defaults["steps"]:
+        return None
+    return f"about {params['steps'] / defaults['steps']:.3g} times the default time per clip"
+
+
+async def _use_recipe_file(pkg: ModelPackage, kind: str, entry: Any, name: str | None,
+                           params: dict[str, Any] | None) -> str:
+    """`use_file` for a package of workflows: the file, its low-noise half and the
+    values of the recipe it needs, kept as that file's profile."""
+    data_dir = settings().data_dir
+    workflow_names = ", ".join(f"{pkg.name}.{n}" for n in pkg.workflows())
+    if name is None:
+        if params:
+            return _refuse(["name the file `params` are for"])[0]
+        choices.write(data_dir, pkg.name, entry.param, None)
+        return json.dumps({"status": "ok", "in_use": pkg.params[entry.param].default,
+                           "note": "back to the package's own file and recipe"},
+                          ensure_ascii=False, indent=2)
+    params = dict(params or {})
+    try:
+        files = await _client().model_files(entry.folder)
+    except ComfyError as exc:
+        return _fail(exc)[0]
+    if not library.file_installed(files, name):
+        return _fail(ValueError(f"'{name}' is not in ComfyUI's {entry.folder} folder; call "
+                                f"list_library('{kind}', package='{pkg.name}') for the names"))[0]
+    own = {entry.param, entry.pair} - {None}
+    recipe = {key: spec for key, spec in pkg.params.items() if key not in own}
+    defaults = {key: spec.default for key, spec in recipe.items()}
+    problems: list[str] = []
+    prior = profiles.read(data_dir, pkg.name, name)
+    profile: dict[str, Any] = {"params": {}, "source": "suggested"}
+    low = params.pop("low", None)
+    if entry.pair:
+        if name == pkg.params[entry.param].default:
+            low = low or pkg.params[entry.pair].default
+        low = low or (prior or {}).get("low")
+        if low is None:
+            others = library.other_half(name, files)
+            if len(others) == 1 and library.is_high(others[0], name):
+                name, others = others[0], [name]  # the low-noise file was the one named
+                prior = profiles.read(data_dir, pkg.name, name)
+            if len(others) == 1:
+                low = others[0]
+            else:
+                problems.append(
+                    f"'{name}' is the high-noise file; arthouse could not tell its low-noise "
+                    "file by the name"
+                    + (f" (candidates: {', '.join(others)})" if others else "")
+                    + ". Ask the person which file it is and pass it as params.low.")
+        elif not isinstance(low, str) or not library.file_installed(files, low):
+            problems.append(f"low: '{low}' is not in ComfyUI's {entry.folder} folder")
+        profile["low"] = low
+    if prior:
+        profile.update(params=dict(prior["params"]), source=prior.get("source", "given"))
+    elif name != pkg.params[entry.param].default:
+        profile["params"] = profiles.suggest(name, recipe)
+    unknown = sorted(set(params) - set(recipe))
+    if unknown:
+        problems.append(f"params has no value named {', '.join(unknown)}. The values: "
+                        + "; ".join(workflow_mod.describe(k, s) for k, s in recipe.items()))
+    for key in set(params) & set(recipe):
+        try:
+            value, note = workflow_mod.value_of(key, recipe[key], params[key])
+            if note:
+                raise ValueError("out of range")  # a profile is never adjusted silently
+        except ValueError as exc:
+            problems.append(f"{key}: {exc} ({workflow_mod.describe(key, recipe[key])})")
+            continue
+        profile["params"][key] = value
+        profile["source"] = "given"
+    profile["params"] = {k: v for k, v in profile["params"].items()
+                         if k in recipe and v != defaults[k]}
+    merged = {**defaults, **profile["params"]}
+    if merged.get("high_steps") and merged.get("steps") and merged["high_steps"] >= merged["steps"]:
+        problems.append(f"high_steps ({merged['high_steps']}) must be fewer than steps "
+                        f"({merged['steps']})")
+    if problems:
+        return _refuse(problems)[0]
+    profiles.write(data_dir, pkg.name, name, profile)
+    choices.write(data_dir, pkg.name, entry.param, name)
+    report: dict[str, Any] = {"status": "ok", "in_use": name}
+    if entry.pair:
+        report["low"] = profile["low"]
+    report.update(params=merged, source=profile["source"],
+                  defaults={k: defaults[k] for k in profile["params"]})
+    if (cost := _cost(merged, defaults)):
+        report["cost"] = cost
+    if not profile["params"]:
+        report["note"] = (
+            "This file runs with the package's own recipe. If its page gives other steps "
+            "or shift, or says the speed LoRA is already included (then speed_lora is 0), "
+            "ask the person and pass those in `params`.")
+    report["next"] = (f"{workflow_names} now use this file and these values. Try a value in "
+                      "one run_workflow call before keeping it here with `params`.")
+    return json.dumps(report, ensure_ascii=False, indent=2)
+
+
 @mcp.tool()
-async def use_file(kind: str, name: str | None = None, package: str | None = None) -> str:
+async def use_file(kind: str, name: str | None = None, package: str | None = None,
+                   params: dict[str, Any] | None = None) -> str:
     """Make an installed file the one every later render uses, such as another version
     of the image model. Only when the user asked for it. An explicit value in a render's
     `params` still wins for that render. Call with no `name` to go back to the default.
@@ -1464,6 +1603,9 @@ async def use_file(kind: str, name: str | None = None, package: str | None = Non
             LoRAs are not chosen this way; pass them in `params` per render.
         name: A file name exactly as `list_library` returns it. Omit to reset.
         package: The model the file belongs to, when get_guide listed more than one.
+        params: Video packages only: the values of the recipe this file needs, only
+            the ones to change, such as {"steps": 6, "speed_lora": 0}. They are kept
+            with the file.
     """
     try:
         pkg = _named(package) if package in packages() else await resolve(package)
@@ -1473,6 +1615,14 @@ async def use_file(kind: str, name: str | None = None, package: str | None = Non
     if entry is None:
         kinds = ", ".join(sorted(pkg.library)) or "none"
         return _fail(ValueError(f"unknown library kind '{kind}'. Use one of: {kinds}"))[0]
+    if gen_mod.OPERATION not in pkg.operations:
+        if entry.insert is not None:
+            return _fail(ValueError(f"'{kind}' is not chosen once for all runs; pass it in "
+                                    f"`{entry.param}` on each run_workflow call"))[0]
+        return await _use_recipe_file(pkg, kind, entry, name, params)
+    if params:
+        return _fail(ValueError("`params` is for a video package; an image model's values "
+                                "go in `params` of render"))[0]
     spec = pkg.operation(gen_mod.OPERATION).params.get(entry.param)
     if entry.insert is not None or spec is None:
         return _fail(ValueError(f"'{kind}' is not chosen once for all renders; pass it in "

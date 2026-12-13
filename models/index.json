@@ -362,7 +362,8 @@
         "image_to_video"
       ],
       "library": [
-        "lora"
+        "lora",
+        "model"
       ],
       "controls": [],
       "vocabulary": null,

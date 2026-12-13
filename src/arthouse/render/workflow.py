@@ -141,7 +141,7 @@ def _number(spec: ParamSpec, value: Any) -> int | float:
     return float(value)
 
 
-def _value(name: str, spec: ParamSpec, value: Any) -> tuple[Any, str | None]:
+def value_of(name: str, spec: ParamSpec, value: Any) -> tuple[Any, str | None]:
     """The value as the workflow takes it, and a note when it had to be changed.
     Raises ValueError with the reason it cannot be used."""
     if spec.type == "bool":
@@ -265,7 +265,7 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
                 values[key] = spec.default
             continue
         try:
-            values[key], note = _value(key, spec, given)
+            values[key], note = value_of(key, spec, given)
         except ValueError as exc:
             problems.append(f"{key}: {exc} ({describe(key, spec)})")
             continue

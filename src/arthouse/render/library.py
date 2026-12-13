@@ -59,7 +59,7 @@ def _half(name: str) -> str | None:
     return found.pop() if len(found) == 1 else None
 
 
-def _other(name: str, files: list[str]) -> list[str]:
+def other_half(name: str, files: list[str]) -> list[str]:
     """The files whose name is `name` with one "high" swapped for "low", or back."""
     found: list[str] = []
     for match in re.finditer(r"high|low", name, re.IGNORECASE):
@@ -99,10 +99,10 @@ def pair(items: list[dict[str, Any]], files: list[str]) -> tuple[list[dict[str, 
         if item.get("low") or not file_installed(files, name):
             out.append(item)
             continue
-        others = _other(name, files)
+        others = other_half(name, files)
         half = _half(name)
         if len(others) == 1:
-            high, low = (name, others[0]) if _is_high(name, others[0]) else (others[0], name)
+            high, low = (name, others[0]) if is_high(name, others[0]) else (others[0], name)
             out.append({"name": high, "strength": item["strength"], "low": low})
             notes.append(f"LoRA applied as a pair: {high} and {low}")
         elif len(others) > 1:
@@ -117,7 +117,7 @@ def pair(items: list[dict[str, Any]], files: list[str]) -> tuple[list[dict[str, 
     return out, notes, problems
 
 
-def _is_high(name: str, other: str) -> bool:
+def is_high(name: str, other: str) -> bool:
     """True when `name` is the high-noise one of two names that differ in one word."""
     for a, b in zip(name.casefold(), other.casefold(), strict=False):
         if a != b:
