@@ -1,0 +1,210 @@
+"""`run_workflow` against a fake ComfyUI: the refusals, a run, a slow run, a lost one."""
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+
+import httpx
+import pytest
+
+from arthouse import server
+from arthouse.render import generate as gen_mod
+from arthouse.render.client import ComfyClient
+from tests.test_workflows import I2V, MANIFEST, SMOOTH
+
+URL = "http://comfy.test"
+pytestmark = pytest.mark.asyncio
+
+
+class Comfy:
+    """ComfyUI's routes, as far as a workflow run uses them."""
+
+    def __init__(self):
+        self.uploads: list[str] = []
+        self.graphs: list[dict] = []
+        self.state = "done"  # what /history and /queue say of the prompt
+        self.history_reads = 0
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/upload/image":
+            name = request.content.split(b'filename="')[1].split(b'"')[0].decode()
+            self.uploads.append(name)
+            return httpx.Response(200, json={"name": name, "subfolder": ""})
+        if path == "/prompt":
+            self.graphs.append(json.loads(request.content)["prompt"])
+            return httpx.Response(200, json={"prompt_id": "p1"})
+        if path.startswith("/history/"):
+            self.history_reads += 1
+            if self.state != "done":
+                return httpx.Response(200, json={})
+            return httpx.Response(200, json={"p1": {
+                "status": {"completed": True, "status_str": "success"},
+                "outputs": {"9": {"images": [{"filename": "clip_00001_.mp4", "subfolder": "video",
+                                              "type": "output"}], "animated": [True]}}}})
+        if path == "/queue":
+            running = [[0, "p1", {}, {}, []]] if self.state == "running" else []
+            return httpx.Response(200, json={"queue_running": running, "queue_pending": []})
+        if path == "/view":
+            return httpx.Response(200, content=b"\x00\x00\x00\x18ftypmp42")
+        return httpx.Response(404)
+
+
+@pytest.fixture
+def comfy(monkeypatch, tmp_path):
+    root = tmp_path / "models" / "clips"
+    root.mkdir(parents=True)
+    (root / "model.yaml").write_text(MANIFEST, encoding="utf-8")
+    (root / "guide.md").write_text("# Clips guide.", encoding="utf-8")
+    (root / "i2v.json").write_text(json.dumps(I2V), encoding="utf-8")
+    (root / "smooth.json").write_text(json.dumps(SMOOTH), encoding="utf-8")
+    monkeypatch.setenv("ARTHOUSE_MODELS_DIR", str(tmp_path / "models"))
+    monkeypatch.setenv("ARTHOUSE_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("ARTHOUSE_RENDER_WAIT", "0.2")
+    monkeypatch.setattr(server, "_settings", None)
+    monkeypatch.setattr(server, "_packages", None)
+    fake = Comfy()
+    client = lambda *_: ComfyClient(URL, transport=httpx.MockTransport(fake))
+    monkeypatch.setattr(server, "_client", client)
+    monkeypatch.setattr(server, "_client_of", client)
+    return fake
+
+
+def _media(suffix: str = ".png", status: str = "done") -> str:
+    """A generation with a file of its own, as `render` or an earlier run left it."""
+    cfg = server.settings()
+    gen_id = gen_mod.new_generation_id()
+    cfg.images_dir.mkdir(parents=True, exist_ok=True)
+    file = cfg.images_dir / f"{gen_id}{suffix}"
+    file.write_bytes(b"data")
+    gen_mod.save_generation(cfg.generations_dir, gen_mod.Generation(
+        id=gen_id, model="anima", status=status, prompt_id="p0", prompt="a fox", seed=1,
+        size="square", width=64, height=64, images=[str(file)] if status == "done" else []))
+    return gen_id
+
+
+async def _run(workflow, inputs=None) -> dict:
+    return json.loads((await server.run_workflow(workflow, inputs))[0])
+
+
+async def test_a_run_fills_the_graph_and_keeps_the_video(comfy):
+    image = _media()
+    out = await _run("clips.image_to_video", {"prompt": "the fox turns", "image": image,
+                                              "seed": 7, "steps": 6, "sampler": "UNI_PC"})
+    assert out["status"] == "done" and out["workflow"] == "clips.image_to_video"
+    assert out["video_path"].endswith(f"{out['generation_id']}.mp4")
+    assert out["params"] == {"model_high": "hi.safetensors", "steps": 6, "sampler": "uni_pc",
+                             "image": image, "seconds": 5}
+    graph = comfy.graphs[0]
+    assert comfy.uploads == [f"{image}.png"]
+    assert graph["6"]["inputs"]["image"] == f"{image}.png"
+    assert (graph["4"]["inputs"]["steps"], graph["5"]["inputs"]["steps"]) == (6, 6)
+    assert graph["4"]["inputs"]["seed"] == 7 and graph["1"]["inputs"]["unet_name"] == "hi.safetensors"
+    assert graph["3"]["inputs"]["text"] == "uni_pc"  # the last slot written to node 3 wins
+    assert I2V["4"]["inputs"]["steps"] == 4  # the package's graph is untouched
+
+
+async def test_every_problem_comes_at_once_with_the_call_to_send(comfy):
+    image = _media()
+    out = await _run("clips.image_to_video", {"prompt": "<prompt>", "steps": "many",
+                                              "sampler": "karras", "frames": 81, "seed": 3})
+    assert out["status"] == "error" and len(out["problems"]) == 5
+    text = "\n".join(out["problems"])
+    for fragment in ("no input named frames", "prompt: it takes the real text",
+                     "steps: it takes a number", "sampler: it takes one of euler, uni_pc",
+                     "image is required"):
+        assert fragment in text
+    # The one image there is goes in; what was wrong is left for the caller to write.
+    assert out["send"] == {"tool": "run_workflow", "arguments": {
+        "workflow": "clips.image_to_video", "inputs": {"seed": 3, "image": image}}}
+    assert comfy.graphs == []
+
+
+async def test_a_number_out_of_range_is_brought_in_and_said(comfy):
+    out = await _run("clips.image_to_video", {"prompt": "it walks", "image": _media(),
+                                              "seconds": 30, "steps": "40"})
+    assert out["status"] == "done"
+    assert out["params"]["seconds"] == 5 and out["params"]["steps"] == 12
+    assert out["notes"] == ["steps: 40 is outside its range, used 12.",
+                            "seconds: 30 is outside its range, used 5. Up to 5 seconds a call."]
+
+
+async def test_which_media_an_input_takes(comfy):
+    video, running = _media(".mp4"), _media(status="running")
+    out = await _run("clips.image_to_video", {"prompt": "x y", "image": video})
+    assert "is a video; this input takes an image" in out["problems"][0]
+    out = await _run("clips.image_to_video", {"prompt": "x y", "image": running})
+    assert out["send"] == {"tool": "get_generation", "arguments": {"generation_id": running}}
+    out = await _run("clips.image_to_video", {"prompt": "x y", "image": "nope"})
+    assert "no generation with id 'nope'" in out["problems"][0]
+    _media(), _media()
+    out = await _run("clips.image_to_video", {"prompt": "x y"})
+    assert "Ask the person which one." in out["problems"][0]
+    assert "image" not in out["send"]["arguments"]["inputs"]
+    out = await _run("clips.smooth", {"video": video})
+    assert out["status"] == "done" and comfy.uploads == [f"{video}.mp4"]
+    assert "seed" not in comfy.graphs[0]["1"]["inputs"] and out["seed"] == 0
+
+
+async def test_a_name_that_is_wrong_or_inputs_left_out(comfy):
+    out = await _run("clips.text_to_video", {})
+    assert "The workflows: clips.image_to_video, clips.smooth" in out["problems"][0]
+    out = await _run("clips.image_to_video")
+    assert "inside `inputs`" in out["problems"][0] and "prompt: text, required" in out["problems"][0]
+
+
+async def test_a_slow_run_is_collected_later(comfy):
+    comfy.state = "running"
+    out = await _run("clips.image_to_video", {"prompt": "it walks", "image": _media()})
+    assert out["status"] == "running" and "get_generation" in out["next"]
+    assert "expected_seconds" not in out
+    again = json.loads((await server.get_generation(out["generation_id"]))[0])
+    assert again["status"] == "running" and again["next"] == server._CALL_AGAIN
+    comfy.state = "done"
+    done = json.loads((await server.get_generation(out["generation_id"]))[0])
+    assert done["status"] == "done" and done["prompt"] == "it walks"
+    # The next run of the same workflow knows how long this one took.
+    comfy.state = "running"
+    out = await _run("clips.image_to_video", {"prompt": "it runs", "image": done["params"]["image"]})
+    assert out["expected_seconds"] >= 0.2
+
+
+async def test_a_run_that_outlasts_what_is_expected_says_stop(comfy, monkeypatch):
+    comfy.state = "running"
+    out = await _run("clips.image_to_video", {"prompt": "it walks", "image": _media()})
+    monkeypatch.setattr(server, "WORKFLOW_PATIENCE", 0.0)
+    again = json.loads((await server.get_generation(out["generation_id"]))[0])
+    assert again["status"] == "running" and again["next"] == server._STOP
+
+
+async def test_a_run_comfyui_lost_fails_with_the_call_to_send(comfy):
+    comfy.state = "lost"
+    image = _media()
+    out = await _run("clips.image_to_video", {"prompt": "it walks", "image": image, "seed": 9})
+    assert out["status"] == "failed" and "no longer has prompt" in out["error"]
+    assert comfy.history_reads == 2  # one reading alone does not decide
+    assert out["send"]["arguments"] == {"workflow": "clips.image_to_video", "inputs": {
+        "model_high": "hi.safetensors", "steps": 4, "sampler": "euler", "image": image,
+        "seconds": 5, "prompt": "it walks"}}
+
+
+async def test_one_deadline_covers_the_whole_call(comfy, monkeypatch):
+    comfy.state = "running"
+    real = ComfyClient.submit
+
+    async def slow_submit(self, graph, **kw):
+        await asyncio.sleep(0.3)  # the upload and the submit used the whole budget
+        return await real(self, graph, **kw)
+
+    monkeypatch.setattr(ComfyClient, "submit", slow_submit)
+    started = time.monotonic()
+    out = await _run("clips.image_to_video", {"prompt": "it walks", "image": _media()})
+    assert out["status"] == "running" and time.monotonic() - started < 0.45
+    assert comfy.history_reads == 1
+
+
+async def test_the_image_tools_refuse_a_video(comfy):
+    video = _media(".mp4")
+    with pytest.raises(Exception, match="is a video.*run_workflow takes a video in: clips.smooth"):
+        server._done_generation(video)

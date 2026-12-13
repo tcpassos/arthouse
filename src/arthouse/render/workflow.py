@@ -1,0 +1,363 @@
+"""A workflow run by name: check the inputs, fill the graph, submit, collect the file.
+
+`generate.py` runs the image workflow the image tools are built on. This module runs
+the other workflows a package declares (the ones with an `output`), for `run_workflow`.
+The caller sends a flat map of inputs; everything wrong with it is found before
+ComfyUI hears of the call and is reported at once, with the corrected call when the
+server can write it.
+"""
+from __future__ import annotations
+
+import json
+import math
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from pydantic import ValidationError
+
+from arthouse.modelpkg import ModelPackage, Operation, PackageError, ParamSpec
+from arthouse.render import slots
+from arthouse.render.client import (
+    ComfyClient,
+    ComfyExecutionFailed,
+    ComfyLost,
+    ComfyTimeout,
+)
+from arthouse.render.generate import (
+    Generation,
+    RenderInputError,
+    load_generation,
+    new_generation_id,
+    random_seed,
+    save_generation,
+)
+
+TOOL = "run_workflow"
+VIDEO_TYPES = {".mp4": "video/mp4", ".webm": "video/webm"}
+#: A model file among a run's values: what the time one run took is compared by.
+_MODEL_SUFFIXES = (".safetensors", ".gguf")
+#: The inputs a workflow takes through its `slots`, by the name the caller uses.
+_SLOT_INPUTS = {"prompt": "positive", "negative_prompt": "negative", "seed": "seed"}
+
+
+class InputProblems(RenderInputError):
+    """Everything wrong with one call, and the call to send in its place."""
+
+    def __init__(self, problems: list[str], send: dict[str, Any] | None = None) -> None:
+        super().__init__("; ".join(problems))
+        self.problems = problems
+        self.send = send
+
+
+def kind_of(gen: Generation) -> str:
+    """"video" or "image": what the file of a finished generation is."""
+    return "video" if gen.images and Path(gen.images[0]).suffix.lower() in VIDEO_TYPES \
+        else "image"
+
+
+def inputs_of(pkg: ModelPackage, name: str) -> dict[str, ParamSpec]:
+    """Every input one workflow takes, by the name the caller uses: the ones its slots
+    give it (prompt, seed, size), the package's params that apply, then its own."""
+    op = pkg.workflows()[name]
+    found: dict[str, ParamSpec] = {}
+    if "positive" in op.slots:
+        found["prompt"] = ParamSpec(type="text", required=True)
+    if "negative" in op.slots:
+        found["negative_prompt"] = ParamSpec(type="text")
+    if "seed" in op.slots:
+        found["seed"] = ParamSpec(type="int", min=0, help="Omit for a random one.")
+    if op.sizes:
+        found["size"] = ParamSpec(default=next(iter(op.sizes)), allowed=list(op.sizes))
+    return {**found, **pkg.workflow_params(name)}
+
+
+def describe(name: str, spec: ParamSpec) -> str:
+    """One line on an input: its type, its limits, its default."""
+    if spec.type in ("image", "video"):
+        what = f"the generation_id of {'an image' if spec.type == 'image' else 'a video'}"
+    elif spec.allowed:
+        what = "one of " + ", ".join(spec.allowed)
+    elif spec.min is not None and spec.max is not None:
+        what = f"{spec.type} from {spec.min:g} to {spec.max:g}"
+    elif spec.min is not None:
+        what = f"{spec.type}, {spec.min:g} or more"
+    elif spec.max is not None:
+        what = f"{spec.type}, {spec.max:g} or less"
+    else:
+        what = str(spec.type)
+    line = f"{name}: {what}"
+    if spec.required:
+        line += ", required"
+    elif spec.default is not None:
+        line += f", default {spec.default}"
+    return f"{line}. {spec.help}" if spec.help else line
+
+
+def _number(spec: ParamSpec, value: Any) -> int | float:
+    if isinstance(value, str):
+        try:
+            value = float(value)
+        except ValueError:
+            value = None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError("it takes a number")
+    if spec.type == "int":
+        if value != int(value):
+            raise ValueError("it takes a whole number")
+        return int(value)
+    return float(value)
+
+
+def _value(name: str, spec: ParamSpec, value: Any) -> tuple[Any, str | None]:
+    """The value as the workflow takes it, and a note when it had to be changed.
+    Raises ValueError with the reason it cannot be used."""
+    if spec.type == "bool":
+        if not isinstance(value, bool):
+            raise ValueError("it takes true or false")
+        return value, None
+    if spec.type in ("int", "float"):
+        number = _number(spec, value)
+        limit = (spec.min if spec.min is not None and number < spec.min
+                 else spec.max if spec.max is not None and number > spec.max else None)
+        if limit is None:
+            return number, None
+        limit = int(limit) if spec.type == "int" else float(limit)
+        note = f"{name}: {number:g} is outside its range, used {limit:g}."
+        return limit, f"{note} {spec.help}" if spec.help else note
+    if not isinstance(value, str):
+        raise ValueError("it takes text")
+    text = value.strip()
+    if spec.allowed:
+        match = next((one for one in spec.allowed if one.casefold() == text.casefold()), None)
+        if match is None:
+            raise ValueError("it takes one of " + ", ".join(spec.allowed))
+        return match, None
+    if not text or text == "..." or text.startswith("<"):
+        raise ValueError("it takes the real text, not a placeholder")
+    return value, None
+
+
+def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
+          lookup: Callable[[str], Generation | None],
+          recent: Callable[[str], list[str]]) -> tuple[dict[str, Any], list[str]]:
+    """The inputs of one call, checked: (values to run with, notes for the caller).
+
+    `lookup` finds a generation by id; `recent` lists the ids of the finished media of
+    one kind, newest first. Raises InputProblems naming every problem at once."""
+    specs = inputs_of(pkg, name)
+    workflow = f"{pkg.name}.{name}"
+    if not isinstance(inputs, dict):
+        inputs = {}
+    problems: list[str] = []
+    values: dict[str, Any] = {}
+    notes: list[str] = []
+    waiting: str | None = None
+
+    unknown = sorted(set(inputs) - set(specs))
+    if unknown:
+        problems.append(f"{workflow} has no input named {', '.join(unknown)}. Its inputs: "
+                        + "; ".join(describe(key, spec) for key, spec in specs.items()))
+    for key, spec in specs.items():
+        given = inputs.get(key)
+        if spec.type in ("image", "video"):
+            if given is None and spec.required:
+                found = recent(spec.type)
+                if len(found) == 1:
+                    values[key] = found[0]
+                    problems.append(f"{key} is required: {describe(key, spec)}")
+                else:
+                    problems.append(
+                        f"{key} is required: {describe(key, spec)}. "
+                        + ("Ask the person which one." if found else
+                           f"There is no {spec.type} yet: make or import one first."))
+                continue
+            if given is None:
+                continue
+            gen = lookup(given) if isinstance(given, str) else None
+            if gen is None:
+                problems.append(f"{key}: no generation with id {given!r}")
+            elif gen.status == "running":
+                waiting = waiting or gen.id
+                problems.append(f"{key}: {gen.id} is still rendering; collect it first")
+            elif gen.status != "done" or not gen.images:
+                problems.append(f"{key}: {gen.id} failed and has no file")
+            elif kind_of(gen) != spec.type:
+                problems.append(f"{key}: {gen.id} is {'an image' if kind_of(gen) == 'image' else 'a video'}; "
+                                f"this input takes {'an image' if spec.type == 'image' else 'a video'}")
+            else:
+                values[key] = gen.id
+            continue
+        if given is None:
+            if spec.required:
+                problems.append(f"{key} is required: {describe(key, spec)}")
+            elif spec.default is not None:
+                values[key] = spec.default
+            continue
+        try:
+            values[key], note = _value(key, spec, given)
+        except ValueError as exc:
+            problems.append(f"{key}: {exc} ({describe(key, spec)})")
+            continue
+        if note:
+            notes.append(note)
+
+    if problems:
+        if waiting:
+            send = {"tool": "get_generation", "arguments": {"generation_id": waiting}}
+        else:
+            kept = {key: value for key, value in values.items()
+                    if key in inputs or specs[key].type in ("image", "video")}
+            send = {"tool": TOOL, "arguments": {"workflow": workflow, "inputs": kept}}
+        raise InputProblems(problems, send)
+    return values, notes
+
+
+def build(pkg: ModelPackage, name: str, values: dict[str, Any],
+          files: dict[str, str]) -> dict:
+    """A ready-to-submit copy of the workflow, with every checked value in its slot.
+    `files` holds, for each image or video input, the name ComfyUI knows the file by."""
+    op = pkg.workflows()[name]
+    specs = inputs_of(pkg, name)
+    graph = pkg.graph(name)
+    placed: dict[str, tuple[Any, Any]] = {}
+    for key, value in values.items():
+        if key in _SLOT_INPUTS:
+            placed[_SLOT_INPUTS[key]] = (op.slots[_SLOT_INPUTS[key]], value)
+        elif key == "size":
+            width, height = op.sizes[value]
+            placed["width"] = (op.slots["width"], width)
+            placed["height"] = (op.slots["height"], height)
+        elif specs[key].slot is not None:
+            placed[f"params.{key}"] = (specs[key].slot, files.get(key, value))
+    try:
+        for label, (spec, value) in placed.items():
+            slots.apply(graph, slots.resolve(graph, label, spec), value)
+    except slots.SlotError as exc:  # unreachable for a loaded package; kept as a guard
+        raise PackageError(str(exc)) from None
+    return graph
+
+
+async def start(client: ComfyClient, pkg: ModelPackage, name: str, generations_dir: Path, *,
+                values: dict[str, Any], media: dict[str, Generation],
+                notes: list[str]) -> Generation:
+    """Upload the files the inputs name, submit the workflow and persist it as "running"."""
+    values = dict(values)
+    op = pkg.workflows()[name]
+    if "seed" in op.slots and "seed" not in values:
+        values["seed"] = random_seed()
+    files: dict[str, str] = {}
+    for key, source in media.items():
+        path = Path(source.images[0])
+        suffix = path.suffix.lower()
+        files[key] = await client.upload_image(
+            f"{source.id}{suffix}", path.read_bytes(),
+            content_type=VIDEO_TYPES.get(suffix, "image/png"))
+    graph = build(pkg, name, values, files)
+    ui_workflow = pkg.ui_workflows.get(name)
+    prompt_id = await client.submit(
+        graph, extra_pnginfo={"workflow": ui_workflow} if ui_workflow else None)
+    size = values.get("size", "")
+    width, height = op.sizes.get(size, (0, 0))
+    gen = Generation(
+        id=new_generation_id(), model=pkg.name, operation=name, workflow=name,
+        status="running", prompt_id=prompt_id, prompt=values.get("prompt", ""),
+        negative_prompt=values.get("negative_prompt"), seed=values.get("seed", 0),
+        size=size, width=width, height=height,
+        params={key: value for key, value in values.items()
+                if key not in ("prompt", "negative_prompt", "seed", "size")},
+        comfyui_url=client.base_url, notes=notes)
+    save_generation(generations_dir, gen)
+    return gen
+
+
+def call_of(gen: Generation) -> dict[str, Any]:
+    """The `run_workflow` call that made a generation, to send again after a failure."""
+    inputs: dict[str, Any] = dict(gen.params)
+    if gen.prompt:
+        inputs["prompt"] = gen.prompt
+    if gen.negative_prompt:
+        inputs["negative_prompt"] = gen.negative_prompt
+    if gen.size:
+        inputs["size"] = gen.size
+    return {"tool": TOOL, "arguments": {"workflow": f"{gen.model}.{gen.workflow}",
+                                         "inputs": inputs}}
+
+
+def _files_of(entry: dict, node: str | None) -> list[dict[str, str]]:
+    """The files one node saved, from a /history entry (every node's when `node` is
+    None). ComfyUI lists a saved video under `images` too."""
+    outputs = entry.get("outputs") or {}
+    found: list[dict[str, str]] = []
+    for output in ([outputs.get(node)] if node is not None else outputs.values()):
+        for items in (output or {}).values():
+            for item in items if isinstance(items, list) else []:
+                if isinstance(item, dict) and item.get("filename"):
+                    found.append({"filename": item["filename"],
+                                  "subfolder": item.get("subfolder", ""),
+                                  "type": item.get("type", "output")})
+    return sorted(found, key=lambda ref: ref["type"] != "output")
+
+
+_NO_FILE = (
+    "ComfyUI finished but reported no file. It reused a cached result: the same inputs "
+    "and seed as the run before. Change one of them.")
+
+
+async def finish(client: ComfyClient, gen: Generation, generations_dir: Path, images_dir: Path,
+                 *, timeout: float, poll: float = 1.0,
+                 op: Operation | None = None) -> Generation:
+    """Wait up to `timeout` seconds for a running workflow and collect its file.
+
+    Returns the generation still "running" when the time runs out: call again to keep
+    waiting. A workflow ComfyUI no longer knows is marked as failed."""
+    if gen.status != "running":
+        return gen
+    try:
+        entry = await client.wait(gen.prompt_id, timeout=timeout, poll=poll, detect_lost=True)
+    except ComfyTimeout:
+        return gen
+    except (ComfyExecutionFailed, ComfyLost) as exc:
+        gen.status, gen.error = "failed", str(exc)
+        save_generation(generations_dir, gen)
+        return gen
+    refs = _files_of(entry, op.output.node if op is not None and op.output else None)
+    if not refs:
+        gen.status, gen.error = "failed", _NO_FILE
+        save_generation(generations_dir, gen)
+        return gen
+    data = await client.download(refs[0])
+    images_dir.mkdir(parents=True, exist_ok=True)
+    target = images_dir / f"{gen.id}{Path(refs[0]['filename']).suffix.lower()}"
+    target.write_bytes(data)
+    gen.images.append(str(target))
+    gen.status, gen.finished_at = "done", time.time()
+    save_generation(generations_dir, gen)
+    return gen
+
+
+def _model_files(gen: Generation) -> list[str]:
+    return sorted(value for value in gen.params.values()
+                  if isinstance(value, str) and value.lower().endswith(_MODEL_SUFFIXES))
+
+
+def expected_seconds(generations_dir: Path, gen: Generation) -> float | None:
+    """How long the last finished run of the same workflow took, with the same model
+    file(s) on the same ComfyUI. None when there has been none."""
+    if not generations_dir.is_dir():
+        return None
+    best: Generation | None = None
+    for path in generations_dir.glob("*.json"):
+        try:
+            other = load_generation(generations_dir, path.stem)
+        except (OSError, json.JSONDecodeError, ValidationError):
+            continue
+        if (other is None or other.finished_at is None or other.status != "done"
+                or (other.model, other.workflow, other.comfyui_url)
+                != (gen.model, gen.workflow, gen.comfyui_url)
+                or _model_files(other) != _model_files(gen)):
+            continue
+        if best is None or other.finished_at > best.finished_at:
+            best = other
+    return None if best is None else round(best.finished_at - best.created_at, 1)

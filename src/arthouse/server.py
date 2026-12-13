@@ -31,6 +31,7 @@ from arthouse.render import control as control_mod
 from arthouse.render import edit as edit_mod
 from arthouse.render import generate as gen_mod
 from arthouse.render import library, pnginfo
+from arthouse.render import workflow as workflow_mod
 from arthouse.render.client import ComfyClient, ComfyError, ComfyUnauthorized
 from arthouse.render.generate import Generation, RenderInputError
 from arthouse.settings import PluginSettings, load_settings
@@ -237,6 +238,15 @@ def _client() -> ComfyClient:
     url, _ = comfyui_url()
     auth = settings().comfyui_auth
     return ComfyClient(url, auth=auth if connection.may_carry_auth(url) else "")
+
+
+def _client_of(gen: Generation) -> ComfyClient:
+    """The ComfyUI a generation was sent to, which a later `connect` does not change."""
+    if not gen.comfyui_url:
+        return _client()
+    auth = settings().comfyui_auth
+    return ComfyClient(gen.comfyui_url,
+                       auth=auth if connection.may_carry_auth(gen.comfyui_url) else "")
 
 
 def _preview(path: str) -> Image | None:
@@ -489,6 +499,131 @@ async def _follow(client: ComfyClient, pkg: ModelPackage, asked: dict[str, Any],
                   "record": {"control": asked}}
 
 
+def _workflows() -> dict[str, tuple[ModelPackage, str]]:
+    """Every workflow `run_workflow` can run, by the name the caller uses."""
+    return {f"{pkg.name}.{name}": (pkg, name)
+            for pkg in packages().values() for name in pkg.workflows()}
+
+
+def _recent_media(kind: str) -> list[str]:
+    """The ids of the finished images or videos, newest first."""
+    cfg = settings()
+    page, _ = gen_mod.list_generations(cfg.generations_dir, limit=GENERATION_LIMIT)
+    found = []
+    for row in page:
+        gen = gen_mod.load_generation(cfg.generations_dir, row["generation_id"])
+        if gen and gen.status == "done" and gen.images and workflow_mod.kind_of(gen) == kind:
+            found.append(gen.id)
+    return found
+
+
+#: Without an earlier run to compare with, how long a queued workflow is worth
+#: waiting for before the caller is told to stop asking.
+WORKFLOW_PATIENCE = 600.0
+_CALL_AGAIN = "Still rendering. Call get_generation with this generation_id again."
+_STOP = ("Still rendering, longer than expected. Tell the person it is still rendering and "
+         "stop; get_generation collects it when they ask.")
+
+
+async def _workflow_report(gen: Generation, *, with_inputs: bool = False,
+                           first: bool = False) -> list[Any]:
+    """Tool result for a workflow run by `run_workflow`. `first` is the call that
+    started it, which always sends the caller on to `get_generation`."""
+    summary: dict[str, Any] = {
+        "generation_id": gen.id, "status": gen.status,
+        "workflow": f"{gen.model}.{gen.workflow}", "seed": gen.seed, "params": gen.params,
+    }
+    if gen.size:
+        summary["size"] = gen.size
+    if gen.notes:
+        summary["notes"] = gen.notes
+    if with_inputs:
+        summary["prompt"] = gen.prompt
+        summary["negative_prompt"] = gen.negative_prompt
+    if gen.status == "running":
+        expected = workflow_mod.expected_seconds(settings().generations_dir, gen)
+        elapsed = time.time() - gen.created_at
+        if expected:
+            summary["expected_seconds"] = expected
+            keep = elapsed < 2 * expected
+        else:
+            keep = elapsed < WORKFLOW_PATIENCE and (
+                first or await _client_of(gen).queued(gen.prompt_id) in ("running", "pending"))
+        summary["next"] = _CALL_AGAIN if first or keep else _STOP
+    elif gen.status == "failed":
+        summary["error"] = gen.error
+        summary["send"] = workflow_mod.call_of(gen)
+    else:
+        key = workflow_mod.kind_of(gen)
+        summary[f"{key}_path"] = gen.images[0]
+        url = _image_url(gen.images[0])
+        if url:
+            summary[f"{key}_url"] = url
+    result: list[Any] = [json.dumps(summary, ensure_ascii=False, indent=2)]
+    if gen.status == "done" and workflow_mod.kind_of(gen) == "image":
+        preview = _preview(gen.images[0])
+        if preview is not None:
+            result.append(preview)
+    return result
+
+
+def _refuse(problems: list[str], send: dict[str, Any] | None = None) -> list[Any]:
+    """A call that was not run: every problem with it, and the call to send instead."""
+    body: dict[str, Any] = {"status": "error", "problems": problems}
+    if send is not None:
+        body["send"] = send
+    return [json.dumps(body, ensure_ascii=False, indent=2)]
+
+
+@mcp.tool(structured_output=False)
+async def run_workflow(workflow: str | None = None,
+                       inputs: dict[str, Any] | None = None) -> list[Any]:
+    """Run one of the video workflows `get_guide` lists. Read that package's guide first.
+
+    Args:
+        workflow: The name as get_guide lists it, e.g. "wan22.image_to_video".
+        inputs: Everything the workflow takes, by name, in one flat object: the
+            prompt, the generation_id of the image or video it starts from, and any
+            value the guide lists.
+
+    Returns a JSON summary with the generation_id and where the video is. A slow run
+    comes back as "running": collect it with get_generation, never run it again. A
+    refusal lists every problem and, in `send`, the corrected call: send that.
+    """
+    cfg = settings()
+    deadline = time.monotonic() + cfg.render_wait
+    known = _workflows()
+    if workflow not in known:
+        return _refuse([f"there is no workflow named {workflow!r}. "
+                        + ("The workflows: " + ", ".join(known) if known else
+                           "No package here has one.")])
+    pkg, name = known[workflow]
+    if inputs is None:
+        return _refuse([f"put everything {workflow} takes inside `inputs`. Its inputs: "
+                        + "; ".join(workflow_mod.describe(key, spec) for key, spec
+                                    in workflow_mod.inputs_of(pkg, name).items())])
+    try:
+        values, notes = workflow_mod.check(
+            pkg, name, inputs,
+            lookup=lambda gid: gen_mod.load_generation(cfg.generations_dir, gid),
+            recent=_recent_media)
+    except workflow_mod.InputProblems as exc:
+        return _refuse(exc.problems, exc.send)
+    try:
+        media = {key: gen_mod.load_generation(cfg.generations_dir, values[key])
+                 for key, spec in workflow_mod.inputs_of(pkg, name).items()
+                 if spec.type in ("image", "video") and key in values}
+        client = _client()
+        gen = await workflow_mod.start(client, pkg, name, cfg.generations_dir,
+                                       values=values, media=media, notes=notes)
+        gen = await workflow_mod.finish(
+            client, gen, cfg.generations_dir, cfg.images_dir,
+            timeout=max(0.0, deadline - time.monotonic()), op=pkg.workflows()[name])
+    except (ComfyError, PackageError, RenderInputError, ValueError, OSError) as exc:
+        return _fail(exc)
+    return await _workflow_report(gen, first=True)
+
+
 @mcp.tool(structured_output=False)
 async def get_generation(generation_id: str) -> list[Any]:
     """Fetch a generation by id, with its image, seed, prompt and scene sheet. If it is
@@ -499,6 +634,12 @@ async def get_generation(generation_id: str) -> list[Any]:
     if gen is None:
         return _fail(LookupError(f"no generation with id '{generation_id}'"))
     try:
+        if gen.workflow:
+            pkg = packages().get(gen.model)
+            gen = await workflow_mod.finish(
+                _client_of(gen), gen, cfg.generations_dir, cfg.images_dir,
+                timeout=cfg.render_wait, op=pkg.workflows().get(gen.workflow) if pkg else None)
+            return await _workflow_report(gen, with_inputs=True)
         gen = await gen_mod.finish(_client(), gen, cfg.generations_dir, cfg.images_dir,
                                    timeout=cfg.render_wait,
                                    **_tagging(packages().get(gen.model)))
@@ -1306,6 +1447,12 @@ def _done_generation(generation_id: str, *, editable: bool = False) -> Generatio
             f"from ({gen.source_id}), then cut that out")
     if gen.status != "done" or not gen.images:
         raise canvas.MaskError(f"generation '{generation_id}' has no image yet")
+    if workflow_mod.kind_of(gen) == "video":
+        takes = [name for name, (pkg, op) in _workflows().items()
+                 if any(spec.type == "video" for spec in pkg.workflow_params(op).values())]
+        raise canvas.MaskError(
+            f"generation '{generation_id}' is a video, and this tool works on an image"
+            + (f". run_workflow takes a video in: {', '.join(takes)}" if takes else ""))
     return gen
 
 

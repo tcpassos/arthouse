@@ -101,7 +101,7 @@ async def test_render_round_trip_over_stdio(comfy, tmp_path):
         assert tools == {"get_guide", "render", "get_generation", "check_environment",
                          "connect", "list_library", "list_generations", "install_file",
                          "use_file", "mark_area", "canvas_image", "save_mask", "edit",
-                         "sketch", "save_sketch", "import_image",
+                         "sketch", "save_sketch", "import_image", "run_workflow",
                          "save_picture"}
 
         # The page reads a sheet's saved strokes over MCP: nothing saved is empty text.

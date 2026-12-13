@@ -70,6 +70,13 @@ class Generation(BaseModel):
     #: The earlier image this one was made to follow: {kind, generation_id, strength}.
     #: A list of two when it followed two at once.
     control: dict[str, Any] | list[dict[str, Any]] | None = None
+    #: For a workflow run by `run_workflow`: its name within the package, the ComfyUI
+    #: that took it (a later `connect` must not move the wait elsewhere), when it
+    #: finished, and what the caller was told along the way.
+    workflow: str | None = None
+    comfyui_url: str | None = None
+    finished_at: float | None = None
+    notes: list[str] = Field(default_factory=list)
     error: str | None = None
     created_at: float = Field(default_factory=time.time)
 

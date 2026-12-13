@@ -640,6 +640,8 @@ def _validate_operation(pkg: ModelPackage, op_name: str, op: Operation, graph: d
         node = graph.get(op.output.node)
         if not isinstance(node, dict):
             raise PackageError(f"{where}: output node '{op.output.node}' is not in the workflow")
+        if op.sizes and not {"width", "height"} <= set(op.slots):
+            raise PackageError(f"{where}: 'sizes' needs the slots 'width' and 'height'")
         for name in op.params:
             if name in RESERVED_INPUTS:
                 raise PackageError(f"{where}: '{name}' is an input of run_workflow itself; "

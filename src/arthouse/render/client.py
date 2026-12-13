@@ -40,6 +40,11 @@ class ComfyExecutionFailed(ComfyError):
     """The graph was accepted but a node raised while running."""
 
 
+class ComfyLost(ComfyError):
+    """ComfyUI no longer knows the prompt: it is neither finished nor queued (ComfyUI
+    was restarted, or its queue was cleared)."""
+
+
 class ComfyTimeout(ComfyError):
     """The prompt had not finished when the wait budget ran out. It may still complete."""
 
@@ -147,14 +152,42 @@ class ComfyClient:
         entry = response.json().get(prompt_id)
         return entry if isinstance(entry, dict) else None
 
-    async def wait(self, prompt_id: str, *, timeout: float, poll: float = 1.0) -> dict:
+    async def queued(self, prompt_id: str) -> str | None:
+        """Where a prompt is in ComfyUI's queue: "running", "pending", "absent", or
+        None when /queue cannot say."""
+        response = await self._request("GET", "/queue", timeout=10.0)
+        try:
+            data = response.json() if response.status_code == 200 else None
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            return None
+        for key, state in (("queue_running", "running"), ("queue_pending", "pending")):
+            for item in data.get(key) or []:
+                if isinstance(item, (list, tuple)) and len(item) > 1 and item[1] == prompt_id:
+                    return state
+        return "absent"
+
+    async def wait(self, prompt_id: str, *, timeout: float, poll: float = 1.0,
+                   detect_lost: bool = False) -> dict:
         """Poll /history until the prompt finishes. Returns its entry.
 
         Raises ComfyExecutionFailed if a node raised, ComfyTimeout if `timeout` seconds
-        pass first (the prompt keeps running in ComfyUI; call again to keep waiting)."""
+        pass first (the prompt keeps running in ComfyUI; call again to keep waiting).
+        With `detect_lost`, raises ComfyLost when the prompt is in neither /history nor
+        /queue on two readings in a row (one alone can fall between the two lists)."""
         deadline = time.monotonic() + timeout
+        missing = 0
         while True:
             entry = await self.history(prompt_id)
+            if entry is None and detect_lost:
+                missing = missing + 1 if await self.queued(prompt_id) == "absent" else 0
+                if missing >= 2:
+                    raise ComfyLost(f"ComfyUI at {self.base_url} no longer has prompt "
+                                    f"{prompt_id}: it was restarted or its queue was cleared")
+                if missing:
+                    await asyncio.sleep(min(poll, 1.0))
+                    continue
             if entry is not None:
                 error = _execution_error(entry)
                 if error:
@@ -174,12 +207,13 @@ class ComfyClient:
                              f"for {image.get('filename')}")
         return response.content
 
-    async def upload_image(self, name: str, data: bytes) -> str:
-        """Put an image in ComfyUI's input folder. Returns the name a `LoadImage`
-        node takes for it."""
+    async def upload_image(self, name: str, data: bytes, *,
+                           content_type: str = "image/png") -> str:
+        """Put a file in ComfyUI's input folder (the route takes a video as well).
+        Returns the name a `LoadImage` or `LoadVideo` node takes for it."""
         response = await self._request(
-            "POST", "/upload/image", timeout=60.0,
-            files={"image": (name, data, "image/png")}, data={"overwrite": "true"})
+            "POST", "/upload/image", timeout=120.0,
+            files={"image": (name, data, content_type)}, data={"overwrite": "true"})
         if response.status_code != 200:
             raise ComfyError(f"ComfyUI /upload/image returned HTTP {response.status_code}")
         info = response.json()
