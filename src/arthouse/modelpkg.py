@@ -465,6 +465,9 @@ class ModelPackage(BaseModel):
 
     def operation(self, name: str) -> Operation:
         op = self.operations.get(name)
+        if not isinstance(op, Operation) and name == "generate" and self.workflows():
+            raise PackageError(f"'{self.name}' makes no images: it has workflows for "
+                               f"run_workflow ({', '.join(self.workflows())})")
         if not isinstance(op, Operation):
             raise PackageError(f"model '{self.name}' has no workflow for '{name}' "
                                f"(it declares: {', '.join(sorted(self.operations))})")

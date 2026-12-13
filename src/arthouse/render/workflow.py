@@ -370,6 +370,59 @@ async def finish(client: ComfyClient, gen: Generation, generations_dir: Path, im
     return gen
 
 
+def _options(spec: Any) -> list[Any] | None:
+    """The values a node input offers, from its /object_info entry. None for an input
+    that is not a list of options."""
+    if not isinstance(spec, (list, tuple)) or not spec:
+        return None
+    if isinstance(spec[0], list):
+        return spec[0]
+    if spec[0] == "COMBO" and len(spec) > 1 and isinstance(spec[1], dict):
+        options = spec[1].get("options")
+        return options if isinstance(options, list) else None
+    return None
+
+
+def missing(pkg: ModelPackage, name: str, object_info: dict[str, Any],
+            values: dict[str, Any] | None = None) -> dict[str, list[Any]]:
+    """What this ComfyUI lacks to run one workflow, with `values` (the package's
+    defaults when None): the node types it does not have, and the values the graph
+    names that are not among the ones a node offers, which is how a model file that
+    is not installed shows. Empty when the workflow can run."""
+    specs = inputs_of(pkg, name)
+    if values is None:
+        values = {key: spec.default for key, spec in specs.items() if spec.default is not None}
+    graph = build(pkg, name, {key: value for key, value in values.items()
+                              if specs[key].type not in ("image", "video")}, {})
+    # The file of an image or video input is uploaded by the call itself.
+    uploaded = {target for spec in specs.values() if spec.type in ("image", "video")
+                and spec.slot is not None
+                for target in slots.resolve(graph, "input", spec.slot)}
+    types: set[str] = set()
+    options: list[dict[str, Any]] = []
+    for node_id, node in graph.items():
+        if not isinstance(node, dict) or not node.get("class_type"):
+            continue
+        known = object_info.get(node["class_type"])
+        if not isinstance(known, dict):
+            types.add(node["class_type"])
+            continue
+        declared = known.get("input") or {}
+        declared = {**(declared.get("required") or {}), **(declared.get("optional") or {})}
+        for key, value in (node.get("inputs") or {}).items():
+            offered = _options(declared.get(key))
+            if (offered is None or (node_id, key) in uploaded or slots.is_link(value)
+                    or value in offered):
+                continue
+            options.append({"node": node["class_type"], "input": key, "value": value})
+    found: dict[str, list[Any]] = {}
+    if types:
+        found["node_types"] = sorted(types)
+    if options:
+        found["values"] = options
+    return found
+
+
 def _model_files(gen: Generation) -> list[str]:
     return sorted(value for value in gen.params.values()
                   if isinstance(value, str) and value.lower().endswith(_MODEL_SUFFIXES))

@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import time
 
 import httpx
 import pytest
+from PIL import Image
 
 from arthouse import server
 from arthouse.render import generate as gen_mod
@@ -24,6 +26,14 @@ class Comfy:
     video = b"\x00\x00\x00\x18ftypmp42"
 
     def __init__(self):
+        #: The node types it has, with the inputs that are a list of options.
+        self.nodes = {
+            "Loader": {"unet_name": [["hi.safetensors", "lo"], {}]},
+            "Text": {}, "Sampler": {}, "Length": {}, "SaveVideo": {},
+            "LoadImage": {"image": [["a.png"], {"image_upload": True}]},
+            "LoadVideo": {"file": ["COMBO", {"options": ["a.mp4"]}]},
+        }
+        self.argv = ["main.py", "--use-sage-attention"]
         self.uploads: list[str] = []
         self.graphs: list[dict] = []
         self.state = "done"  # what /history and /queue say of the prompt
@@ -31,6 +41,13 @@ class Comfy:
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
+        if path == "/object_info":
+            return httpx.Response(200, json={
+                name: {"input": {"required": inputs}} for name, inputs in self.nodes.items()})
+        if path == "/system_stats":
+            return httpx.Response(200, json={"system": {"argv": self.argv}, "devices": []})
+        if path.startswith("/models/"):
+            return httpx.Response(200, json=[])
         if path == "/upload/image":
             name = request.content.split(b'filename="')[1].split(b'"')[0].decode()
             self.uploads.append(name)
@@ -211,3 +228,66 @@ async def test_the_image_tools_refuse_a_video(comfy):
     video = _media(".mp4")
     with pytest.raises(Exception, match="is a video.*run_workflow takes a video in: clips.smooth"):
         server._done_generation(video)
+
+
+async def test_a_workflow_this_comfyui_cannot_run_is_refused_by_name(comfy):
+    del comfy.nodes["Sampler"]
+    comfy.nodes["Loader"] = {"unet_name": [["other.safetensors", "lo"], {}]}
+    out = await _run("clips.image_to_video", {"prompt": "it walks", "image": _media()})
+    assert out["status"] == "error" and comfy.graphs == [] and comfy.uploads == []
+    assert out["problems"] == [
+        "ComfyUI has no node type Sampler: clips.image_to_video cannot run here. "
+        "`check_environment` says how to get it.",
+        "'hi.safetensors' is not among what ComfyUI offers for Loader.unet_name"]
+    # A value of the call decides it, not only the package's default.
+    out = await _run("clips.smooth", {"video": _media(".mp4")})
+    assert out["status"] == "done"
+
+
+async def test_get_guide_lists_video_only_where_it_is_ready(comfy):
+    listing = await server.get_guide()
+    assert listing.startswith("# No image model here")
+    assert '- `clips`: clips Read `get_guide(package="clips")` before using it.' in listing
+    guide = await server.get_guide(package="clips")
+    assert "Model file in use: `hi.safetensors`." in guide
+    assert ('Example: `{"workflow": "clips.image_to_video", "inputs": {"prompt": "what happens '
+            'in the clip", "image": "the generation_id of an image"}}`') in guide
+    assert "- seconds: int from 1 to 5, default 5. Up to 5 seconds a call." in guide
+    assert "- steps: int from 2 to 12, default 4" in guide and guide.count("- steps:") == 1
+    assert guide.rstrip().endswith("# Clips guide.")
+    del comfy.nodes["LoadVideo"]
+    guide = await server.get_guide(package="clips")
+    assert "## `clips.smooth`\nNot ready on this machine" in guide
+    del comfy.nodes["Loader"]
+    assert "## Video" not in await server.get_guide()
+
+
+async def test_check_environment_reports_by_workflow(comfy):
+    del comfy.nodes["LoadVideo"]
+    report = json.loads(await server.check_environment())
+    assert report["ready"] is True and report["sage_attention"] is True
+    assert report["reads_comfyui_disk"] is False
+    assert report["workflows"]["clips.image_to_video"] == "ready"
+    lacking = report["workflows"]["clips.smooth"]
+    assert lacking["node_types"] == ["LoadVideo"] and lacking["to_get_the_missing_nodes"]
+    named = json.loads(await server.check_environment(package="clips"))
+    assert named["ready"] is True and named["model"] == "clips"
+    del comfy.nodes["Sampler"]
+    comfy.argv = ["main.py"]
+    report = json.loads(await server.check_environment())
+    assert report["ready"] is False and report["sage_attention"] is False
+
+
+async def test_a_picture_is_taken_with_no_image_model(comfy, monkeypatch):
+    buffer = io.BytesIO()
+    Image.new("RGB", (640, 360), (9, 9, 9)).save(buffer, format="PNG")
+    monkeypatch.setattr(server.imports, "fetch", lambda url: buffer.getvalue())
+    result = await server.import_image(url="https://example.test/a.png")
+    assert not result.is_error
+    image = _recent()[0]
+    out = await _run("clips.image_to_video", {"prompt": "it walks", "image": image})
+    assert out["status"] == "done"
+
+
+def _recent() -> list[str]:
+    return server._recent_media("image")

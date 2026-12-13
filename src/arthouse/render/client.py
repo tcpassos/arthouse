@@ -253,11 +253,18 @@ class ComfyClient:
             raise ComfyError(f"/models/{folder} did not return a list of files")
         return [str(name) for name in data]
 
-    async def node_types(self) -> set[str]:
-        """Every node class ComfyUI has registered (from /object_info)."""
+    async def object_info(self) -> dict[str, Any]:
+        """Every node class ComfyUI has registered, with its inputs (from /object_info)."""
         response = await self._request("GET", "/object_info", timeout=60.0)
         if response.status_code != 200:
             raise ComfyUnreachable(
                 f"ComfyUI at {self.base_url} answered HTTP {response.status_code} to "
                 "/object_info; it is not up yet, or the address is wrong")
-        return set(response.json())
+        data = response.json()
+        if not isinstance(data, dict):
+            raise ComfyUnreachable(f"{self.base_url} answered, but not as a ComfyUI")
+        return data
+
+    async def node_types(self) -> set[str]:
+        """The name of every node class ComfyUI has registered."""
+        return set(await self.object_info())

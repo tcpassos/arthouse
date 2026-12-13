@@ -44,14 +44,16 @@ conversation: it returns how to write a prompt for the image model and which siz
 and params `render` accepts. When ComfyUI has more than one image model arthouse knows,
 `get_guide` lists them instead: choose the one that suits the request (the one the
 user named, if they named one), call `get_guide` again with `package` set to it, and
-pass the same `package` to every other tool. For a model that uses tags, the tag tools
+pass the same `package` to the image tools. For a model that uses tags, the tag tools
 (checking tags, finding a tag for an idea, looking up a character) come from a separate
 server, mcp-danbooru, as `get_guide` says. Then `render`. `list_library` names the model
 files and LoRAs ComfyUI actually has; pass one of those names in `params`, and do not
 invent a filename. `install_file` downloads a LoRA or a model version by link, only
 after the user confirms it; `use_file` makes a model file the one every later render
 uses. `list_generations` lists earlier renders; `get_generation` opens one by id. If a
-render comes back "running", call `get_generation`. If a render fails for a reason you
+render comes back "running", call `get_generation`. `get_guide` also lists video
+workflows: read that package's guide and run one with `run_workflow`; a result that
+comes back "running" is collected with `get_generation`, never run again. If a render fails for a reason you
 cannot fix by changing the inputs, call `check_environment`. To use a different ComfyUI
 (for example a cloud pod that was just started), call `connect` with its address."""
 
@@ -96,13 +98,21 @@ def packages() -> dict[str, ModelPackage]:
     return _packages
 
 
+def image_packages() -> dict[str, ModelPackage]:
+    """The packages that make images: the ones the image tools choose among. A package
+    with only workflows for `run_workflow` is not one of them."""
+    return {name: pkg for name, pkg in packages().items()
+            if gen_mod.OPERATION in pkg.operations}
+
+
 def package(name: str | None = None) -> ModelPackage:
-    """The package called `name`. Without a name, the only one there is."""
+    """The package called `name`. Without a name, the only image package there is."""
     known = packages()
     if name is None:
-        if len(known) == 1:
-            return next(iter(known.values()))
-        raise PackageChoice(f"name a model package: {', '.join(known) or 'none loads'}")
+        images_ = image_packages()
+        if len(images_) == 1:
+            return next(iter(images_.values()))
+        raise PackageChoice(f"name a model package: {', '.join(images_) or 'none loads'}")
     pkg = known.get(name)
     if pkg is None:
         if name in _broken:
@@ -144,7 +154,7 @@ def _is_installed(pkg: ModelPackage, listed: dict[str, list[str]]) -> bool:
 async def available() -> list[str] | None:
     """Names of the packages whose model ComfyUI has installed, in the order arthouse
     lists them. None when ComfyUI cannot be asked."""
-    known = packages()
+    known = image_packages()
     listed = await _listed({folder for pkg in known.values()
                             for folder in pkg.file_folders().values()})
     if listed is None:
@@ -155,7 +165,7 @@ async def available() -> list[str] | None:
 async def resolve(name: str | None) -> ModelPackage:
     """The package a call is about: the one it names, else the only one there is, else
     the only one installed in ComfyUI. Otherwise the caller has to choose."""
-    known = packages()
+    known = image_packages()
     if name is not None or len(known) <= 1:
         return package(name)
     names = await available()
@@ -362,14 +372,18 @@ async def get_guide(package: str | None = None) -> str:
         package: A model name from that list. Omit it when there is one model.
     """
     try:
+        if package is None and not image_packages() and _workflows():
+            return "\n".join(["# No image model here", *await _video_lines()])
         pkg, _ = await active_package(package=package)
+        if gen_mod.OPERATION not in pkg.operations:
+            return await _video_guide(pkg)
     except PackageChoice as exc:
         return await _model_list(str(exc))
     except PackageError as exc:
         return _fail(exc)[0]
     op = pkg.operation(gen_mod.OPERATION)
     lines = [f"# Model: {pkg.name}", ""]
-    if package is not None and len(packages()) > 1:
+    if package is not None and len(image_packages()) > 1:
         lines += [(f'This guide is for `{pkg.name}` only. Pass `package: "{pkg.name}"` to '
                    "`render` and to every other tool that takes it."), ""]
     lines += ["Takes a negative prompt." if pkg.negative
@@ -398,7 +412,93 @@ async def get_guide(package: str | None = None) -> str:
                   "`get_character_outfit`: how a known character looks.",
                   "If those tools are not available, write the tags you are sure of and say "
                   "the rest in plain language."]
+    if package is None:
+        lines += await _video_lines()
     lines += ["", "---", "", pkg.guide, ""]
+    return "\n".join(lines)
+
+
+async def _object_info(client: Any = None) -> dict[str, Any]:
+    """What ComfyUI says of its node types. A client that only knows their names
+    gives them with nothing about their inputs."""
+    client = client or _client()
+    if hasattr(client, "object_info"):
+        return await client.object_info()
+    return {name: {} for name in await client.node_types()}
+
+
+async def _workflow_states() -> dict[str, dict[str, list[Any]]] | None:
+    """{workflow: what ComfyUI lacks to run it} for every workflow, empty for one that
+    is ready. None when ComfyUI cannot be asked."""
+    known = _workflows()
+    if not known:
+        return {}
+    try:
+        info = await _object_info()
+    except ComfyError:
+        return None
+    return {full: workflow_mod.missing(pkg, name, info) for full, (pkg, name) in known.items()}
+
+
+async def _video_lines() -> list[str]:
+    """The video part of `get_guide()`: one line per package with a workflow that is
+    ready on this machine. Empty when there is none."""
+    states = await _workflow_states()
+    lines = []
+    for name, pkg in packages().items():
+        ready = [w for w in pkg.workflows() if states is None or not states[f"{name}.{w}"]]
+        if ready:
+            lines.append(f"- `{name}`: {pkg.description or pkg.title or name} "
+                         f'Read `get_guide(package="{name}")` before using it.')
+    if not lines:
+        return []
+    return ["", "## Video", "These make video, with `run_workflow`:", *lines,
+            *(["ComfyUI did not answer, so they may not be ready."] if states is None else [])]
+
+
+def _example(pkg: ModelPackage, name: str) -> str:
+    """A call of one workflow with its required inputs, each said in words."""
+    said = {"text": "what happens in the clip", "image": "the generation_id of an image",
+            "video": "the generation_id of a video"}
+    inputs = {key: said.get(spec.type, spec.type)
+              for key, spec in workflow_mod.inputs_of(pkg, name).items() if spec.required}
+    return json.dumps({"workflow": f"{pkg.name}.{name}", "inputs": inputs}, ensure_ascii=False)
+
+
+async def _video_guide(pkg: ModelPackage) -> str:
+    """`get_guide` for a package of video workflows: each workflow's inputs, the
+    values of the recipe, then the package's own guide."""
+    states = await _workflow_states()
+    lines = [f"# Video: {pkg.name}", ""]
+    if pkg.description:
+        lines += [pkg.description, ""]
+    files = [f"`{spec.default}`" for spec in pkg.params.values()
+             if isinstance(spec.default, str)
+             and spec.default.lower().endswith((".safetensors", ".gguf"))]
+    if files:
+        lines += [f"Model file in use: {', '.join(files)}.", ""]
+    lines += ["Run a workflow with `run_workflow`. A result that comes back \"running\" is "
+              "collected with `get_generation`.", ""]
+    for name, op in pkg.workflows().items():
+        full = f"{pkg.name}.{name}"
+        lines += [f"## `{full}`"]
+        if op.description:
+            lines += [op.description]
+        if states is not None and states[full]:
+            lines += ["Not ready on this machine: `check_environment` says what is missing.", ""]
+            continue
+        lines += [f"Example: `{_example(pkg, name)}`"]
+        lines += [f"- {workflow_mod.describe(key, spec)}"
+                  for key, spec in workflow_mod.inputs_of(pkg, name).items()
+                  if key not in pkg.params]
+        lines += [""]
+    if pkg.params:
+        lines += ["## Values of the recipe",
+                  "Any workflow above takes these in `inputs` too, for that call only. Pass "
+                  "one only when the person asks, or to adjust a result they commented on."]
+        lines += [f"- {workflow_mod.describe(key, spec)}" for key, spec in pkg.params.items()]
+        lines += [""]
+    lines += ["---", "", pkg.guide, ""]
     return "\n".join(lines)
 
 
@@ -578,6 +678,21 @@ async def _workflow_report(gen: Generation, *, with_inputs: bool = False,
     return result
 
 
+def _lacking_lines(pkg: ModelPackage, workflow: str, lacking: dict[str, list[Any]]) -> list[str]:
+    """What ComfyUI lacks to run a workflow, one thing a line, each by its name."""
+    urls = _download_urls(pkg)
+    lines = [f"ComfyUI has no node type {name}: {workflow} cannot run here. "
+             "`check_environment` says how to get it."
+             for name in lacking.get("node_types", [])]
+    for item in lacking.get("values", []):
+        line = (f"{item['value']!r} is not among what ComfyUI offers for "
+                f"{item['node']}.{item['input']}")
+        if isinstance(item["value"], str) and item["value"] in urls:
+            line += f": the file is not installed. It is at {urls[item['value']]}"
+        lines.append(line)
+    return lines
+
+
 def _refuse(problems: list[str], send: dict[str, Any] | None = None) -> list[Any]:
     """A call that was not run: every problem with it, and the call to send instead."""
     body: dict[str, Any] = {"status": "error", "problems": problems}
@@ -625,6 +740,9 @@ async def run_workflow(workflow: str | None = None,
                  for key, spec in workflow_mod.inputs_of(pkg, name).items()
                  if spec.type in ("image", "video") and key in values}
         client = _client()
+        lacking = workflow_mod.missing(pkg, name, await _object_info(client), values)
+        if lacking:
+            return _refuse(_lacking_lines(pkg, workflow, lacking))
         gen = await workflow_mod.start(client, pkg, name, cfg.generations_dir,
                                        values=values, media=media, notes=notes)
         gen = await workflow_mod.finish(
@@ -691,7 +809,7 @@ async def check_environment(wait_seconds: int = 0, package: str | None = None) -
                               "comfyui_auth": _auth_state(url),
                               "data_dir": str(cfg.data_dir)}
     try:
-        known = packages()
+        known = image_packages()
         # The package the caller means, when that needs no ComfyUI to tell.
         target = _named(package) if package or len(known) == 1 else None
     except PackageError as exc:
@@ -711,7 +829,8 @@ async def check_environment(wait_seconds: int = 0, package: str | None = None) -
     deadline = time.monotonic() + max(0, min(int(wait_seconds), MAX_ENVIRONMENT_WAIT))
     while True:
         try:
-            installed = await _client().node_types()
+            info = await _object_info()
+            installed = set(info)
             report["comfyui"] = "ok"
             break
         except ComfyUnauthorized as exc:  # waiting will not fix a refused credential
@@ -730,11 +849,28 @@ async def check_environment(wait_seconds: int = 0, package: str | None = None) -
         target = known[names[0]]
         report["model"] = target.name
         report["package"] = "ok"
+    video = {full: workflow_mod.missing(pkg, name, info) or "ready"
+             for full, (pkg, name) in _workflows().items()}
+    if video:
+        report["workflows"] = video
+        for state in video.values():
+            if isinstance(state, dict) and state.get("node_types"):
+                state["to_get_the_missing_nodes"] = _node_remedies(
+                    next(pkg for full, (pkg, _) in _workflows().items() if video[full] is state),
+                    set(state["node_types"]))
+        report.update(await _video_environment())
     if target is not None:
         report.pop("packages", None)
         detail = await _package_report(target, installed)
         report["ready"] = detail.pop("ready")
         report.update(detail)
+        if gen_mod.OPERATION not in target.operations:
+            report["ready"] = any(state == "ready" for full, state in video.items()
+                                  if full.startswith(f"{target.name}."))
+        return json.dumps(report, ensure_ascii=False, indent=2)
+    if not known:
+        report.pop("packages", None)
+        report["ready"] = "ready" in video.values()
         return json.dumps(report, ensure_ascii=False, indent=2)
     report["packages"] = [
         {**await _package_report(pkg, installed),
@@ -745,6 +881,21 @@ async def check_environment(wait_seconds: int = 0, package: str | None = None) -
                       if names else "No model arthouse knows is installed: `weights` of each "
                       "package names its file and link.")
     return json.dumps(report, ensure_ascii=False, indent=2)
+
+
+async def _video_environment() -> dict[str, Any]:
+    """What a video run depends on beyond the workflow: whether ComfyUI was started
+    with SageAttention, and whether arthouse reads ComfyUI's disk."""
+    found: dict[str, Any] = {
+        "reads_comfyui_disk": settings().comfyui_models_dir is not None and _shares_disk()}
+    try:
+        stats = await _client().system_stats()
+    except (ComfyError, AttributeError):
+        return found
+    argv = (stats.get("system") or {}).get("argv")
+    if isinstance(argv, list):
+        found["sage_attention"] = "--use-sage-attention" in argv
+    return found
 
 
 async def _package_report(pkg: ModelPackage, installed: set[str] | None) -> dict[str, Any]:
@@ -761,6 +912,8 @@ async def _package_report(pkg: ModelPackage, installed: set[str] | None) -> dict
         return detail
     missing: dict[str, list[str]] = {}
     for op_name, graph in pkg.graphs.items():
+        if op_name in pkg.workflows():
+            continue  # reported apart, by workflow
         used = {n.get("class_type") for n in graph.values() if isinstance(n, dict)}
         if op_name == gen_mod.OPERATION:
             used.update(entry.insert.class_type for entry in pkg.library.values()
@@ -801,12 +954,13 @@ async def _model_list(reason: str) -> str:
     """What `get_guide` answers when the caller has to choose a model."""
     names = await available()
     lines = ["# Image models", "", reason, ""]
-    for name, pkg in packages().items():
+    for name, pkg in image_packages().items():
         state = "" if names is None else (" Installed." if name in names else " Not installed.")
         lines.append(f"- `{name}`: {pkg.title or name}. {pkg.description or ''}{state}")
     lines += ["", ("Choose the one that suits the request; when the user named a model, that "
                    "one. Call `get_guide` again with `package` set to it, write the prompt from "
                    "that guide, and pass the same `package` to `render` and the other tools.")]
+    lines += await _video_lines()
     return "\n".join(lines)
 
 
@@ -876,7 +1030,7 @@ def _download_urls(pkg: ModelPackage) -> dict[str, str]:
 async def _weight_report(pkg: ModelPackage) -> tuple[list[dict[str, Any]], str | None]:
     """Whether each catalogued default file is installed. Never decides `ready`."""
     client = _client()
-    if not hasattr(client, "model_files"):
+    if not hasattr(client, "model_files") or gen_mod.OPERATION not in pkg.operations:
         return [], None
     op = pkg.operation(gen_mod.OPERATION)
     urls = _download_urls(pkg)
@@ -1608,6 +1762,8 @@ PICTURE_SIDE = 2048
 #: Ids `import_image` handed out in this run, with the model each picture is for and
 #: the area it is stored at.
 _open_imports: dict[str, tuple[str, int]] = {}
+#: The area a picture is stored at when there is no image model to size it for.
+IMPORT_AREA = 1024 * 1024
 
 
 @mcp.tool(meta={"ui": {"resourceUri": canvas.RESOURCE_URI},
@@ -1632,20 +1788,25 @@ async def import_image(url: str | None = None, package: str | None = None) -> Ca
     """
     cfg = settings()
     try:
-        pkg, _ = await active_package(package=package)
-        width, height = next(iter(pkg.operation(gen_mod.OPERATION).sizes.values()))
+        if package is None and not image_packages():
+            # No image model here: the picture is kept for a video workflow to start from.
+            model, area = "", IMPORT_AREA
+        else:
+            pkg, _ = await active_package(package=package)
+            width, height = next(iter(pkg.operation(gen_mod.OPERATION).sizes.values()))
+            model, area = pkg.name, width * height
         import_id = gen_mod.new_generation_id()
         gen = None
         if url is not None:
             data = await asyncio.to_thread(imports.fetch, url)
-            image = await asyncio.to_thread(imports.prepared, data, width * height)
-            gen = _save_import(cfg, pkg.name, image, import_id)
+            image = await asyncio.to_thread(imports.prepared, data, area)
+            gen = _save_import(cfg, model, image, import_id)
     except (PackageChoice, PackageError, ComfyError, imports.ImportFailed, OSError) as exc:
         return CallToolResult(is_error=True, content=[TextContent(
             type="text", text=json.dumps({"status": "error", "error": str(exc)}))])
     while len(_open_imports) >= 32:
         del _open_imports[next(iter(_open_imports))]
-    _open_imports[import_id] = (pkg.name, width * height)
+    _open_imports[import_id] = (model, area)
     save_url = None
     if cfg.transport == "http" and cfg.public_url:
         name = f"{import_id}.png"
