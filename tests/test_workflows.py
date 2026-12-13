@@ -129,3 +129,24 @@ def test_generate_keeps_its_own_rules(tmp_path, old, new, fragment):
     with pytest.raises(PackageError) as exc:
         _load(tmp_path, MANIFEST + GENERATE.replace(old, new))
     assert fragment in str(exc.value)
+
+
+def test_wan22_as_shipped():
+    """The shipped video package: what each workflow takes, and a graph that keeps
+    the steps and their split inside itself."""
+    from arthouse.render import workflow as workflow_mod
+    from arthouse.settings import PROJECT_ROOT
+
+    pkg = load_package(PROJECT_ROOT / "models" / "wan22")
+    assert list(pkg.workflows()) == ["image_to_video", "extend"]
+    assert list(workflow_mod.inputs_of(pkg, "extend")) == [
+        "prompt", "seed", "model_high", "model_low", "steps", "high_steps", "shift",
+        "sampler", "scheduler", "speed_lora", "video", "add_seconds"]
+    graph = workflow_mod.build(pkg, "image_to_video", {
+        "prompt": "it walks", "seed": 5, "steps": 6, "shift": 8.0, "seconds": 3}, {"image": "a.png"})
+    assert graph["9"]["inputs"]["text"] == "it walks" and graph["22"]["inputs"]["value"] == 6
+    assert (graph["5"]["inputs"]["shift"], graph["6"]["inputs"]["shift"]) == (8.0, 8.0)
+    assert graph["17"]["inputs"]["steps"] == graph["18"]["inputs"]["steps"] == ["22", 0]
+    assert graph["17"]["inputs"]["end_at_step"] == graph["18"]["inputs"]["start_at_step"] == ["24", 1]
+    assert graph["14"]["inputs"]["value"] == 3
+    assert len(pkg.guide) < 4096

@@ -75,6 +75,9 @@ def test_every_model_package_loads(name):
     pkg = load_package(MODELS_DIR / name)
     assert pkg.name == name
     assert len(pkg.guide) > 200
+    if "generate" not in pkg.operations:  # a package of video workflows
+        assert pkg.workflows()
+        return
     graph, resolved = gen_mod.build_graph(pkg, prompt="1girl, test", seed=7)
     assert resolved["width"] > 0 and resolved["height"] > 0
     # Building must not leave the source graph mutated.

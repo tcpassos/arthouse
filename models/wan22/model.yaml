@@ -1,0 +1,79 @@
+# Wan 2.2 model package: video from an image, in clips of up to 5 seconds.
+#
+# The two graphs use ComfyUI's own nodes only (v0.47 or newer) and the six files in
+# comfyforge.json (38.0 GB): the high-noise and low-noise models in fp8, the text
+# encoder, the VAE and the two 4-step speed LoRAs. A clip is 16 frames a second; the
+# graph turns `seconds` into frames (seconds * 16 + 1) and splits the steps between
+# the two models itself.
+#
+# Not rendered on a real ComfyUI yet: the values below are the starting recipe, to be
+# measured. The graphs were validated against ComfyUI v0.47.1's node definitions, and
+# the video part of `extend` (last frame, joining) was run without the models.
+name: wan22
+title: Wan 2.2
+description: Video from an image, in clips of up to 5 seconds that can be continued clip by clip.
+status: experimental
+negative: false
+
+# Not measured: 24 GB is where the fp8 files are said to run; the volume holds the
+# 38 GB of files with room for LoRAs.
+requirements:
+  min_vram_gb: 24
+  container_disk_gb: 20
+  volume_gb: 60
+  comfyforge_config: comfyforge.json
+
+# The values of the recipe, shared by the workflows below.
+params:
+  model_high: {slot: "1.unet_name", default: wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors}
+  model_low: {slot: "2.unet_name", default: wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors}
+  steps: {slot: "22.value", default: 4, min: 2, max: 12}
+  high_steps:
+    slot: "23.value"
+    default: 0
+    min: 0
+    max: 11
+    help: Steps the high-noise model takes, fewer than steps. 0 means half.
+  shift: {slot: ["5.shift", "6.shift"], default: 5.0, min: 1, max: 10}
+  sampler:
+    slot: ["17.sampler_name", "18.sampler_name"]
+    default: euler
+    allowed: [euler, uni_pc, euler_ancestral]
+  scheduler:
+    slot: ["17.scheduler", "18.scheduler"]
+    default: simple
+    allowed: [simple, beta, normal]
+  speed_lora:
+    slot: ["3.strength_model", "4.strength_model"]
+    default: 1.0
+    min: 0
+    max: 1.5
+    help: Strength of the speed LoRA. 0 for a checkpoint that already has it merged in.
+
+operations:
+  image_to_video:
+    workflow: image_to_video.json
+    description: A clip that starts at an image and moves as the prompt says.
+    slots: {positive: "9.text", seed: "17.noise_seed"}
+    params:
+      image: {slot: "11.image", type: image, required: true}
+      seconds:
+        slot: "14.value"
+        default: 5
+        min: 1
+        max: 5
+        help: One call makes up to 5 seconds. For more, run wan22.extend on the result.
+    output: {node: "21", type: video}
+  extend:
+    workflow: extend.json
+    description: Continues a video from its last frame and returns the whole video, longer.
+    slots: {positive: "9.text", seed: "17.noise_seed"}
+    params:
+      video: {slot: "30.file", type: video, required: true, max_seconds: 60, fps: 16}
+      add_seconds:
+        slot: "14.value"
+        default: 5
+        min: 1
+        max: 5
+        help: One call adds up to 5 seconds. Run it again on the result for more.
+    output: {node: "21", type: video}
