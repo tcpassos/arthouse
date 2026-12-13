@@ -73,8 +73,8 @@ def read(path: Path) -> tuple[VideoInfo, bytes]:
     small = []
     for index in picks:
         img = kept[index].to_image().convert("RGB")
-        img.thumbnail((cell, cell))
-        small.append(img)
+        # As wide as its cell whatever the shape, so a tall video leaves no gaps.
+        small.append(img.resize((cell, max(1, round(cell * img.height / img.width)))))
     top = max(img.height for img in small)
     sheet = Image.new("RGB", (large.width, top + large.height), (0, 0, 0))
     for position, img in enumerate(small):

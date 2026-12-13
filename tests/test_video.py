@@ -42,6 +42,15 @@ def test_a_video_is_measured_and_laid_out_on_a_sheet(tmp_path):
     assert row == sorted(row) and row[0] < 20 and row[-1] < last and last > 235
 
 
+def test_a_tall_video_fills_the_row_of_small_frames(tmp_path):
+    _, sheet = video.read(clip(tmp_path / "a.mp4", frames=9, size=(96, 160)))
+    with Image.open(io.BytesIO(sheet)) as img:
+        assert img.size == (96, 40 + 160)
+        assert all(img.getpixel((x, 20))[0] < 250 or x > 71 for x in range(0, 96, 4))
+        row = [img.getpixel((12 + 24 * i, 20))[0] for i in range(4)]
+    assert row == sorted(row) and row[-1] > row[0]
+
+
 def test_a_file_that_is_no_video_says_so(tmp_path):
     (tmp_path / "a.mp4").write_bytes(b"not a video")
     with pytest.raises(video.VideoError, match="could not be read as a video"):
