@@ -26,7 +26,8 @@ already shows that. One prompt describes one clip.
 - Keep it to one or two actions. Five seconds is short.
 
 For `extend`, describe only the next few seconds, continuing from where the last
-clip ended.
+clip ended. It keeps the LoRAs and the recipe values of the clip it continues;
+pass `loras: []` to go on without them.
 
 ## The values of the recipe
 Leave them alone unless the person asks, or comments on a result. Change one at a

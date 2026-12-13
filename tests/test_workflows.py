@@ -244,3 +244,29 @@ def test_a_lora_input_is_checked_like_any_other():
                                    {"prompt": "p", "loras": [{"name": "gone.safetensors", "strength": 1.0}]})
     assert {"node": "LoraLoaderModelOnly", "input": "lora_name",
             "value": "gone.safetensors"} in lacking["values"]
+
+
+def test_extend_continues_with_what_made_the_clip():
+    from arthouse.render import workflow as workflow_mod
+    from arthouse.render.generate import Generation
+
+    pkg = _wan22()
+    lora = {"name": "anime_high.safetensors", "strength": 0.6, "low": "anime_low.safetensors"}
+    clip = Generation(id="v1", model="wan22", operation="image_to_video",
+                      workflow="image_to_video", status="done", prompt="p", seed=1, size="", prompt_id="x",
+                      width=0, height=0, images=["/x/v1.mp4"], duration_seconds=5.0, fps=16.0,
+                      params={"steps": 6, "shift": 5.0, "loras": [lora],
+                              "model_high": "SmoothMix_High.safetensors"})
+
+    def check(**inputs):
+        return workflow_mod.check(pkg, "extend", {"prompt": "next", "video": "v1", **inputs},
+                                  lookup=lambda _id: clip, recent=lambda _kind: [])
+
+    values, notes = check()
+    assert values["steps"] == 6 and values["loras"] == [lora]
+    assert values["model_high"] == pkg.params["model_high"].default  # the file in use stays
+    assert any("continues with what made v1: loras, steps 6" in note for note in notes)
+    assert any("was made with SmoothMix_High.safetensors" in note for note in notes)
+    values, notes = check(loras=[], steps=4)  # the call says otherwise
+    assert "loras" not in values and values["steps"] == 4
+    assert not any("continues with" in note for note in notes)

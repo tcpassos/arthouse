@@ -204,6 +204,15 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
     waiting: str | None = None
 
     stacks = stacks_of(pkg)
+    # A video made by this package is continued with what made it, unless the call
+    # says otherwise: its LoRAs and the values of its recipe.
+    source = next((gen for key, spec in specs.items()
+                   if spec.type == "video" and isinstance(inputs.get(key), str)
+                   and (gen := lookup(inputs[key])) is not None
+                   and gen.workflow and gen.model == pkg.name), None)
+    files_of = {param for entry in pkg.library.values() if entry.insert is None
+                for param in (entry.param, entry.pair) if param}
+    kept: list[str] = []
     unknown = sorted(set(inputs) - set(specs) - set(stacks))
     if unknown:
         problems.append(f"{workflow} has no input named {', '.join(unknown)}. Its inputs: "
@@ -213,7 +222,11 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
     for key, entry in stacks.items():
         paired = isinstance(entry.insert.into, list)
         try:
-            items = library.parse_stack(inputs.get(key), paired=paired,
+            given = inputs.get(key)
+            if key not in inputs and source is not None and source.params.get(key):
+                given = source.params[key]
+                kept.append(key)
+            items = library.parse_stack(given, paired=paired,
                                         strength_default=entry.strength_default)
             if len(items) > MAX_STACK:
                 raise ValueError(f"at most {MAX_STACK} in one call")
@@ -258,6 +271,14 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
             else:
                 values[key] = gen.id
             continue
+        if given is None and source is not None and key in pkg.params \
+                and key in source.params and source.params[key] != spec.default:
+            if key in files_of:
+                notes.append(f"{source.id} was made with {source.params[key]}; the file in "
+                             f"use now is {spec.default}, and this part is made with it")
+            else:
+                given = source.params[key]
+                kept.append(f"{key} {given}")
         if given is None:
             if spec.required:
                 problems.append(f"{key} is required: {describe(key, spec)}")
@@ -272,6 +293,9 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
         if note:
             notes.append(note)
 
+    if kept:
+        notes.append(f"continues with what made {source.id}: {', '.join(kept)}. "
+                     "Pass a value to change it for this part.")
     if problems:
         if waiting:
             send = {"tool": "get_generation", "arguments": {"generation_id": waiting}}
