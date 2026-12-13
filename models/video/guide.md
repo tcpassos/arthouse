@@ -9,7 +9,8 @@ them takes a prompt: they change nothing in the scene.
   the whole video; join is for clips made apart.
 - `video.interpolate`: for a video that looks choppy. Wan makes 16 frames a second;
   this makes 32. It adds no detail.
-- `video.upscale`: a larger, sharper picture. It is the slowest of the four.
+- `video.upscale`: a larger, sharper picture. It is the slowest of the four: about
+  half a minute for each second of video.
 
 Order matters. Trim and join first. Interpolate and upscale come last, once the
 person is happy with the video: a video with more frames a second cannot be

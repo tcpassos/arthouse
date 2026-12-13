@@ -92,6 +92,9 @@ class ParamSpec(BaseModel):
     max_seconds: float | None = Field(gt=0, default=None)
     fps: float | None = Field(gt=0, default=None)
     max_side: int | None = Field(ge=64, default=None)
+    #: Another video input of the same workflow that this one must match in picture
+    #: size and frames a second.
+    like: str | None = None
 
     @model_validator(mode="after")
     def _consistent(self) -> ParamSpec:

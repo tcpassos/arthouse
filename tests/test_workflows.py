@@ -290,6 +290,24 @@ def test_video_finishing_as_shipped():
     both = workflow_mod.build(pkg, "join", {"first": "a", "second": "b"},
                               {"first": "a.mp4", "second": "b.mp4"})
     assert (both["1"]["inputs"]["file"], both["2"]["inputs"]["file"]) == ("a.mp4", "b.mp4")
+
+    from arthouse.render.generate import Generation
+
+    def clip(gid, width, fps):
+        return Generation(id=gid, model="wan22", operation="x", workflow="x", status="done",
+                          prompt="", seed=0, size="", prompt_id="p", width=width, height=736,
+                          images=[f"/x/{gid}.mp4"], duration_seconds=2.0, fps=fps)
+
+    clips = {"a": clip("a", 576, 16.0), "b": clip("b", 576, 16.0), "big": clip("big", 1152, 16.0)}
+
+    def joined(second):
+        return workflow_mod.check(pkg, "join", {"first": "a", "second": second},
+                                  lookup=clips.get, recent=lambda _kind: [])
+
+    assert joined("b")[0] == {"first": "a", "second": "b"}
+    with pytest.raises(workflow_mod.InputProblems) as refused:
+        joined("big")
+    assert "They must match" in refused.value.problems[0]
     graph = workflow_mod.build(pkg, "interpolate", {"video": "v1", "multiplier": 3},
                                {"video": "v.mp4"})
     assert graph["1"]["inputs"]["file"] == "v.mp4" and graph["6"]["inputs"]["value"] == 3

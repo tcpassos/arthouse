@@ -6,12 +6,14 @@
 # follows the layout of ComfyUI's own SeedVR2 template: one step, no prompt. `trim`
 # and `join` need no model.
 #
-# Not run on a real ComfyUI yet. The graphs were validated against ComfyUI v0.47.1's
-# node definitions.
+# Run end to end on ComfyUI v0.47.1 with a 48 GB card, on 576x736 clips from wan22:
+# trim and join take about 10 seconds, interpolate 34 seconds for 5 seconds of video,
+# upscale to 1152x1472 about 150 seconds for 5 seconds, with ComfyUI peaking near
+# 11 GB.
 name: video
 title: Video finishing
 description: Makes a finished video smoother or larger, cuts a piece of it, and joins two.
-status: experimental
+status: tested
 requirements:
   min_vram_gb: 12
   container_disk_gb: 20
@@ -63,8 +65,8 @@ operations:
     output: {node: "3", type: video}
   join:
     workflow: join.json
-    description: Two videos one after the other, as one video.
+    description: Two videos of the same size and frames a second, one after the other, as one video.
     params:
       first: {slot: "1.file", type: video, required: true}
-      second: {slot: "2.file", type: video, required: true}
+      second: {slot: "2.file", type: video, required: true, like: first}
     output: {node: "4", type: video}

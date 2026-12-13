@@ -356,7 +356,7 @@
       "name": "video",
       "title": "Video finishing",
       "description": "Makes a finished video smoother or larger, cuts a piece of it, and joins two.",
-      "status": "experimental",
+      "status": "tested",
       "operations": [
         "interpolate",
         "join",

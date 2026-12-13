@@ -293,6 +293,16 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
         if note:
             notes.append(note)
 
+    for key, spec in specs.items():
+        if spec.like and key in values and spec.like in values:
+            mine, other = lookup(values[key]), lookup(values[spec.like])
+            if mine and other and ((mine.width, mine.height) != (other.width, other.height)
+                                   or abs((mine.fps or 0) - (other.fps or 0)) > 0.01):
+                problems.append(
+                    f"{key}: {mine.id} is {mine.width}x{mine.height} at {mine.fps:g} frames a "
+                    f"second and {spec.like} ({other.id}) is {other.width}x{other.height} at "
+                    f"{other.fps:g}. They must match: do this before making either one "
+                    "larger or smoother.")
     if kept:
         notes.append(f"continues with what made {source.id}: {', '.join(kept)}. "
                      "Pass a value to change it for this part.")
