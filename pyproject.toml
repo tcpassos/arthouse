@@ -12,6 +12,7 @@ dependencies = [
     "pyyaml>=6.0",
     "pillow>=10.0",
     "mcp-canvas @ git+https://github.com/tcpassos/mcp-canvas@7fb4c1fd77220310f46c203a39bfd7f33cfbe4f6#subdirectory=python",
+    "av>=14",
 ]
 
 [project.optional-dependencies]

@@ -1,4 +1,4 @@
-"""Generated images over HTTP, behind signed URLs.
+"""Generated images and videos over HTTP, behind signed URLs.
 
 When arthouse runs on another machine, `image_path` names a file the user cannot open.
 With the HTTP transport and `ARTHOUSE_PUBLIC_URL` set, each result also carries an
@@ -34,10 +34,28 @@ PREFIX = "/images/"
 
 #: The only file names the route serves: what `generate.finish` writes. No separators,
 #: no dots before the extension, so nothing outside the images folder can be named.
-_NAME = re.compile(r"^[A-Za-z0-9_-]{1,100}\.(png|jpe?g|webp|gif)$")
+_NAME = re.compile(r"^[A-Za-z0-9_-]{1,100}\.(png|jpe?g|webp|gif|mp4|webm)$")
 
 _TYPES = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg",
-          "webp": "image/webp", "gif": "image/gif"}
+          "webp": "image/webp", "gif": "image/gif", "mp4": "video/mp4", "webm": "video/webm"}
+
+#: A file is read and sent in pieces of this size, so a video is never held whole.
+_CHUNK = 256 * 1024
+_RANGE = re.compile(r"^bytes=(\d*)-(\d*)$")
+
+
+def _span(header: str, size: int) -> tuple[int, int] | None:
+    """(first byte, length) for a `Range` header over a file of `size` bytes. None for
+    one that cannot be met. Only a single range is taken, which is what a player sends."""
+    match = _RANGE.fullmatch(header.strip())
+    if not match or not (match.group(1) or match.group(2)):
+        return None
+    if not match.group(1):  # the last n bytes
+        length = min(int(match.group(2)), size)
+        return (size - length, length) if length else None
+    first = int(match.group(1))
+    last = min(int(match.group(2)), size - 1) if match.group(2) else size - 1
+    return (first, last - first + 1) if first <= last else None
 
 
 def signing_key(token: str) -> bytes:
@@ -139,10 +157,29 @@ class ImageRoute:
             status, headers, body = await self._take(scope, receive)
         else:
             status, headers, body = self._respond(scope)
+        if isinstance(body, bytes):
+            await send({"type": "http.response.start", "status": status, "headers": [
+                (b"content-length", str(len(body)).encode()), *headers]})
+            await send({"type": "http.response.body",
+                        "body": b"" if scope.get("method") == "HEAD" else body})
+            return
+        path, first, length = body
         await send({"type": "http.response.start", "status": status, "headers": [
-            (b"content-length", str(len(body)).encode()), *headers]})
-        await send({"type": "http.response.body",
-                    "body": b"" if scope.get("method") == "HEAD" else body})
+            (b"content-length", str(length).encode()), *headers]})
+        if scope.get("method") == "HEAD":
+            await send({"type": "http.response.body", "body": b""})
+            return
+        with path.open("rb") as file:
+            file.seek(first)
+            while length > 0:
+                piece = file.read(min(_CHUNK, length))
+                if not piece:
+                    break
+                length -= len(piece)
+                await send({"type": "http.response.body", "body": piece,
+                            "more_body": length > 0})
+        if length > 0:  # the file shrank under us: end the body rather than hang
+            await send({"type": "http.response.body", "body": b""})
 
     async def _take(self, scope: dict[str, Any], receive: Any,
                     ) -> tuple[int, list[tuple[bytes, bytes]], bytes]:
@@ -172,7 +209,10 @@ class ImageRoute:
     def _told(status: int, answer: dict[str, Any]) -> tuple[int, list[tuple[bytes, bytes]], bytes]:
         return status, [(b"content-type", b"application/json"), *_CORS], json.dumps(answer).encode()
 
-    def _respond(self, scope: dict[str, Any]) -> tuple[int, list[tuple[bytes, bytes]], bytes]:
+    def _respond(self, scope: dict[str, Any],
+                 ) -> tuple[int, list[tuple[bytes, bytes]], bytes | tuple[Path, int, int]]:
+        """Status, headers and the body: bytes, or (file, first byte, length) to send
+        from disk."""
         text = [(b"content-type", b"text/plain")]
         if scope.get("method") not in ("GET", "HEAD"):
             return 405, [*text, (b"allow", b"GET, HEAD")], b"method not allowed"
@@ -190,6 +230,19 @@ class ImageRoute:
         if not path.is_file():
             return 404, text, b"not found"
         kind = _TYPES[match.group(1).lower()]
-        return 200, [(b"content-type", kind.encode()),
-                     (b"cache-control", b"private, max-age=86400"),
-                     (b"x-content-type-options", b"nosniff")], path.read_bytes()
+        size = path.stat().st_size
+        headers = [(b"content-type", kind.encode()),
+                   (b"cache-control", b"private, max-age=86400"),
+                   (b"x-content-type-options", b"nosniff"),
+                   (b"accept-ranges", b"bytes")]
+        asked = next((value.decode("latin-1") for name, value in scope.get("headers") or []
+                      if name.lower() == b"range"), None)
+        if asked is None:
+            return 200, headers, (path, 0, size)
+        span = _span(asked, size)
+        if span is None or span[0] >= size:
+            return 416, [*text, (b"content-range", f"bytes */{size}".encode())], b"range not satisfiable"
+        first, length = span
+        return 206, [*headers, (b"content-range",
+                                f"bytes {first}-{first + length - 1}/{size}".encode())], (
+            path, first, length)

@@ -20,6 +20,9 @@ pytestmark = pytest.mark.asyncio
 class Comfy:
     """ComfyUI's routes, as far as a workflow run uses them."""
 
+    #: What /view serves: not a real video unless a test puts one here.
+    video = b"\x00\x00\x00\x18ftypmp42"
+
     def __init__(self):
         self.uploads: list[str] = []
         self.graphs: list[dict] = []
@@ -47,7 +50,7 @@ class Comfy:
             running = [[0, "p1", {}, {}, []]] if self.state == "running" else []
             return httpx.Response(200, json={"queue_running": running, "queue_pending": []})
         if path == "/view":
-            return httpx.Response(200, content=b"\x00\x00\x00\x18ftypmp42")
+            return httpx.Response(200, content=self.video)
         return httpx.Response(404)
 
 

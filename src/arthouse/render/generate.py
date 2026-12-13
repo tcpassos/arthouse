@@ -77,6 +77,11 @@ class Generation(BaseModel):
     comfyui_url: str | None = None
     finished_at: float | None = None
     notes: list[str] = Field(default_factory=list)
+    #: For a video: its length and frame rate, and the contact sheet made from it (the
+    #: picture a caller is shown in place of the video). `images` holds the video file.
+    duration_seconds: float | None = None
+    fps: float | None = None
+    sheet: str | None = None
     error: str | None = None
     created_at: float = Field(default_factory=time.time)
 
@@ -196,7 +201,9 @@ def list_generations(generations_dir: Path, *, query: str | None = None,
             "height": gen.height,
             "params": gen.params,
             "scene": _first_line(gen.scene),
-            "image_path": gen.images[0] if gen.images else None,
+            **({"duration_seconds": gen.duration_seconds, "fps": gen.fps,
+                "video_path": gen.images[0]} if gen.duration_seconds is not None
+               else {"image_path": gen.images[0] if gen.images else None}),
         }
         for gen in found[:limit]
     ]

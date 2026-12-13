@@ -520,6 +520,9 @@ def _recent_media(kind: str) -> list[str]:
 #: Without an earlier run to compare with, how long a queued workflow is worth
 #: waiting for before the caller is told to stop asking.
 WORKFLOW_PATIENCE = 600.0
+_VIDEO_NEXT = ("The picture is a contact sheet of the video: four frames along it, then its "
+               "last frame. Give the person the link or the path to watch it.")
+_VIDEO_NEXT_BLIND = "Give the person the link or the path to watch the video."
 _CALL_AGAIN = "Still rendering. Call get_generation with this generation_id again."
 _STOP = ("Still rendering, longer than expected. Tell the person it is still rendering and "
          "stop; get_generation collects it when they ask.")
@@ -555,13 +558,21 @@ async def _workflow_report(gen: Generation, *, with_inputs: bool = False,
         summary["send"] = workflow_mod.call_of(gen)
     else:
         key = workflow_mod.kind_of(gen)
+        if gen.duration_seconds is not None:
+            summary.update(duration_seconds=gen.duration_seconds, fps=gen.fps,
+                           width=gen.width, height=gen.height)
         summary[f"{key}_path"] = gen.images[0]
         url = _image_url(gen.images[0])
         if url:
             summary[f"{key}_url"] = url
+        if key == "video":
+            summary["next"] = _VIDEO_NEXT if gen.sheet else _VIDEO_NEXT_BLIND
     result: list[Any] = [json.dumps(summary, ensure_ascii=False, indent=2)]
-    if gen.status == "done" and workflow_mod.kind_of(gen) == "image":
-        preview = _preview(gen.images[0])
+    shown = None
+    if gen.status == "done":
+        shown = gen.sheet if workflow_mod.kind_of(gen) == "video" else gen.images[0]
+    if shown:
+        preview = _preview(shown)
         if preview is not None:
             result.append(preview)
     return result
@@ -1334,9 +1345,10 @@ def list_generations(query: str | None = None, limit: int = 20) -> str:
     page, total = gen_mod.list_generations(
         settings().generations_dir, query=query, limit=_clamp(limit, GENERATION_LIMIT))
     for item in page:
-        url = _image_url(item.get("image_path"))
-        if url:
-            item["image_url"] = url
+        for kind in ("image", "video"):
+            url = _image_url(item.get(f"{kind}_path"))
+            if url:
+                item[f"{kind}_url"] = url
     report: dict[str, Any] = {"count": total, "truncated": total > len(page), "generations": page}
     if not page:
         report["next"] = "No generation matches."

@@ -8,7 +8,9 @@ server can write it.
 """
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import math
 import time
 from collections.abc import Callable
@@ -17,6 +19,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from arthouse import video
 from arthouse.modelpkg import ModelPackage, Operation, PackageError, ParamSpec
 from arthouse.render import slots
 from arthouse.render.client import (
@@ -33,6 +36,8 @@ from arthouse.render.generate import (
     random_seed,
     save_generation,
 )
+
+logger = logging.getLogger(__name__)
 
 TOOL = "run_workflow"
 VIDEO_TYPES = {".mp4": "video/mp4", ".webm": "video/webm"}
@@ -139,6 +144,21 @@ def _value(name: str, spec: ParamSpec, value: Any) -> tuple[Any, str | None]:
     return value, None
 
 
+def _over_limit(spec: ParamSpec, gen: Generation) -> str | None:
+    """Why a video is not one this input takes, going by the limits it declares."""
+    if spec.type != "video":
+        return None
+    if spec.max_seconds and (gen.duration_seconds or 0) > spec.max_seconds:
+        return (f"is {gen.duration_seconds:g} seconds long, and this input takes up to "
+                f"{spec.max_seconds:g}")
+    if spec.fps and gen.fps and abs(gen.fps - spec.fps) > 0.01:
+        return f"runs at {gen.fps:g} frames a second, and this input takes {spec.fps:g}"
+    if spec.max_side and max(gen.width, gen.height) > spec.max_side:
+        return (f"is {gen.width}x{gen.height}, and this input takes up to "
+                f"{spec.max_side} on the longer side")
+    return None
+
+
 def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
           lookup: Callable[[str], Generation | None],
           recent: Callable[[str], list[str]]) -> tuple[dict[str, Any], list[str]]:
@@ -186,6 +206,8 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
             elif kind_of(gen) != spec.type:
                 problems.append(f"{key}: {gen.id} is {'an image' if kind_of(gen) == 'image' else 'a video'}; "
                                 f"this input takes {'an image' if spec.type == 'image' else 'a video'}")
+            elif (limit := _over_limit(spec, gen)):
+                problems.append(f"{key}: {gen.id} {limit}")
             else:
                 values[key] = gen.id
             continue
@@ -332,6 +354,17 @@ async def finish(client: ComfyClient, gen: Generation, generations_dir: Path, im
     target = images_dir / f"{gen.id}{Path(refs[0]['filename']).suffix.lower()}"
     target.write_bytes(data)
     gen.images.append(str(target))
+    if target.suffix in VIDEO_TYPES:
+        try:
+            info, sheet = await asyncio.to_thread(video.read, target)
+        except video.VideoError as exc:  # the video is still the result
+            logger.warning("no contact sheet for %s: %s", gen.id, exc)
+        else:
+            gen.width, gen.height, gen.fps = info.width, info.height, info.fps
+            gen.duration_seconds = info.duration_seconds
+            sheet_file = images_dir / f"{gen.id}_sheet.jpg"
+            sheet_file.write_bytes(sheet)
+            gen.sheet = str(sheet_file)
     gen.status, gen.finished_at = "done", time.time()
     save_generation(generations_dir, gen)
     return gen
