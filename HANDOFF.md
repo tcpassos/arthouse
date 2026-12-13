@@ -867,7 +867,7 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       (`params` no topo do pacote, `output`, entradas `image`/`video` por
       `generation_id`, `like`, `max_seconds`, `fps`), execução em
       `render/workflow.py`, verificador por workflow (`missing`), vídeo na rota
-      assinada com `Range`, folha de contato (`video.py`). 18 ferramentas.
+      assinada com `Range`, folha de contato (`video.py`). 18 ferramentas na época.
     - **Pacote `wan22`** (`image_to_video`, `extend`), só nós do core. Receita
       medida: 4 passos, shift 5; mais passos ou shift 8 não deram ganho. 5 s a
       576x736 em 87 a 89 s numa A6000, com pico do ComfyUI perto de 17 GB. Cada
@@ -899,6 +899,35 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       medido: Sage ligado contra desligado, upscale acima de 5 s ou em placa
       menor que 48 GB, a variante `int8_convrot` do SeedVR2, o caminho "running"
       seguido de `get_generation` pelo chat (todo clipe terminou antes dos 170 s).
+56. **Instalação pelo chat: pacotes e custom nodes** (13/12/2026, versão 0.9.0).
+    - **`install_package`** instala o que falta da lista do próprio pacote
+      (`comfyforge.json`): modelos pelo baixador do `install_file`, sem o limite
+      por tipo, e custom nodes. **`install_node`** clona qualquer repositório
+      https em `custom_nodes` (a pasta ao lado de `models`), com `ref` e `subdir`,
+      e instala o `requirements.txt` no Python que roda o ComfyUI (`nodes.py`;
+      no Linux ele é lido do processo, em `/proc`). As duas descrevem primeiro e
+      só rodam com `confirm`. 20 ferramentas.
+    - **Segundo plano** (`jobs.py`): a chamada responde na hora e o
+      `check_environment` mostra o trabalho em `installing`. Só em memória:
+      chamar de novo continua do que falta.
+    - **Reinício do ComfyUI**: só depois de duas checagens com a fila vazia.
+      Usa o comando de `ARTHOUSE_COMFYUI_RESTART` (a imagem do chat define
+      `comfy-restart`, e o `comfy-entrypoint` inicia o ComfyUI de novo); sem
+      ele, o ComfyUI-Manager se existir; sem nenhum, avisa a pessoa.
+    - **Por que não o ComfyUI-Manager para instalar**: no pod o nginx republica
+      o ComfyUI sem senha, e o Manager aceitaria instalação por endereço de
+      qualquer pessoa com o link; ele também não instala subpasta de repositório
+      (dois nodes do Anima são assim).
+    - **Medido num pod** (A6000, imagem `0.9.0-rc1`): pod criado pela
+      configuração do comfyforge com anima + wan22 + video subiu com os seis
+      workflows prontos; `wan22` apagado e reinstalado pelo chat, 36 GB em cerca
+      de 6 min, com o LLM pedindo confirmação antes; `install_node` com
+      dependências (VideoHelperSuite, rgthree) carregou após reinício de uns
+      15 s sem o contêiner cair; com um vídeo em andamento o reinício esperou.
+      Upscale de 8 s em cerca de 4 min, coletado pelo caminho "running".
+    - **Não testado**: node cujas dependências falham ou impedem o ComfyUI de
+      subir (o contêiner encerraria); uso fora do pod; achar o Python do
+      ComfyUI fora do Linux.
 
 ## 6. O que falta
 
