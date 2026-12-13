@@ -36,6 +36,8 @@ GIT_TIMEOUT = 900
 PIP_TIMEOUT = 1800
 #: Longest `restart` waits for ComfyUI to finish what it is running.
 QUEUE_WAIT = 1800.0
+#: Pause between the two looks that must both find ComfyUI idle.
+SETTLE = 10.0
 _REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}")
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 
@@ -229,6 +231,7 @@ def restart(base_url: str, headers: dict[str, str], command: str, *,
     with httpx.Client(base_url=base_url, headers=headers, timeout=15.0,
                       transport=transport) as http:
         deadline = time.monotonic() + wait
+        idle = False
         while True:
             try:
                 queue = http.get("/queue").json()
@@ -236,7 +239,14 @@ def restart(base_url: str, headers: dict[str, str], command: str, *,
             except (httpx.HTTPError, ValueError, AttributeError):
                 busy = 0  # not answering: there is nothing to interrupt
             if not busy:
-                break
+                # Idle twice in a row: whoever asked for the last result has had
+                # time to collect it.
+                if idle:
+                    break
+                idle = True
+                sleep(SETTLE)
+                continue
+            idle = False
             if time.monotonic() >= deadline:
                 return ("not restarted: ComfyUI was still working. Restart it when it is "
                         "done; the new nodes load then.")
