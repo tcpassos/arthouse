@@ -1,6 +1,6 @@
 # arthouse — passagem de bastão
 
-Estado em 6 de dezembro de 2026. Este arquivo resume o projeto, o que foi feito, o que
+Estado em 13 de dezembro de 2026. Este arquivo resume o projeto, o que foi feito, o que
 falta e o que é preciso para continuar em outra máquina ou em outra sessão.
 
 ## 1. O que é
@@ -828,6 +828,40 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     3 na conferência final), que um `inpaint` resolve; no Krea 2, crescer 30% para o
     lado de um retrato fechado às vezes pinta uma mão. O código final rodou contra o
     pod; a frase nova do guia **não** foi lida por um LLM no chat.
+53. **O projeto passou a se chamar arthouse** (tag `v0.7.0`, 13/12/2026). O nome
+    easel remetia só a imagem, e o projeto vai fazer vídeo. Mudaram o repositório
+    (`tcpassos/arthouse`; o GitHub redireciona o endereço antigo), o pacote Python,
+    o nome do servidor MCP e do plugin, as variáveis (`ARTHOUSE_*`), o rótulo das
+    URLs assinadas, a imagem do chat (`tcpassos/comfyui-cloud-chat:0.7.0`), o
+    comfyforge e o link no mcp-canvas. A versão do pacote e do plugin, que tinha
+    ficado em 0.3.7, é 0.7.0. Ficaram com o nome antigo só o repositório aposentado
+    `tcpassos/easel-stack` no Docker Hub e a tag `v0.2.0-easel.3` do fork do servidor
+    do Civitai. A imagem do chat traz um volume antigo no boot: move
+    `/workspace/easel` para `/workspace/arthouse`, apaga a instalação antiga do app,
+    troca o modelo e o servidor de ferramentas `easel` no Open WebUI (o que a pessoa
+    anexou ao modelo vem junto) e mantém a conta `admin@easel.local`. Conferido num
+    pod: boot em volume novo, imagem pelo chat, e a migração com o estado antigo
+    **montado à mão** sobre um volume novo (não veio de um pod que rodou a imagem
+    antiga). O template `ga9y5isj3z` aponta para `0.7.0` e `v0.7.0` e **não** foi
+    iniciado sozinho com esses valores. Não conferido: chats criados na versão
+    antiga, que apontam para o modelo `easel`. Uma imagem de chat anterior à 0.7.0
+    iniciada sem `EASEL_REF` instala a `main` e não sobe.
+54. **Vídeo: desenho aprovado, nada implementado** (13/12/2026). Uma ferramenta
+    nova, `run_workflow(workflow, inputs)`, roda workflows de vídeo declarados em
+    `operations:` do `model.yaml`; `get_guide` lista e descreve, `get_generation`
+    acompanha, uma entrada de mídia recebe um `generation_id`. O catálogo é curado
+    por nós (o usuário não traz workflow); as ferramentas de imagem não mudam. O
+    vídeo volta como arquivo na rota assinada, com uma folha de contato; o
+    mcp-canvas não tem player. Wan 2.2 primeiro (`image_to_video`, `extend`), depois
+    LoRAs e checkpoints da pessoa (par alto/baixo, receita ajustável gravada por
+    `use_file`, sugestão lida da página do Civitai ou do Hugging Face pelo
+    servidor), acabamento (`interpolate`, `upscale`, `extend_svi`), teste final dos
+    tipos de checkpoint (sem destilação, arquivo único, GGUF) e LTX. Decidido
+    também: SageAttention pela flag global na imagem do chat, depois de comparar os
+    pacotes de imagem; volume do pod em 90 GB; campo da pasta de modelos na
+    configuração do plugin. Foi avaliado e descartado adotar o `comfy-mcp` oficial
+    (só stdio, 43 ferramentas, instala nós, vídeo volta como caminho de arquivo).
+    Nenhum número de vídeo foi medido em pod.
 
 ## 6. O que falta
 
