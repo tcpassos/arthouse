@@ -1,0 +1,51 @@
+---
+name: generate-video
+description: Turn an image into a video clip through the user's own ComfyUI, and make a clip longer. Use when the user asks to animate an image, make a video or a clip, or continue or change a video made earlier in the conversation.
+---
+
+# Make a video from an image
+
+The `arthouse` MCP server lists the video workflows this machine can run and runs
+them. A video starts from an image and grows clip by clip. You cannot watch a
+video: every result comes with a contact sheet, four frames along the clip and then
+its last frame, large. Judge the clip by it, and say so when something cannot be
+told from still frames.
+
+## Before the first clip
+1. Call `get_guide`. Its "Video" part lists the packages that can make video here.
+   When there is none, say that this machine has no video model and stop.
+2. Call `get_guide` with that `package`. It gives the workflows, what each one
+   takes, and how to write a prompt for that model. Follow it.
+
+## The loop
+1. **Start from an image.** Use the image the user means: one made in this
+   conversation, or one they bring with `import_image`. When there is none, make it
+   first with the generate-image skill. Its framing becomes the video's.
+2. **One prompt per clip.** Say what happens in the next few seconds: what moves,
+   how, and what the camera does. Do not describe what the image already shows.
+3. **Run it** with `run_workflow`: the workflow's name, and everything it takes
+   inside `inputs`.
+4. **Show the clip before going on.** Give the user the link or the path, and one
+   line on what the contact sheet shows. Wait for their word before continuing.
+5. **To make it longer**, run the workflow that continues a video, with a prompt for
+   what happens next. Always pass the id of the newest result, never an older one:
+   each result is the whole video so far.
+
+## What comes back
+- `"running"`: the clip is still being made. Call `get_generation` with that id.
+  Never run the workflow again for the same clip. When the result says to stop
+  waiting, tell the user it is still rendering and stop.
+- A refusal with `send`: the call was not run. Send exactly what `send` holds,
+  after filling in what it left out. When it says to ask the person, ask.
+- `notes`: something was changed to fit a limit. Tell the user in one line.
+- A failure: read `error`. Send the call in `send` again once; if it fails the same
+  way, call `check_environment` and tell the user what it says.
+
+## Changing the result
+- Wrong motion or action: change the prompt and make the clip again from the same
+  image or the same earlier video.
+- A fresh try at the same thing: run it again without a `seed`.
+- The values of the recipe (steps and the like): leave them alone unless the user
+  asks, or has commented on a clip. Then change one value at a time, and say which.
+- A continuation that went wrong is not fixed by continuing it: go back to the id
+  before it and continue from there.

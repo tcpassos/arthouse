@@ -26,6 +26,7 @@ skill has not yet been exercised end to end by an agent.
 | Part | Where | What it holds |
 |---|---|---|
 | Skill | `skills/generate-image/` | The working loop: when to ask, the scene sheet, rendering, comparing, revising. Names no model. |
+| Skill | `skills/generate-video/` | Video from an image: one prompt per clip, showing a clip before continuing it, collecting a slow run. Names no model. Not yet exercised on a real ComfyUI. |
 | Skill | `skills/setup-environment/` | Getting a ComfyUI ready: build and publish the model config, create or start a cloud pod, connect, prove it with a test render, put it away. |
 | Skills | `skills/civitai/`, `skills/huggingface/` | Searching Civitai and Hugging Face for LoRAs and model versions, through their own MCP servers. See [Searching](#searching-civitai-and-hugging-face). |
 | Model package | `models/<name>/` | `guide.md` (how to prompt this model), `model.yaml` (slots, sizes, params), and the workflow. |
