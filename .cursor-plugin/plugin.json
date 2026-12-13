@@ -1,6 +1,6 @@
 {
   "name": "arthouse",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Generate illustrations from a chat idea through your own ComfyUI: scene ideation, model-specific prompting, rendering and iteration.",
   "author": {
     "name": "Tiago Passos"

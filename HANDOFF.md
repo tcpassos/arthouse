@@ -862,6 +862,43 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     configuração do plugin. Foi avaliado e descartado adotar o `comfy-mcp` oficial
     (só stdio, 43 ferramentas, instala nós, vídeo volta como caminho de arquivo).
     Nenhum número de vídeo foi medido em pod.
+55. **Vídeo: implementado e medido em quatro pods** (13/12/2026, versão 0.8.0).
+    - **`run_workflow`** e os pacotes sem `generate`: contrato em `modelpkg.py`
+      (`params` no topo do pacote, `output`, entradas `image`/`video` por
+      `generation_id`, `like`, `max_seconds`, `fps`), execução em
+      `render/workflow.py`, verificador por workflow (`missing`), vídeo na rota
+      assinada com `Range`, folha de contato (`video.py`). 18 ferramentas.
+    - **Pacote `wan22`** (`image_to_video`, `extend`), só nós do core. Receita
+      medida: 4 passos, shift 5; mais passos ou shift 8 não deram ganho. 5 s a
+      576x736 em 87 a 89 s numa A6000, com pico do ComfyUI perto de 17 GB. Cada
+      `extend` deriva um pouco de cor; `ColorTransfer` não ajudou e ficou fora.
+    - **LoRAs e checkpoints** (fatia 2a): `loras` em todo workflow do `wan22`,
+      par alto/baixo achado pelo nome (`render/library.py`); `use_file` com
+      `params` grava o perfil do checkpoint em `profiles.json` (`profiles.py`),
+      com sugestão pelo nome do arquivo; `extend` herda LoRAs e receita do clipe
+      de origem; `list_library` esconde LoRAs de velocidade e metades baixas;
+      `max_mb` por tipo no pacote. Testado com a LoRA "Anime Style" v2 e um par
+      DaSiWa TrueVision (que **não** é fundido: precisa da LoRA de velocidade).
+      Nenhum checkpoint com destilação fundida rodou.
+    - **Instalador**: o Civitai responde 429 depois de cerca de cem pedidos no
+      mesmo link; um download agora usa no máximo 64 pedidos e repete o pedaço
+      recusado.
+    - **Pacote `video`** (`trim`, `join`, `interpolate`, `upscale`), só nós do
+      core: RIFE v4.26 e SeedVR2 3B fp8. Medido: cortar e juntar cerca de 10 s,
+      interpolar 34 s para 5 s de vídeo, ampliar para 1152x1472 cerca de 150 s
+      para 5 s, pico perto de 11 GB. O LLM local encadeou cortar, interpolar e
+      ampliar sozinho a partir de um pedido em linguagem comum.
+    - **Imagem do chat** `0.8.0-rc1`: SageAttention instalado e ligado por
+      `chat/sage-flag.sh`, inserido no entrypoint herdado pelo `chat/Dockerfile`;
+      `ARTHOUSE_RENDER_WAIT` 170; nginx sem buffer em `/images/`; a skill
+      `generate-video` entra no prompt do sistema.
+    - **Não feito**: leitura da página do arquivo (fatia 2b: receita sugerida,
+      palavras de ativação, esconder LoRAs de outro modelo); conferência de
+      família no modelo de vídeo, checkpoints sem destilação, de arquivo único e
+      GGUF (2c); `extend_svi` e NAG; vídeo trazido de fora; LTX e áudio. Não
+      medido: Sage ligado contra desligado, upscale acima de 5 s ou em placa
+      menor que 48 GB, a variante `int8_convrot` do SeedVR2, o caminho "running"
+      seguido de `get_generation` pelo chat (todo clipe terminou antes dos 170 s).
 
 ## 6. O que falta
 

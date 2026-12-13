@@ -1,3 +1,3 @@
 """arthouse: turn a chat idea into an image through your own ComfyUI."""
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"
