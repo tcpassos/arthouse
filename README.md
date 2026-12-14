@@ -251,6 +251,17 @@ every URL handed out before. A URL does not expire on its own.
 The server keeps one ComfyUI address, one model and one data directory for everyone
 connected: `connect` from one client changes it for all. Serve one user per process.
 
+### Progress while a render runs
+
+arthouse follows each render on ComfyUI's websocket (`/ws`, the same address and
+`Authorization` header as the rest). While `render`, `run_workflow`, `edit` or
+`get_generation` waits, it sends MCP progress notifications with one short line:
+"Waiting in ComfyUI's queue", "Loading the model", "Step 12 of 20", "Pass 2 of 2, step
+3 of 4", "Decoding". A step count goes out at most every 3 s. Whether the line shows
+depends on the client; the comfyui-cloud-chat image patches Open WebUI to show it under
+the reply. A "running" result carries the same line in `progress`. When the websocket
+cannot be opened, renders work as before, without progress.
+
 ## A model package
 
 ```
