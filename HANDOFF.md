@@ -184,8 +184,8 @@ As imagens geradas pelo plugin instalado ficam em
   Pod de teste da sessão continua sem chaves.
 - **Docker Hub** (conferido em 14/12/2026):
   - `tcpassos/comfyui-cloud`: `latest` e `cu130` (mesma imagem, ComfyUI v0.47.1, com o
-    `comfy-restart` da 0.9.0), `bake-v1` (ComfyUI v0.47.1, de 2/12) e `cu128` (ainda
-    com ComfyUI v0.21.1, de maio).
+    `comfy-restart` da 0.9.0), `bake-v1` (ComfyUI v0.47.1, de 2/12) e `cu128` (aposentada
+    em 14/12: congelada com ComfyUI v0.21.1, de maio, sem novas construções).
   - `tcpassos/comfyui-cloud-chat`: `0.10.0` (14/12), construída do `chat/Dockerfile` da
     master com a página de espera, mas com o `llama-server` copiado da `0.9.0` em vez de
     compilado (mesmo `LLAMA_CPP_REF` e `CUDA_ARCHS`; o mesmo binário, copiado). `0.9.0` é a mesma
@@ -1013,9 +1013,6 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
 
 ### Depende de decisão sua
 
-- **Tag `cu128` da imagem base.** Continua com ComfyUI v0.21.1, onde um modelo Anima
-  de 40 blocos gera ruído. Reconstruí-la junta PyTorch 2.11 com ComfyUI v0.47.1, uma
-  combinação que não foi testada.
 - **Template sem chat com a base nova.** A base com ComfyUI v0.47.1 foi testada por
   baixo do chat num pod e, sozinha, carregando 12 nós customizados numa máquina local.
   Não rodou sozinha num pod, e o Sage (que só esse template instala) não foi exercitado

@@ -85,7 +85,7 @@ read **both** (`SECURE` and `COMMUNITY`), each with the image's CUDA floor (see
 read of the cloud you would create in.
 
 Pick the cheapest GPU in stock, across both clouds, with at least `min_vram_gb` of
-VRAM. That number is a size the model was verified to run on, so a card of exactly
+VRAM. If no GPU that fits has CUDA 13 stock in either cloud, tell the user and stop. That number is a size the model was verified to run on, so a card of exactly
 that size is fine. Offer one step up as the alternative.
 
 Then show the user, in one message: the GPU and its cloud, its price per hour, the two

@@ -5,13 +5,13 @@ Each entry is a failure that actually happened, with its cause. Match on the evi
 
 ## Image tags and CUDA
 
-| Tag | CUDA floor to request | Use for |
-|---|---|---|
-| `tcpassos/comfyui-cloud:latest` | 13.0 | The default |
-| `tcpassos/comfyui-cloud:cu128` | 12.8 | Only when no GPU that fits has CUDA 13 stock |
+Use `tcpassos/comfyui-cloud:latest` and always request CUDA 13.0 as the floor. An
+image on a host with an older driver aborts in its own pre-flight check; create the pod
+again on another machine.
 
-Request the floor that matches the tag. An image on a host with an older driver aborts
-in its own pre-flight check.
+Never offer `tcpassos/comfyui-cloud:cu128`. It is retired: frozen on an old ComfyUI
+where Anima models generate noise. When no GPU that fits has CUDA 13 stock in either
+cloud, tell the user that and stop, rather than falling back to it.
 
 ## The container restarts in a loop
 
