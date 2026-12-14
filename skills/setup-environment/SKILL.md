@@ -118,7 +118,15 @@ price you read and go ahead.
 **Start** a stopped pod with the start action instead. If the start is refused because
 the GPU is gone, tell the user and offer to create a new pod; do not delete the old one.
 
-### ComfyUI's token
+### ComfyUI's token (Runpod pods)
+
+This part is for the Runpod pod you create here. A ComfyUI on the user's own computer
+([local.md](local.md)) has no token. A machine the user runs elsewhere (another GPU
+provider, their own server) with the `tcpassos/comfyui-cloud` image asks for a token
+too: there the user sets `COMFYUI_TOKEN` in that machine's environment, or reads the one
+it generated (`/workspace/.comfyui-token`, or the link in its container log), and puts
+the same value in `ARTHOUSE_COMFYUI_AUTH`. They do that themselves; you only call
+`connect` with the address they give you.
 
 The image's ComfyUI port answers only requests that carry its token; without it, every
 call gets HTTP 401. arthouse sends it from `ARTHOUSE_COMFYUI_AUTH`, and the pod takes it
