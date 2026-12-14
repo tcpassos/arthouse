@@ -975,13 +975,17 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       mesmo conteúdo da tag): o LLM fez a imagem do Anima (347 s a frio, carregando o
       modelo do disco) e chamou o `image_to_video` sozinho; o resultado do vídeo não foi
       visto, a conexão caiu.
-    - **Não medido ainda**: página do Civitai ao vivo, GGUF, checkpoint não destilado e
-      all-in-one, e o `ltx25`.
+    - **Medidos depois, no item 58**: página do Civitai ao vivo, GGUF, checkpoint não
+      destilado e all-in-one, e o `ltx25`.
     - **Página de espera**: o nginx só sobe no fim do entrypoint da base, depois do
       provisionamento. No pod de 13/12, com o config de vídeo, a porta mostrou o 502 do
       Runpod por uns 15 min e abriu direto no login. A página em si ainda não foi vista
       num pod; deve aparecer só quando o provisionamento termina antes do LLM, como no
       config só do Anima.
+    - **Página de espera, conferida** (14/12): num pod criado pelo template sem nada
+      trocado, ela apareceu em cerca de 1,5 min, mostrou o download do LLM, a
+      conferência do arquivo e o carregamento na GPU, e abriu o login sozinha em cerca
+      de 4,5 min.
     - **Página do arquivo** (`pages.py`): lê a versão no Civitai e o card no Hugging
       Face, guarda em `pages.json`. `install_file` recusa um arquivo cuja página diz
       outro modelo base; `list_library` esconde LoRAs de outro modelo (pela página ou
@@ -1008,6 +1012,42 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       aceitou os termos. `video.interpolate` agora leva o áudio junto.
     - Revisado por dois agentes Fable (arquitetura e código) antes do commit; o que
       eles apontaram foi corrigido, menos o que depende de render (abaixo).
+
+58. **Resto do item 57, medido** (14/12/2026, imagem 0.10.0, A40, volume de 200 GB,
+    arthouse v0.10.0 rodando fora do pod contra o ComfyUI dele). Os tempos incluem o
+    carregamento do modelo quando ele é o primeiro do tipo.
+    - **Páginas ao vivo**: 9 versões do Civitai e 3 cartões do Hugging Face. O modelo
+      base saiu certo em todas (um LoRA do Krea 2 e um do wan22 recusados para o pacote
+      errado), e as receitas vieram certas: passos e cfg do Anima Turbo, "sem LoRA de
+      velocidade" e uni_pc/simple de um checkpoint DaSiWa, euler_a/beta do all-in-one
+      do Phr00t. Na página do GGUF "Rapid" só o scheduler foi lido.
+    - **GGUF Q4_K_M** (QuantStack, par high/low): `use_file` achou o par e trocou o
+      carregador; `image_to_video` 217 s, `extend` 128 s. O cabelo clareia um pouco ao
+      longo do clipe.
+    - **All-in-one** (Phr00t v10, 23,4 GB): `image_to_video` 109 s, `extend` 110 s,
+      sem problema visível. Instalado pelo config, o arquivo não tem página guardada,
+      então rodou com a receita do pacote (euler/simple), não a da página.
+    - **Não destilado** (o próprio fp8 do pacote com 20 passos, cfg 3,5, `speed_lora`
+      0 e negativo): `extend` 683 s, sobre o vídeo do GGUF, com resultado bom. O
+      `image_to_video` ocupou a GPU por cerca de 11 min, mas o resultado não foi
+      coletado (ver o achado abaixo). Cerca de 5 vezes mais lento que o destilado.
+    - **`ltx25`** (21,5 GB de modelo int8): 5 s a 832x1088 e 24 fps em 193 s, com o
+      carregamento; áudio AAC estéreo, e o espectrograma mostra fala no meio do clipe e
+      som de ambiente. O uso de VRAM do pod chegou a 41,2 GB com o LLM (19,7 GB sem
+      gerar nada). Os 5 arquivos baixaram com o `HF_TOKEN` da conta que aceitou os
+      termos.
+    - **Achado**: ao carregar um modelo, o ComfyUI fica sem responder por alguns
+      segundos (6,7 e 7,3 s medidos num wan22 comum). Duas vezes, depois de trocar de
+      modelo, uma consulta passou dos 10 s do limite (a duração não foi medida), e o
+      `run_workflow` devolveu "ComfyUI não respondeu" com o vídeo rodando. O chat
+      poderia pedir de novo e pagar o vídeo duas vezes. **Corrigido, só com testes
+      unitários**: a espera repete as consultas sem resposta, cada uma com até 20 s,
+      até uns 90 s depois da primeira que falhou; um 5xx do proxy conta como sem
+      resposta; e, se o ComfyUI parar de responder depois de aceitar o trabalho,
+      `render`, `run_workflow`, `get_generation` e as edições devolvem o
+      `generation_id` como "running", com uma nota para coletar com `get_generation`
+      e não pedir de novo. Fica em aberto: um timeout no próprio envio
+      (`/prompt`) ainda pode deixar um trabalho na fila sem `generation_id`.
 
 ## 6. O que falta
 
@@ -1061,13 +1101,12 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
 Nada aqui trava o trabalho; são conferências para fazer juntas na próxima vez que um
 pod de teste subir.
 
-- **Resto do item 57, num pod com o ambiente `comfyui-chat`.** `extend_svi` e `nag`
-  foram medidos em 14/12 (item 57). Faltam: página do Civitai ao
-  vivo (os nomes de modelo base e a extração da receita), um checkpoint de cada
-  formato (GGUF Q4_K_M, não destilado, all-in-one) em `image_to_video` e `extend`,
-  e o `ltx25` (aceitar os termos da Lightricks antes, conferir que o mp4 sai
-  com som, tempo e VRAM, e o tamanho de volume). wan22 e ltx25 juntos passam de 80 GB:
-  não cabem no volume de 60 GB do template.
+- **Ainda não medido do item 57**: a forma única do `extend_svi` (com um all-in-one),
+  o `ltx25` com LoRA e acima de 5 s, e o all-in-one com a receita da página dele.
+  wan22 e ltx25 juntos passam de 80 GB: não cabem no volume de 60 GB do template.
+- **Timeout no envio ao ComfyUI** (`/prompt`): pode deixar um trabalho na fila sem
+  `generation_id` (item 58). Mandar o próprio `prompt_id` no envio e procurá-lo antes
+  de falhar, depois de conferir que o ComfyUI aceita um `prompt_id` do cliente.
 - **Âncora do SVI**: hoje é o primeiro quadro do vídeo, que perde qualidade a cada
   extensão (cada uma regrava o mp4). Uma entrada opcional com a imagem original seria
   melhor; ficou para depois da primeira medida.

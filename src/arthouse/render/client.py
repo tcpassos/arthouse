@@ -17,6 +17,17 @@ from typing import Any
 
 import httpx
 
+# While ComfyUI loads a large model its server can stall (7 s measured on a pod, more
+# when big models swap). One poll of a running prompt waits at most POLL_TIMEOUT; polls
+# that fail are retried until POLL_GRACE seconds have passed since the first of them
+# was sent, or until the call's own time is up.
+POLL_TIMEOUT = 20.0
+POLL_GRACE = 90.0
+
+# Indirections the tests replace with a fake clock.
+_now = time.monotonic
+_sleep = asyncio.sleep
+
 logger = logging.getLogger(__name__)
 
 
@@ -144,18 +155,29 @@ class ComfyClient:
             raise ComfyRejected(f"ComfyUI /prompt returned no prompt_id: {response.text[:300]}")
         return str(prompt_id)
 
-    async def history(self, prompt_id: str) -> dict | None:
+    async def history(self, prompt_id: str, *, timeout: float = POLL_TIMEOUT) -> dict | None:
         """The /history entry for a prompt, or None while it is still queued or running."""
-        response = await self._request("GET", f"/history/{prompt_id}", timeout=10.0)
+        response = await self._request("GET", f"/history/{prompt_id}", timeout=timeout)
+        if response.status_code >= 500:
+            # A proxy in front of a stopped or restarting ComfyUI (Runpod answers 502).
+            raise ComfyUnreachable(f"ComfyUI at {self.base_url} answered HTTP "
+                                   f"{response.status_code} for /history")
         if response.status_code != 200:
             return None
-        entry = response.json().get(prompt_id)
+        try:
+            entry = response.json().get(prompt_id)
+        except (ValueError, AttributeError) as exc:
+            raise ComfyUnreachable(f"ComfyUI at {self.base_url} answered /history with "
+                                   "something that is not its JSON") from exc
         return entry if isinstance(entry, dict) else None
 
-    async def queued(self, prompt_id: str) -> str | None:
+    async def queued(self, prompt_id: str, *, timeout: float = POLL_TIMEOUT) -> str | None:
         """Where a prompt is in ComfyUI's queue: "running", "pending", "absent", or
         None when /queue cannot say."""
-        response = await self._request("GET", "/queue", timeout=10.0)
+        response = await self._request("GET", "/queue", timeout=timeout)
+        if response.status_code >= 500:
+            raise ComfyUnreachable(f"ComfyUI at {self.base_url} answered HTTP "
+                                   f"{response.status_code} for /queue")
         try:
             data = response.json() if response.status_code == 200 else None
         except ValueError:
@@ -175,18 +197,42 @@ class ComfyClient:
         Raises ComfyExecutionFailed if a node raised, ComfyTimeout if `timeout` seconds
         pass first (the prompt keeps running in ComfyUI; call again to keep waiting).
         With `detect_lost`, raises ComfyLost when the prompt is in neither /history nor
-        /queue on two readings in a row (one alone can fall between the two lists)."""
-        deadline = time.monotonic() + timeout
+        /queue on two readings in a row (one alone can fall between the two lists).
+        Polls ComfyUI does not answer are retried (see POLL_GRACE); ComfyUnreachable
+        comes out when none answered in this call, or none for POLL_GRACE seconds."""
+        deadline = _now() + timeout
         missing = 0
+        silent_since: float | None = None
+        answered = False
         while True:
-            entry = await self.history(prompt_id)
+            sent = _now()
+            limit = min(POLL_TIMEOUT, max(5.0, deadline - sent))
+            try:
+                entry = await self.history(prompt_id, timeout=limit)
+                answered = True
+                state = None
+                if entry is None and detect_lost:
+                    left = min(POLL_TIMEOUT, max(5.0, deadline - _now()))
+                    state = await self.queued(prompt_id, timeout=left)
+            except ComfyUnreachable:
+                silent_since = sent if silent_since is None else silent_since
+                now = _now()
+                if now - silent_since >= POLL_GRACE:
+                    raise
+                if now >= deadline:
+                    if not answered:
+                        raise
+                    raise ComfyTimeout(f"prompt {prompt_id} still running after {timeout:.0f}s")
+                await _sleep(max(poll, 1.0))
+                continue
+            silent_since = None
             if entry is None and detect_lost:
-                missing = missing + 1 if await self.queued(prompt_id) == "absent" else 0
+                missing = missing + 1 if state == "absent" else 0
                 if missing >= 2:
                     raise ComfyLost(f"ComfyUI at {self.base_url} no longer has prompt "
                                     f"{prompt_id}: it was restarted or its queue was cleared")
                 if missing:
-                    await asyncio.sleep(min(poll, 1.0))
+                    await _sleep(min(poll, 1.0))
                     continue
             if entry is not None:
                 error = _execution_error(entry)
@@ -195,13 +241,16 @@ class ComfyClient:
                 status = entry.get("status") or {}
                 if status.get("completed") is True or status.get("status_str") == "success":
                     return entry
-            if time.monotonic() >= deadline:
+            if _now() >= deadline:
                 raise ComfyTimeout(f"prompt {prompt_id} still running after {timeout:.0f}s")
-            await asyncio.sleep(poll)
+            await _sleep(poll)
 
     async def download(self, image: dict[str, str]) -> bytes:
         """Fetch one image's bytes through /view."""
         response = await self._request("GET", "/view", timeout=60.0, params=image)
+        if response.status_code >= 500:
+            raise ComfyUnreachable(f"ComfyUI at {self.base_url} answered HTTP "
+                                   f"{response.status_code} for /view")
         if response.status_code != 200:
             raise ComfyError(f"ComfyUI /view returned HTTP {response.status_code} "
                              f"for {image.get('filename')}")
