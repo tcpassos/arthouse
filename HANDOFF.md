@@ -1,6 +1,6 @@
 # arthouse — passagem de bastão
 
-Estado em 14 de dezembro de 2026 (versão 0.11.1). Este arquivo resume o projeto, o que foi feito, o que
+Estado em 14 de dezembro de 2026 (versão 0.11.2). Este arquivo resume o projeto, o que foi feito, o que
 falta e o que é preciso para continuar em outra máquina ou em outra sessão.
 
 ## 1. O que é
@@ -43,10 +43,10 @@ a fonte das regras de pose e de roupa.
 
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
-| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.11.1`; o motor |
+| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.11.2`; o motor |
 | mcp-danbooru-characters | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru-characters | `master`; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
-| comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge (privado) | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.11.0`) |
+| comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge (privado) | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.11.2`) |
 | comfyui-docker | `C:\dev\comfyui-docker` | github.com/tcpassos/comfyui-docker | `master`; a imagem base e, em `chat/`, a imagem do chat |
 | mcp-canvas | `C:\dev\mcp-canvas` | github.com/tcpassos/mcp-canvas | a página de pintar e desenhar no chat; o arthouse a fixa por commit no `pyproject.toml` |
 
@@ -58,7 +58,7 @@ comfyforge e o template do chat no Runpod.
 ### Estrutura do arthouse
 
 ```
-.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.11.1)
+.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.11.2)
 .mcp.json                                      registra o arthouse, o mcp-danbooru, o civitai e o huggingface
 skills/generate-image/SKILL.md                 ciclo: pedido, ficha da cena, prompt, render, correção
 skills/generate-video/SKILL.md                 vídeo a partir de uma imagem, clipe por clipe
@@ -1081,6 +1081,16 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     generate-image não manda mais a uma skill que cria máquina. Código e catálogo
     iguais aos da 0.11.0 (por isso a `ARTHOUSE_REF` do site e a `DEFAULT_REF` do plugin
     podem ficar em `v0.11.0`). 417 testes.
+
+62. **Versão 0.11.2** (14/12/2026). O agente do chat, sem o pacote `video`, baixou o
+    RIFE com `install_file` numa pasta errada e entrou em loop: a recusa do
+    `run_workflow` entregava o link cru. Agora recusas, guia e `check_environment`
+    mandam a `install_package(package=...)`; com a instalação em andamento o
+    `run_workflow` manda parar; o `install_file` recusa arquivo de pacote que iria para
+    outra pasta; as skills do chat proíbem baixar modelo ou node solto. No comfyforge,
+    marcar Wan ou LTX no editor avançado marca `video` junto. A Anima passa a baixar o
+    VAE do mesmo link do Krea 2. `ARTHOUSE_REF` do site e `DEFAULT_REF` do plugin vão
+    para `v0.11.2`. 425 testes.
 
 ## 6. O que falta
 
