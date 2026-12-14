@@ -3,11 +3,6 @@
 # generate.json is Comfy's own Krea 2 Turbo text-to-image workflow reduced to its
 # core nodes (no prompt expansion, no LoRA switch), so it runs on ComfyUI v0.47 or
 # newer with the three model files in place (see comfyforge.json).
-#
-# Licence: the model files are under the Krea 2 Community License
-# (https://krea.ai/krea-2-licensing), not an open-source licence. Whoever runs the
-# model accepts it, and it requires them to put content filtering in place. arthouse
-# does not ship the files and has no filter of its own.
 name: krea2
 title: Krea 2
 description: Photos, illustrations and designs from a plain description, with text in the image and style LoRAs.
