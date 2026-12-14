@@ -56,7 +56,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.27" },
     { name = "mcp", specifier = ">=2.0" },
     { name = "mcp-canvas", git = "https://github.com/tcpassos/mcp-canvas?subdirectory=python&rev=7fb4c1fd77220310f46c203a39bfd7f33cfbe4f6" },
-    { name = "mcp-media", git = "https://github.com/tcpassos/mcp-media?subdirectory=python&rev=68e1765acdfd818aa5665216a90524b24346ece3" },
+    { name = "mcp-media", git = "https://github.com/tcpassos/mcp-media?subdirectory=python&rev=585e0a853aa380d9f028564f00762a105d84ff71" },
     { name = "pillow", specifier = ">=10.0" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.3" },
@@ -433,7 +433,7 @@ dependencies = [
 [[package]]
 name = "mcp-media"
 version = "0.1.0"
-source = { git = "https://github.com/tcpassos/mcp-media?subdirectory=python&rev=68e1765acdfd818aa5665216a90524b24346ece3#68e1765acdfd818aa5665216a90524b24346ece3" }
+source = { git = "https://github.com/tcpassos/mcp-media?subdirectory=python&rev=585e0a853aa380d9f028564f00762a105d84ff71#585e0a853aa380d9f028564f00762a105d84ff71" }
 
 [[package]]
 name = "mcp-types"
