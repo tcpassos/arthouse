@@ -138,7 +138,8 @@ def test_wan22_as_shipped():
     from arthouse.settings import PROJECT_ROOT
 
     pkg = load_package(PROJECT_ROOT / "models" / "wan22")
-    assert list(pkg.workflows()) == ["image_to_video", "extend", "extend_svi"]
+    assert list(pkg.workflows()) == [
+        "image_to_video", "extend", "loop", "first_last", "extend_svi"]
     assert list(workflow_mod.inputs_of(pkg, "extend")) == [
         "prompt", "negative_prompt", "seed", "model_high", "model_low", "steps", "high_steps",
         "shift", "sampler", "scheduler", "cfg", "nag", "speed_lora", "video", "add_seconds"]
@@ -150,6 +151,62 @@ def test_wan22_as_shipped():
     assert graph["17"]["inputs"]["end_at_step"] == graph["18"]["inputs"]["start_at_step"] == ["24", 1]
     assert graph["14"]["inputs"]["value"] == 3
     assert len(pkg.guide) < 4096
+
+
+def test_wan22_loop_ends_where_it_starts():
+    """loop puts the one image at both ends and leaves the repeated last frame out;
+    first_last fits the end image to the first image's size."""
+    from arthouse.render import workflow as workflow_mod
+
+    for pkg in (_wan22(), _wan22().single_form()):
+        graph = workflow_mod.build(pkg, "loop", {"prompt": "hair in the wind", "seconds": 4}, {})
+        flf = graph["16"]
+        assert flf["class_type"] == "WanFirstLastFrameToVideo"
+        assert flf["inputs"]["start_image"] == flf["inputs"]["end_image"] == ["12", 0]
+        assert graph["62"]["inputs"]["expression"] == "a * 16"  # 4 s: 64 of 65 frames
+        assert graph["63"]["inputs"] == {"image": ["19", 0], "batch_index": 0, "length": ["62", 1]}
+        assert graph["20"]["inputs"]["images"] == ["63", 0]
+        assert graph["14"]["inputs"]["value"] == 4
+
+        graph = workflow_mod.build(pkg, "first_last", {"prompt": "she stands up"}, {})
+        assert graph["16"]["inputs"]["start_image"] == ["12", 0]
+        assert graph["16"]["inputs"]["end_image"] == ["65", 0]
+        scale = graph["65"]["inputs"]
+        assert (scale["image"], scale["width"], scale["height"], scale["crop"]) == (
+            ["64", 0], ["13", 0], ["13", 1], "center")
+        assert graph["20"]["inputs"]["images"] == ["19", 0]
+    specs = workflow_mod.inputs_of(_wan22(), "first_last")
+    assert specs["end_image"].required and specs["end_image"].type == "image"
+    assert workflow_mod.inputs_of(_wan22(), "loop")["seconds"].min == 3
+
+
+def test_first_last_takes_two_different_images():
+    """first_last refuses one image at both ends, and does not fill end_image with
+    the image the call already names."""
+    from arthouse.render import workflow as workflow_mod
+    from arthouse.render.generate import Generation
+
+    def picture(gid):
+        return Generation(id=gid, model="anima", operation="generate", status="done",
+                          prompt="", seed=0, size="", prompt_id="p", width=576, height=736,
+                          images=[f"/x/{gid}.png"])
+
+    pkg = _wan22()
+
+    def run(inputs, recent):
+        try:
+            return workflow_mod.check(pkg, "first_last", {"prompt": "she stands", **inputs},
+                                      lookup=picture, recent=lambda _kind: recent)[0], []
+        except workflow_mod.InputProblems as exc:
+            return None, exc.problems
+
+    values, _ = run({"image": "g1", "end_image": "g2"}, [])
+    assert (values["image"], values["end_image"]) == ("g1", "g2")
+    _, problems = run({"image": "g1", "end_image": "g1"}, [])
+    assert "two different ones" in problems[0]
+    _, problems = run({"image": "g1"}, ["g1"])
+    assert problems == ["end_image is required: " + problems[0].split(": ", 1)[1]]
+    assert "Ask the person" not in problems[0] and "of its own" in problems[0]
 
 
 def _wan22():

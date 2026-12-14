@@ -23,6 +23,15 @@ ready). It takes the same inputs as `extend`; where the clips meet, a quarter se
 is shared, so each call adds a little less. It has not been tried on a real render
 yet: tell the person, and look at the contact sheet where the clips meet.
 
+## A loop, or a clip between two images
+`wan22.loop` starts and ends on the same image, to play over and over (3 to 5 s).
+Ask for motion that comes back by itself: hair or cloth in the wind, breathing,
+water, smoke, a slow sway; a walk away comes out stiff. Its large contact-sheet
+frame should look like the image. Make a loop the last step: `extend` breaks it.
+`wan22.first_last` moves from `image` to `end_image` of the same scene; the prompt
+says how one becomes the other. Neither has run on a pod yet: when a loop is nearly
+still, say so and retry with more motion in the prompt.
+
 ## The prompt
 Write in plain English what happens, not what the image looks like: the image
 already shows that. One prompt describes one clip.
