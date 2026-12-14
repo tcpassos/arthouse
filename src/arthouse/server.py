@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import functools
 import io
+import itertools
 import json
 import logging
 import secrets
@@ -48,7 +50,7 @@ from arthouse.modelpkg import ModelPackage, PackageError, ParamSpec, list_packag
 from arthouse.render import control as control_mod
 from arthouse.render import edit as edit_mod
 from arthouse.render import generate as gen_mod
-from arthouse.render import library, pnginfo
+from arthouse.render import library, pnginfo, progress
 from arthouse.render import workflow as workflow_mod
 from arthouse.render.client import ComfyClient, ComfyError, ComfyUnauthorized, ComfyUnreachable
 from arthouse.render.generate import Generation, RenderInputError
@@ -468,6 +470,7 @@ def _report(gen: Generation, *, with_inputs: bool = False) -> list[Any]:
         summary["prompt"] = gen.prompt
         summary["negative_prompt"] = gen.negative_prompt
     if gen.status == "running":
+        _add_progress(summary, gen)
         summary["next"] = "Still rendering. Call get_generation with this generation_id."
     elif gen.status == "failed":
         summary["error"] = gen.error
@@ -486,6 +489,14 @@ def _report(gen: Generation, *, with_inputs: bool = False) -> list[Any]:
         if preview is not None:
             result.append(preview)
     return result
+
+
+def _add_progress(summary: dict[str, Any], gen: Generation) -> None:
+    """Where a running job is, when this process sent it and ComfyUI's websocket said:
+    "Step 12 of 20", "Waiting in ComfyUI's queue". For the model to pass on."""
+    line = progress.text(gen.prompt_id)
+    if line:
+        summary["progress"] = line
 
 
 def _image_url(path: str | None) -> str | None:
@@ -534,6 +545,28 @@ async def _finish_workflow_noting(client: ComfyClient, gen: Generation, *args: A
         return await workflow_mod.finish(client, gen, *args, **kwargs)
     except ComfyUnreachable:
         return _note_silence(gen)
+
+
+def _reports_progress(tool: Any) -> Any:
+    """Send ComfyUI's live progress (see render.progress) to the client while `tool`
+    waits on a render, as MCP progress notifications on the call's `ctx`. The SDK sends
+    nothing when the client asked for no progress."""
+    @functools.wraps(tool)
+    async def wrapper(*args: Any, **kwargs: Any) -> Any:
+        ctx = kwargs.get("ctx")
+        if ctx is None:
+            return await tool(*args, **kwargs)
+        count = itertools.count(1)
+
+        async def send(line: str) -> None:
+            await ctx.report_progress(next(count), None, line)
+
+        token = progress.reporter.set(send)
+        try:
+            return await tool(*args, **kwargs)
+        finally:
+            progress.reporter.reset(token)
+    return wrapper
 
 
 def _fail(exc: Exception) -> list[Any]:
@@ -723,10 +756,12 @@ async def _video_guide(pkg: ModelPackage) -> str:
 
 
 @mcp.tool(structured_output=False)
+@_reports_progress
 async def render(prompt: str, negative_prompt: str | None = None, seed: int | None = None,
                  size: str | None = None, params: dict[str, Any] | None = None,
                  scene: str | None = None, package: str | None = None,
-                 control: dict[str, Any] | list[dict[str, Any]] | None = None) -> list[Any]:
+                 control: dict[str, Any] | list[dict[str, Any]] | None = None,
+                 ctx: Context | None = None) -> list[Any]:
     """Render one image and return it. Read `get_guide` first.
 
     Args:
@@ -907,6 +942,7 @@ async def _workflow_report(gen: Generation, *, with_inputs: bool = False,
         else:
             keep = elapsed < WORKFLOW_PATIENCE and (
                 first or await _still_queued(gen))
+        _add_progress(summary, gen)
         summary["next"] = _CALL_AGAIN if first or keep else _STOP
     elif gen.status == "failed":
         summary["error"] = gen.error
@@ -1013,6 +1049,7 @@ def _refuse(problems: list[str], send: dict[str, Any] | None = None,
 
 
 @mcp.tool(structured_output=False)
+@_reports_progress
 async def run_workflow(workflow: str | None = None,
                        inputs: dict[str, Any] | None = None,
                        ctx: Context | None = None) -> list[Any]:
@@ -1074,6 +1111,7 @@ async def run_workflow(workflow: str | None = None,
 
 
 @mcp.tool(structured_output=False)
+@_reports_progress
 async def get_generation(generation_id: str, ctx: Context | None = None) -> list[Any]:
     """Fetch a generation by id, with its image, seed, prompt and scene sheet. If it is
     still rendering, wait for it (up to the same budget as `render`). Use this to collect
@@ -3241,13 +3279,14 @@ def _edit_image(kind: str, source: Generation, size: tuple[int, int], mask_file:
 
 
 @mcp.tool(structured_output=False)
+@_reports_progress
 async def edit(generation_id: str, operation: str, prompt: str | None = None,
                negative_prompt: str | None = None, seed: int | None = None,
                strength: float | None = None,
                params: dict[str, Any] | None = None,
                instruction: str | None = None,
                sides: list[Literal["left", "right", "top", "bottom"]] | None = None,
-               ) -> list[Any]:
+               ctx: Context | None = None) -> list[Any]:
     """Change an earlier image, with the model that made it. `get_guide` lists the
     operations that model has.
 
