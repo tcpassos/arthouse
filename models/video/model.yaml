@@ -11,8 +11,8 @@
 # upscale to 1152x1472 about 150 seconds for 5 seconds, with ComfyUI peaking near
 # 11 GB.
 name: video
-title: Video finishing
-description: Makes a finished video smoother or larger, cuts a piece of it, and joins two.
+title: Video tools
+description: Smooths, upscales, cuts and joins videos, made here or uploaded.
 status: tested
 requirements:
   min_vram_gb: 12

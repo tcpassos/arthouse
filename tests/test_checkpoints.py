@@ -175,3 +175,37 @@ async def test_a_suggestion_the_caps_refuse_is_left_out():
     assert server._break_limits(recipe, {**merged, "speed_lora": 0.0}) == set()
     assert server._break_limits(recipe, {"steps": 4, "high_steps": 4, "speed_lora": 1.0}) == {
         "high_steps"}
+
+
+async def test_a_config_role_applies_a_pair_and_a_checkpoint(monkeypatch, tmp_path):
+    from arthouse import choices
+    config = tmp_path / "config.json"
+    monkeypatch.setenv("ARTHOUSE_COMFYUI_CONFIG", str(config))
+    monkeypatch.setattr(server, "_settings", None)
+    config.write_text(json.dumps({"models": [
+        {"category": "diffusion_models", "url": f"https://x.test/{GGUF[0]}",
+         "role": "arthouse:wan22.model_high"},
+        {"category": "diffusion_models", "url": f"https://x.test/{GGUF[1]}",
+         "role": "arthouse:wan22.model_low"}]}), encoding="utf-8")
+    await server.available()
+    assert choices.read(tmp_path, "wan22") == {"model_high": GGUF[0]}
+    out = await use("model", GGUF[0])
+    assert out["low"] == GGUF[1]
+    config.write_text(json.dumps({"models": [
+        {"category": "checkpoints", "url": f"https://x.test/{CHECKPOINTS[0]}",
+         "role": "arthouse:wan22.checkpoint"}]}), encoding="utf-8")
+    await server.available()
+    assert choices.read(tmp_path, "wan22").get("checkpoint") == CHECKPOINTS[0]
+
+
+async def test_a_config_role_for_the_low_half_alone_pairs_it_with_the_high_in_use(monkeypatch, tmp_path):
+    from arthouse import choices, profiles
+    config = tmp_path / "config.json"
+    monkeypatch.setenv("ARTHOUSE_COMFYUI_CONFIG", str(config))
+    monkeypatch.setattr(server, "_settings", None)
+    config.write_text(json.dumps({"models": [
+        {"category": "diffusion_models", "url": f"https://x.test/{DIFFUSION[1]}",
+         "role": "arthouse:wan22.model_low"}]}), encoding="utf-8")
+    await server.available()
+    assert choices.read(tmp_path, "wan22") == {"model_high": DIFFUSION[0]}
+    assert profiles.read(tmp_path, "wan22", DIFFUSION[0])["low"] == DIFFUSION[1]

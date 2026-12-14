@@ -98,7 +98,37 @@
           }
         ],
         "workflows": []
-      }
+      },
+      "base_models": {
+        "civitai": [
+          "Anima"
+        ],
+        "huggingface": [
+          "circlestone-labs/Anima"
+        ]
+      },
+      "main": [
+        {
+          "kind": "model",
+          "param": "model",
+          "pair": null,
+          "single": false,
+          "folder": "diffusion_models",
+          "extensions": [
+            ".safetensors"
+          ],
+          "loaders": {},
+          "max_mb": null,
+          "replaces": [
+            "diffusion_models/anima-turbo-v1.1.safetensors"
+          ]
+        }
+      ],
+      "identity": [
+        [
+          "diffusion_models/anima-turbo-v1.1.safetensors"
+        ]
+      ]
     },
     {
       "name": "krea2",
@@ -195,6 +225,38 @@
         ],
         "workflows": []
       },
+      "base_models": {
+        "civitai": [
+          "Krea 2",
+          "Krea 2 Turbo"
+        ],
+        "huggingface": []
+      },
+      "main": [
+        {
+          "kind": "model",
+          "param": "model",
+          "pair": null,
+          "single": false,
+          "folder": "diffusion_models",
+          "extensions": [
+            ".safetensors"
+          ],
+          "loaders": {},
+          "max_mb": null,
+          "replaces": [
+            "diffusion_models/krea2_turbo_fp8_scaled.safetensors"
+          ]
+        }
+      ],
+      "identity": [
+        [
+          "diffusion_models/krea2_turbo_fp8_scaled.safetensors"
+        ],
+        [
+          "diffusion_models/krea2_turbo_nvfp4.safetensors"
+        ]
+      ],
       "variants": [
         {
           "name": "turbo_fp8_scaled",
@@ -397,12 +459,42 @@
           }
         ],
         "workflows": []
-      }
+      },
+      "base_models": {
+        "civitai": [
+          "LTXV 2.5"
+        ],
+        "huggingface": [
+          "Lightricks/LTX-2.5"
+        ]
+      },
+      "main": [
+        {
+          "kind": "model",
+          "param": "model",
+          "pair": null,
+          "single": false,
+          "folder": "diffusion_models",
+          "extensions": [
+            ".safetensors"
+          ],
+          "loaders": {},
+          "max_mb": 45000,
+          "replaces": [
+            "diffusion_models/ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors"
+          ]
+        }
+      ],
+      "identity": [
+        [
+          "diffusion_models/ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors"
+        ]
+      ]
     },
     {
       "name": "video",
-      "title": "Video finishing",
-      "description": "Makes a finished video smoother or larger, cuts a piece of it, and joins two.",
+      "title": "Video tools",
+      "description": "Smooths, upscales, cuts and joins videos, made here or uploaded.",
       "status": "tested",
       "operations": [
         "interpolate",
@@ -436,7 +528,19 @@
           }
         ],
         "workflows": []
-      }
+      },
+      "base_models": {
+        "civitai": [],
+        "huggingface": []
+      },
+      "main": [],
+      "identity": [
+        [
+          "diffusion_models/seedvr2_3b_fp8_e4m3fn.safetensors",
+          "frame_interpolation/rife_v4.26.safetensors",
+          "vae/seedvr2_ema_vae_fp16.safetensors"
+        ]
+      ]
     },
     {
       "name": "wan22",
@@ -503,7 +607,70 @@
           }
         ],
         "workflows": []
-      }
+      },
+      "base_models": {
+        "civitai": [
+          "Wan Video",
+          "Wan Video 14B t2v",
+          "Wan Video 14B i2v 480p",
+          "Wan Video 14B i2v 720p",
+          "Wan Video 2.2 I2V-A14B",
+          "Wan Video 2.2 T2V-A14B"
+        ],
+        "huggingface": [
+          "Wan-AI/Wan2.2-I2V-A14B",
+          "Wan-AI/Wan2.2-T2V-A14B",
+          "Wan-AI/Wan2.1-I2V-14B-480P",
+          "Wan-AI/Wan2.1-I2V-14B-720P",
+          "Wan-AI/Wan2.1-T2V-14B"
+        ]
+      },
+      "main": [
+        {
+          "kind": "model",
+          "param": "model_high",
+          "pair": "model_low",
+          "single": false,
+          "folder": "diffusion_models",
+          "extensions": [
+            ".safetensors",
+            ".gguf"
+          ],
+          "loaders": {
+            ".gguf": {
+              "url": "https://github.com/city96/ComfyUI-GGUF",
+              "ref": "6ea2651e7df66d7585f6ffee804b20e92fb38b8a"
+            }
+          },
+          "max_mb": 16384,
+          "replaces": [
+            "diffusion_models/wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors",
+            "diffusion_models/wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors"
+          ]
+        },
+        {
+          "kind": "checkpoint",
+          "param": "checkpoint",
+          "pair": null,
+          "single": true,
+          "folder": "checkpoints",
+          "extensions": [
+            ".safetensors"
+          ],
+          "loaders": {},
+          "max_mb": 32768,
+          "replaces": [
+            "diffusion_models/wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors",
+            "diffusion_models/wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors"
+          ]
+        }
+      ],
+      "identity": [
+        [
+          "diffusion_models/wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors",
+          "diffusion_models/wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors"
+        ]
+      ]
     }
   ]
 }
