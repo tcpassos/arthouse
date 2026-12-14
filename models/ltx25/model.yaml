@@ -1,0 +1,71 @@
+# LTX 2.5 model package: video with sound from an image, in one call.
+#
+# The graph is Comfy-Org's "LTX-2.5 image to video" template (workflow_templates,
+# video_ltx2_5_i2v.json) exported to API form, without its prompt enhancer (the
+# agent writes the prompt) and with the picture's proportions taken from the image
+# instead of a fixed 16:9, at the same 0.9 megapixels. It uses ComfyUI's own nodes
+# only (v0.47 or newer). Two passes:
+# the distilled model makes video and sound at half size in 8 steps, a latent
+# upscaler doubles the picture, and 3 more steps finish it.
+#
+# The five files in comfyforge.json take 39.7 GB. Lightricks' repository is gated:
+# the account of HF_TOKEN must have accepted its terms on huggingface.co.
+#
+# Not measured on a pod yet: speed, memory and the values below are the template's.
+name: ltx25
+title: LTX 2.5
+description: Video with sound (speech, music, effects) from an image, up to 10 seconds in one call.
+status: experimental
+
+base_models:
+  civitai: [LTXV 2.5]
+  huggingface: [Lightricks/LTX-2.5]
+
+# Not measured: the int8 model is 21.5 GB and its text encoder 15.4 GB; ComfyUI
+# moves the encoder off the card before sampling.
+requirements:
+  min_vram_gb: 32
+  container_disk_gb: 20
+  volume_gb: 60
+  comfyforge_config: comfyforge.json
+
+params:
+  model: {slot: "384.unet_name", default: ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors}
+  # The template's 0.9 MP (1280x720 at 16:9). More is not measured.
+  megapixels:
+    slot: {class_type: ResizeImageMaskNode, input: resize_type.megapixels}
+    default: 0.9
+    min: 0.3
+    max: 1.5
+    help: Size of the picture in millions of pixels. The image's proportions are kept.
+
+library:
+  model: {folder: diffusion_models, param: model, max_mb: 45000}
+  # One model serves both passes, so a LoRA goes on both.
+  lora:
+    folder: loras
+    param: loras
+    max_mb: 4096
+    insert:
+      class_type: LoraLoaderModelOnly
+      name_input: lora_name
+      strength_input: strength_model
+      model_input: model
+      into: {class_type: LTXVDualCFGGuider, input: model, title: LTXV Dual CFG Guider first}
+      shared: true
+
+operations:
+  image_to_video:
+    workflow: image_to_video.json
+    description: A clip with sound that starts at an image and moves and sounds as the prompt says.
+    # No negative prompt: the distilled model runs at cfg 1, where the guider skips it.
+    slots: {positive: "364.text", seed: ["339.noise_seed", "338.noise_seed"]}
+    params:
+      image: {slot: "395.image", type: image, required: true}
+      seconds:
+        slot: "362.value"
+        default: 5
+        min: 1
+        max: 10
+        help: Length of the clip. 24 frames a second.
+    output: {node: "75", type: video}

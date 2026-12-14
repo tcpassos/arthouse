@@ -53,6 +53,9 @@ CUTOUT = "cutout"
 UPSCALE_SCALE = 1.5
 UPSCALE_MAX_SIDE = 2048
 
+#: The key a workflow's single-file form is kept under in `ModelPackage.graphs`.
+SINGLE = "@single"
+
 #: A variant is named after its file, so the name allows what a file name stem does.
 VARIANT_NAME = re.compile(r"[a-z0-9][a-z0-9_.-]*")
 
@@ -69,6 +72,25 @@ PARAM_TYPES: dict[str, tuple[type, ...]] = {
     "text": (str,), "int": (int,), "float": (int, float), "bool": (bool,),
     "image": (), "video": (),
 }
+
+
+class Cap(BaseModel):
+    """`max` for a value while `param` is not `value`."""
+    model_config = ConfigDict(extra="forbid")
+    max: int | float
+    param: str
+    value: bool | int | float | str
+    #: Why, in one sentence, for the caller who went above it.
+    help: str | None = None
+
+
+class Bypass(BaseModel):
+    """At `value`, the nodes a param's slot names leave the graph: what read their
+    first output reads what they got on `input`. A node from a custom node pack then
+    costs nothing, not even the pack, while it is off."""
+    model_config = ConfigDict(extra="forbid")
+    value: bool | int | float | str
+    input: str
 
 
 class ParamSpec(BaseModel):
@@ -95,6 +117,11 @@ class ParamSpec(BaseModel):
     #: Another video input of the same workflow that this one must match in picture
     #: size and frames a second.
     like: str | None = None
+    #: A lower `max` that holds unless another value is set to one value: steps above
+    #: 12 only for a checkpoint without the speed-up, say.
+    cap: Cap | None = None
+    #: Take the slot's nodes out of the graph at one value (`nag` at 0, say).
+    bypass: Bypass | None = None
 
     @model_validator(mode="after")
     def _consistent(self) -> ParamSpec:
@@ -189,6 +216,11 @@ class Operation(BaseModel):
     sizes: dict[str, tuple[int, int]] = Field(default_factory=dict)
     anchors: Anchors = Field(default_factory=Anchors)
     output: Output | None = None
+    #: The same workflow for a single-file checkpoint (model, text encoder and VAE in
+    #: one file, loaded whole), used while one is chosen with `use_file`. Its node ids
+    #: match the main workflow's where they do the same thing, so the package's params
+    #: land in it; a param whose nodes it lacks does not apply to it.
+    single: str | None = None
 
 
 class Edit(BaseModel):
@@ -244,6 +276,9 @@ class LoaderInsert(BaseModel):
     #: One wire, or two for a model that comes as a high-noise and a low-noise file:
     #: the first is the high-noise chain, the second the low-noise one.
     into: WireTarget | list[WireTarget]
+    #: Every other input that reads the same wire as `into` reads the stack too: one
+    #: model that two samplers share (LTX's two stages), say.
+    shared: bool = False
 
     @model_validator(mode="after")
     def _one_or_two_wires(self) -> LoaderInsert:
@@ -254,6 +289,28 @@ class LoaderInsert(BaseModel):
     @property
     def wires(self) -> list[WireTarget]:
         return self.into if isinstance(self.into, list) else [self.into]
+
+
+class NodeSource(BaseModel):
+    """A custom node repository, as `install_node` takes it."""
+    model_config = ConfigDict(extra="forbid")
+    url: str
+    ref: str | None = None
+    subdir: str | None = None
+
+
+class Loader(BaseModel):
+    """The node that loads the files of one extension of a library kind, in place of
+    the workflow's own loader: a GGUF file in place of a safetensors one, say."""
+    model_config = ConfigDict(extra="forbid")
+    class_type: str
+    #: The input that takes the file. Absent: the same name as in the workflow's node.
+    input: str | None = None
+    #: The ComfyUI folder name these files are listed under (`GET /models/<list>`),
+    #: when ComfyUI lists them apart from the kind's own folder.
+    list: str | None = None
+    #: The custom node that brings `class_type`, for a ComfyUI that lacks it.
+    node: NodeSource | None = None
 
 
 class LibraryEntry(BaseModel):
@@ -273,6 +330,11 @@ class LibraryEntry(BaseModel):
     #: The largest file `install_file` downloads for this kind, in MB. Absent means
     #: the server's own limit (ARTHOUSE_INSTALL_MAX_MB).
     max_mb: int | None = Field(default=None, gt=0)
+    #: Other formats of this kind and the node that loads each, by extension (".gguf").
+    loaders: dict[str, Loader] = Field(default_factory=dict)
+    #: The kind is a single-file checkpoint: choosing one runs each workflow's
+    #: `single` form (see `Operation.single`).
+    single: bool = False
     #: File name -> Civitai model version id, for files the package's own config
     #: installs (its default model). Files installed by `install_file` are recorded
     #: by arthouse itself. Used to link a generated image to its resources on Civitai.
@@ -284,7 +346,14 @@ class LibraryEntry(BaseModel):
             raise ValueError(f"folder '{self.folder}' must be a single ComfyUI model-folder name")
         if not self.param:
             raise ValueError("param is required")
+        for ext in self.loaders:
+            if not re.fullmatch(r"\.[a-z0-9]+", ext) or ext == ".safetensors":
+                raise ValueError(f"loaders: '{ext}' is not another file extension, such as .gguf")
         return self
+
+    def extensions(self) -> tuple[str, ...]:
+        """The file extensions this kind takes."""
+        return (".safetensors", *self.loaders)
 
 
 def _check_file(folder: str, file: str) -> None:
@@ -315,6 +384,9 @@ class AlsoWire(BaseModel):
     #: One wire, or two for a model that comes as a high-noise and a low-noise file:
     #: the first is the high-noise chain, the second the low-noise one.
     into: WireTarget | list[WireTarget]
+    #: Every other input that reads the same wire as `into` reads the stack too: one
+    #: model that two samplers share (LTX's two stages), say.
+    shared: bool = False
 
     @model_validator(mode="after")
     def _one_or_two_wires(self) -> LoaderInsert:
@@ -431,6 +503,16 @@ class Variant(BaseModel):
     requirements: RequirementsOverride | None = None
 
 
+class BaseModels(BaseModel):
+    """What the pages of this model's files say they are for: the base model names
+    Civitai gives (`baseModel`) and the Hugging Face repositories a model card names
+    as its `base_model`. A file whose page names another base model was made for
+    another model; one whose page names none of these, nothing is known of."""
+    model_config = ConfigDict(extra="forbid")
+    civitai: list[str] = Field(default_factory=list)
+    huggingface: list[str] = Field(default_factory=list)
+
+
 class Suggestion(BaseModel):
     """One starter prompt a chat can offer on an empty conversation."""
     model_config = ConfigDict(extra="forbid")
@@ -462,6 +544,8 @@ class ModelPackage(BaseModel):
     #: stay under that operation.
     params: dict[str, ParamSpec] = Field(default_factory=dict)
     requirements: Requirements | None = None
+    #: The base models this package's files are made for, as their pages name them.
+    base_models: BaseModels = Field(default_factory=BaseModels)
     #: ComfyUI folders this package can list and pass into a render. Keys are the
     #: kinds `list_library` accepts. Absent means the package lists nothing.
     library: dict[str, LibraryEntry] = Field(default_factory=dict)
@@ -491,6 +575,8 @@ class ModelPackage(BaseModel):
     variant_files: dict[str, dict[str, str]] = Field(default_factory=dict, exclude=True)
     #: The variant this copy was made for (`with_variant`). None on the loaded package.
     variant: str | None = Field(default=None, exclude=True)
+    #: "single" on a copy whose workflows are their single-file forms (`single_form`).
+    form: str = Field(default="pair", exclude=True)
     guide: str = Field(default="", exclude=True)
     graphs: dict[str, dict] = Field(default_factory=dict, exclude=True)
     ui_workflows: dict[str, dict] = Field(default_factory=dict, exclude=True)
@@ -514,9 +600,25 @@ class ModelPackage(BaseModel):
         """Every input of one such workflow: the package's params that apply to it,
         then its own."""
         op, graph = self.workflows()[name], self.graphs[name]
+        partial = self.form == "single"
         shared = {key: spec for key, spec in self.params.items()
-                  if _applies(graph, key, spec.slot)}
+                  if _applies(graph, key, spec.slot, partial=partial)}
         return {**shared, **op.params}
+
+    def single_kind(self) -> LibraryEntry | None:
+        """The library kind of single-file checkpoints, if the package takes them."""
+        return next((e for e in self.library.values() if e.single), None)
+
+    def single_form(self) -> ModelPackage:
+        """A copy whose workflows are their single-file forms, for a chosen checkpoint
+        that holds the model, text encoder and VAE in one file."""
+        pkg = self.model_copy(deep=True)
+        for name, op in pkg.workflows().items():
+            if op.single:
+                pkg.graphs[name] = pkg.graphs[name + SINGLE]
+                op.workflow = op.single
+        pkg.form = "single"
+        return pkg
 
     def edits(self) -> dict[str, Edit]:
         """The operations on an earlier image this package declares, with every value
@@ -631,10 +733,11 @@ def _read_json(path: Path, what: str) -> dict:
     return data
 
 
-def _applies(graph: dict, name: str, spec: Any) -> bool:
+def _applies(graph: dict, name: str, spec: Any, *, partial: bool = False) -> bool:
     """Whether a param of the package is one of this workflow's: every target of its
     slot is a literal input of the workflow. None of them being there means the param
-    is another workflow's; only some of them is an error (SlotError)."""
+    is another workflow's; only some of them is an error (SlotError). In a workflow's
+    `partial` form (a single-file checkpoint's), some of them is enough."""
     found, first = 0, None
     specs = spec if isinstance(spec, list) else [spec]
     for one in specs:
@@ -643,9 +746,24 @@ def _applies(graph: dict, name: str, spec: Any) -> bool:
             found += 1
         except slots.SlotError as exc:
             first = first or exc
+    if partial:
+        return found > 0
     if first is not None and found:
         raise first
     return bool(specs) and first is None
+
+
+def targets(graph: dict, label: str, spec: Any, *, partial: bool = False) -> list[slots.Target]:
+    """The targets of a slot, or in a `partial` form the ones the graph has."""
+    if not partial:
+        return slots.resolve(graph, label, spec)
+    found: list[slots.Target] = []
+    for one in spec if isinstance(spec, list) else [spec]:
+        try:
+            found += slots.resolve(graph, label, one)
+        except slots.SlotError:
+            continue
+    return found
 
 
 def _validate_operation(pkg: ModelPackage, op_name: str, op: Operation, graph: dict) -> None:
@@ -700,13 +818,30 @@ def _validate_operation(pkg: ModelPackage, op_name: str, op: Operation, graph: d
 def _validate_package_params(pkg: ModelPackage) -> None:
     """Each param of the package has a slot, and a workflow it applies to."""
     graphs = [pkg.graphs[name] for name in pkg.workflows()]
+    singles = [pkg.graphs[name + SINGLE] for name in pkg.workflows()
+               if name + SINGLE in pkg.graphs]
     for name, param in pkg.params.items():
         if name in RESERVED_INPUTS:
             raise PackageError(f"{pkg.name}: '{name}' is an input of run_workflow itself; "
                                "name the param something else")
         if param.slot is None:
             raise PackageError(f"{pkg.name}: param '{name}' needs a 'slot'")
-        if not any(_applies(graph, name, param.slot) for graph in graphs):
+        if param.cap is not None and (param.cap.param not in pkg.params
+                                      or param.type not in ("int", "float")):
+            raise PackageError(f"{pkg.name}: param '{name}': 'cap' is for a number, and "
+                               "names another param of the package")
+        if param.bypass is not None:
+            if param.default is None:
+                raise PackageError(f"{pkg.name}: param '{name}': 'bypass' needs a 'default'")
+            for graph in graphs + singles:
+                for node_id, _ in targets(graph, name, param.slot, partial=True):
+                    link = graph[node_id]["inputs"].get(param.bypass.input)
+                    if not slots.is_link(link):
+                        raise PackageError(
+                            f"{pkg.name}: param '{name}': 'bypass' needs node "
+                            f"{node_id} to take '{param.bypass.input}' from another node")
+        if not any(_applies(graph, name, param.slot) for graph in graphs) and not any(
+                _applies(graph, name, param.slot, partial=True) for graph in singles):
             raise PackageError(f"{pkg.name}: param '{name}': its slot is in no workflow "
                                "that has an 'output'")
 
@@ -731,6 +866,14 @@ def _validate_workflow_library(pkg: ModelPackage) -> None:
                     library_mod.require_wire(pkg.graphs[name], wire)
             except slots.SlotError as exc:
                 raise PackageError(f"{pkg.name} library '{kind}', workflow {name}: {exc}") from None
+            single = pkg.graphs.get(name + SINGLE)
+            if single is not None and not library_mod.wires_found(single, entry.insert.wires):
+                raise PackageError(f"{pkg.name} library '{kind}', the single form of {name}: "
+                                   "none of its wires is there")
+        if entry.single and (entry.param not in pkg.params or not any(
+                name + SINGLE in pkg.graphs for name in pkg.workflows())):
+            raise PackageError(f"{pkg.name} library '{kind}': a single-file kind needs its "
+                               "param among the package's and a workflow with a 'single' form")
 
 
 def _validate_library(pkg: ModelPackage, graph: dict) -> None:
@@ -902,6 +1045,23 @@ def load_package(root: Path) -> ModelPackage:
             continue
         graph = _read_json(root / op.workflow, f"workflow for {pkg.name}.{op_name}")
         _validate_operation(pkg, op_name, op, graph)
+        if op.single:
+            if op.output is None:
+                raise PackageError(f"{pkg.name}.{op_name}: 'single' is for a workflow of "
+                                   "run_workflow")
+            single = _read_json(root / op.single,
+                                f"single-file workflow for {pkg.name}.{op_name}")
+            try:
+                for name, spec in op.slots.items():
+                    slots.resolve(single, name, spec)
+                for name, param in op.params.items():
+                    if param.slot is not None:
+                        slots.resolve(single, f"params.{name}", param.slot)
+                if op.output.node not in single:
+                    raise slots.SlotError(f"output node '{op.output.node}' is not there")
+            except slots.SlotError as exc:
+                raise PackageError(f"{pkg.name}.{op_name} single form: {exc}") from None
+            pkg.graphs[op_name + SINGLE] = single
         if op_name == "generate":
             _validate_library(pkg, graph)
         pkg.graphs[op_name] = graph

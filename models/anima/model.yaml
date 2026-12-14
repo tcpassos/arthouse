@@ -13,6 +13,12 @@ status: tested          # tested | experimental
 negative: true
 vocabulary: danbooru    # tag tools come from the mcp-danbooru server
 
+# What the pages of this model's files name as their base model: a LoRA whose page
+# names another one was made for another model (see src/arthouse/pages.py).
+base_models:
+  civitai: [Anima]
+  huggingface: [circlestone-labs/Anima]
+
 # What a machine needs to run this package. The disk sizes cover the default
 # comfyforge.json (5.6 GB of models) with room for a few more files.
 requirements:

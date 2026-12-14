@@ -133,24 +133,76 @@ def _unsafe_name(name: str) -> bool:
     return any(part in ("", ".", "..") for part in parts)
 
 
-def apply_stack(graph: dict, insert: Any, items: list[dict[str, Any]]) -> None:
-    """Splice one loader per item onto the wire `insert.into`. No items, no change."""
+def apply_stack(graph: dict, insert: Any, items: list[dict[str, Any]], *,
+                partial: bool = False) -> list[str]:
+    """Splice one loader per item onto the wire `insert.into`. No items, no change.
+    With `partial` (a workflow's single-file form, which has one model where the
+    main form has two), a wire the graph lacks is passed over. Returns the files that
+    went on no wire."""
     if not items:
-        return
+        return []
     if isinstance(insert.into, list):
+        placed: set[str] = set()
+        wanted: set[str] = set()
         for index, wire in enumerate(insert.into):
             mine = [{"name": file, "strength": item["strength"]} for item in items
                     if (file := sides(item)[index])]
+            wanted |= {m["name"] for m in mine}
+            if partial and not wires_found(graph, [wire]):
+                continue
             _splice(graph, insert, wire, mine)
-        return
+            placed |= {m["name"] for m in mine}
+        return sorted(wanted - placed)
     _splice(graph, insert, insert.into, items)
+    return []
+
+
+def wires_found(graph: dict, wires: list[Any]) -> bool:
+    """Whether at least one of `wires` is in the graph."""
+    for wire in wires:
+        try:
+            _wire(graph, wire)
+            return True
+        except slots.SlotError:
+            continue
+    return False
+
+
+def apply_loaders(graph: dict, placed: dict[str, tuple[list[slots.Target], Any]],
+                  entries: list[Any]) -> list[str]:
+    """Swap the loader node of each file whose extension a library kind loads with
+    another node (a GGUF file, say). `placed` holds, by param, the targets its value
+    went into and the value. Returns the node types put in."""
+    used: list[str] = []
+    for entry in entries:
+        for param in (entry.param, getattr(entry, "pair", None)):
+            if param not in placed:
+                continue
+            found, value = placed[param]
+            if not isinstance(value, str) or "." not in value:
+                continue
+            loader = entry.loaders.get("." + value.rsplit(".", 1)[-1].lower())
+            if loader is None:
+                continue
+            for node_id, input_name in found:
+                node = graph[node_id]
+                node["class_type"] = loader.class_type
+                node["inputs"] = {loader.input or input_name: value}
+                node.setdefault("_meta", {})["title"] = (node.get("_meta") or {}).get(
+                    "title") or loader.class_type
+            used.append(loader.class_type)
+    return used
 
 
 def _splice(graph: dict, insert: Any, into: Any, items: list[dict[str, Any]]) -> None:
     if not items:
         return
     node_id, input_name = _wire(graph, into)
-    link = graph[node_id]["inputs"][input_name]
+    link = first = graph[node_id]["inputs"][input_name]
+    readers = [(node_id, input_name)]
+    if getattr(insert, "shared", False):
+        readers += [(other, key) for other, node in graph.items() if other != node_id
+                    for key, value in (node.get("inputs") or {}).items() if value == first]
     for item in items:
         new_id = _fresh_id(graph)
         graph[new_id] = {
@@ -163,7 +215,8 @@ def _splice(graph: dict, insert: Any, into: Any, items: list[dict[str, Any]]) ->
             },
         }
         link = [new_id, insert.output]
-    graph[node_id]["inputs"][input_name] = link
+    for reader, key in readers:
+        graph[reader]["inputs"][key] = link
 
 
 def require_wire(graph: dict, into: Any) -> slots.Target:

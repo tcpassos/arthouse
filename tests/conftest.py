@@ -19,3 +19,16 @@ def _only_package(request, monkeypatch, tmp_path_factory):
     models = tmp_path_factory.mktemp("models")
     (models / name).symlink_to(MODELS_DIR / name, target_is_directory=True)
     monkeypatch.setenv("ARTHOUSE_MODELS_DIR", str(models))
+
+
+@pytest.fixture(autouse=True)
+def _no_pages_from_the_internet(monkeypatch):
+    """No test reads a real Civitai or Hugging Face page: every page is not found,
+    unless a test gives its own transport."""
+    import httpx
+
+    from arthouse import pages
+
+    monkeypatch.setattr(pages, "TRANSPORT",
+                        httpx.MockTransport(lambda request: httpx.Response(404)))
+    monkeypatch.setattr(pages, "_missing", {})

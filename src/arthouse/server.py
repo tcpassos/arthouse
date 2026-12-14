@@ -33,12 +33,14 @@ from arthouse import (
     imports,
     jobs,
     modelpkg,
+    pages,
     profiles,
     sources,
+    weights,
 )
 from arthouse import install as install_mod
 from arthouse import nodes as nodes_mod
-from arthouse.modelpkg import ModelPackage, PackageError, list_packages, load_package
+from arthouse.modelpkg import ModelPackage, PackageError, ParamSpec, list_packages, load_package
 from arthouse.render import control as control_mod
 from arthouse.render import edit as edit_mod
 from arthouse.render import generate as gen_mod
@@ -332,6 +334,8 @@ def _report(gen: Generation, *, with_inputs: bool = False) -> list[Any]:
             summary["instruction"] = gen.instruction
     if gen.control:
         summary["control"] = gen.control
+    if gen.notes:
+        summary["notes"] = gen.notes
     if gen.sides:
         summary["sides"] = gen.sides
     if gen.operation in (SKETCH, IMPORT):
@@ -573,7 +577,7 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
     cfg = settings()
     try:
         pkg, _ = await active_package(params, package=package)
-        merged = {**_chosen(pkg), **(params or {})}
+        merged = {**_chosen(pkg), **_profile_values(pkg), **(params or {})}
         client = _client()
         follow: dict[str, Any] = {}
         asked = control_mod.parse_all(control, pkg.controls)
@@ -582,6 +586,9 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
         gen = await gen_mod.start(client, pkg, cfg.generations_dir, prompt=prompt,
                                   negative_prompt=negative_prompt, seed=seed, size=size,
                                   params=merged or None, scene=scene, **follow)
+        gen.notes = _trigger_notes(pkg, gen.params, prompt)
+        if gen.notes:
+            gen_mod.save_generation(cfg.generations_dir, gen)
         _identify_files(pkg, gen.params)
         gen = await gen_mod.finish(client, gen, cfg.generations_dir, cfg.images_dir,
                                    timeout=cfg.render_wait, **_tagging(pkg))
@@ -656,7 +663,12 @@ def _profiled(pkg: ModelPackage) -> ModelPackage:
                if entry.insert is None and chosen.get(entry.param)]
     if not entries:
         return pkg
-    pkg = pkg.model_copy(deep=True)
+    single = [entry for entry in entries if entry.single]
+    if single:
+        entries = single[:1]
+        pkg = pkg.single_form()
+    else:
+        pkg = pkg.model_copy(deep=True)
     for entry in entries:
         file = chosen[entry.param]
         pkg.params[entry.param].default = file
@@ -748,9 +760,23 @@ async def _workflow_report(gen: Generation, *, with_inputs: bool = False,
 def _lacking_lines(pkg: ModelPackage, workflow: str, lacking: dict[str, list[Any]]) -> list[str]:
     """What ComfyUI lacks to run a workflow, one thing a line, each by its name."""
     urls = _download_urls(pkg)
-    lines = [f"ComfyUI has no node type {name}: {workflow} cannot run here. "
-             "`check_environment` says how to get it."
-             for name in lacking.get("node_types", [])]
+    sources: dict[str, dict[str, str]] = {}
+    for entry in pkg.library.values():
+        for loader in entry.loaders.values():
+            if loader.node is not None:
+                sources[loader.class_type] = loader.node.model_dump(exclude_none=True)
+    for remedy in _node_remedies(pkg, set(lacking.get("node_types", []))):
+        for name in remedy.get("node_types", []) if "custom_node" in remedy else []:
+            sources.setdefault(name, remedy["custom_node"])
+    lines = []
+    for name in lacking.get("node_types", []):
+        if name in sources:
+            lines.append(f"ComfyUI has no node type {name}, which {workflow} needs here. "
+                         "Ask the person, then install it with "
+                         f"install_node({json.dumps(sources[name])})")
+        else:
+            lines.append(f"ComfyUI has no node type {name}: {workflow} cannot run here. "
+                         "`check_environment` says how to get it.")
     for item in lacking.get("values", []):
         line = (f"{item['value']!r} is not among what ComfyUI offers for "
                 f"{item['node']}.{item['input']}")
@@ -814,6 +840,7 @@ async def run_workflow(workflow: str | None = None,
         lacking = workflow_mod.missing(pkg, name, info, values)
         if lacking:
             return _refuse(_lacking_lines(pkg, workflow, lacking))
+        notes += _trigger_notes(pkg, values, values.get("prompt"))
         gen = await workflow_mod.start(client, pkg, name, cfg.generations_dir,
                                        values=values, media=media, notes=notes)
         gen = await workflow_mod.finish(
@@ -1315,6 +1342,205 @@ def _worth_listing(pkg: ModelPackage, entry: Any, files: list[str]) -> list[str]
                      and len(library.other_half(file, files)) == 1)]
 
 
+
+async def _entry_files(entry: Any) -> list[str]:
+    """The files ComfyUI offers for one library kind: its folder, and the folder each
+    other format of it is listed under (GGUF files are listed apart). A folder the
+    ComfyUI does not have, because the node that adds it is not installed, has none."""
+    client = _client()
+    files = list(await client.model_files(entry.folder))
+    for loader in entry.loaders.values():
+        if loader.list:
+            try:
+                files += [f for f in await client.model_files(loader.list) if f not in files]
+            except ComfyError:
+                continue
+    return files
+
+
+def _models_dir() -> Path | None:
+    """ComfyUI's models folder, when arthouse reads the same disk."""
+    root = settings().comfyui_models_dir
+    return root if root is not None and root.is_dir() and _shares_disk() else None
+
+
+def _recipe_specs(pkg: ModelPackage) -> dict[str, Any]:
+    """The values a page can suggest for a model file of this package: its params,
+    without the ones that name files."""
+    files = {param for entry in pkg.library.values() if entry.insert is None
+             for param in (entry.param, entry.pair) if param}
+    params = (pkg.operation(gen_mod.OPERATION).params if gen_mod.OPERATION in pkg.operations
+              else pkg.params)
+    return {key: spec for key, spec in params.items()
+            if key not in files and spec.type in ("int", "float", "text")}
+
+
+def _accepted(pkg: ModelPackage) -> dict[str, list[str]]:
+    return {"civitai": pkg.base_models.civitai, "huggingface": pkg.base_models.huggingface}
+
+
+def _reference_file(pkg: ModelPackage) -> tuple[str, str] | None:
+    """(folder, file) of the model this package's LoRAs go on: one of the files the
+    package itself names, the first that is on the disk."""
+    entry = next((e for e in pkg.library.values() if e.insert is None and not e.single), None)
+    root = _models_dir()
+    if entry is None or root is None:
+        return None
+    if gen_mod.OPERATION in pkg.operations:
+        names = [files.get(entry.param) for files in pkg.known_files()]
+    else:
+        spec = pkg.params.get(entry.param)
+        names = [str(spec.default)] if spec and spec.default else []
+    for name in names:
+        if name and (root / entry.folder / name).is_file():
+            return entry.folder, name
+    return None
+
+
+#: What the headers of the files on the disk said, by (path, size, mtime).
+_fit_cache: dict[tuple[str, int, int], str] = {}
+_shape_cache: dict[tuple[str, int, int], dict] = {}
+
+
+def _shapes_on_disk(path: Path) -> dict | None:
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    key = (str(path), stat.st_size, stat.st_mtime_ns)
+    if key not in _shape_cache:
+        try:
+            _shape_cache[key] = weights.shapes(path)
+        except (OSError, ValueError, TypeError, weights.HeaderError):
+            _shape_cache[key] = {}
+        if len(_shape_cache) > 256:
+            _shape_cache.pop(next(iter(_shape_cache)))
+    return _shape_cache[key] or None
+
+
+def _fits_on_disk(pkg: ModelPackage, entry: Any, name: str) -> str:
+    """"yes", "no" or "unknown": what the file's header says of whether it is for this
+    package's model. Only when arthouse reads ComfyUI's disk, and the model is there."""
+    root, ref = _models_dir(), _reference_file(pkg)
+    if root is None or ref is None or entry.single:
+        return "unknown"
+    path = root / entry.folder / name
+    try:
+        stat = path.stat()
+    except OSError:
+        return "unknown"
+    key = (f"{pkg.name}|{path}", stat.st_size, stat.st_mtime_ns)
+    if key in _fit_cache:
+        return _fit_cache[key]
+    model = _shapes_on_disk(root / ref[0] / ref[1])
+    mine = _shapes_on_disk(path)
+    if not model or not mine:
+        verdict = "unknown"
+    elif entry.insert is not None:
+        verdict = weights.lora_fits(mine, model)
+    else:
+        try:
+            install_mod.check_same_family(install_mod._as_header(mine),
+                                          install_mod._as_header(model), ref[1])
+            verdict = "yes"
+        except install_mod.InstallError:
+            verdict = "no"
+    _fit_cache[key] = verdict
+    return verdict
+
+
+PAGE_WAIT = 20.0
+
+
+def _page_key(folder: str, name: str) -> str | None:
+    return sources.page_key(settings().data_dir, folder, name, models_dir=_models_dir())
+
+
+async def _read_page(key: str | None) -> dict | None:
+    """The page `key` names, read now if it was not read before. None when there is no
+    page or it cannot be reached in time."""
+    if key is None:
+        return None
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(pages.read, settings().data_dir, key),
+                                      PAGE_WAIT)
+    except TimeoutError:
+        return None
+    except Exception:  # a page is a help, never a reason for a tool to fail
+        logger.exception("reading the page %s failed", key)
+        return None
+
+
+def _known_page(folder: str, name: str) -> dict | None:
+    key = _page_key(folder, name)
+    return pages.kept(settings().data_dir, key) if key else None
+
+
+def _verdicts(pkg: ModelPackage, entry: Any, files: list[str]) -> dict[str, str]:
+    """`_fits` for every file of a folder, reading the kept pages once."""
+    data_dir, root = settings().data_dir, _models_dir()
+    kept = pages.everything(data_dir)
+    found = {}
+    for name in files:
+        key = sources.page_key(data_dir, entry.folder, name, models_dir=root)
+        found[name] = _fits(pkg, entry, name, kept.get(key) if key else None)
+    return found
+
+
+def _fits(pkg: ModelPackage, entry: Any, name: str, page: dict | None) -> str:
+    """Whether a file is for this package's model: by its header when arthouse can
+    read it, else by what its page says."""
+    said = _fits_on_disk(pkg, entry, name)
+    if said != "unknown":
+        return said
+    return pages.fits(page, _accepted(pkg)) if page else "unknown"
+
+
+def _identify_one(folder: str, name: str) -> bool:
+    """Start asking Civitai about one file by its hash, if it can be read and has no
+    answer yet. True while that is running."""
+    cfg = settings()
+    root = _models_dir()
+    key = (folder, name)
+    if key in _identifying:
+        return True
+    if root is None or sources.is_known(cfg.data_dir, folder, name, models_dir=root):
+        return False
+    task = asyncio.create_task(asyncio.to_thread(sources.identify, cfg.data_dir, root, *key))
+    _identifying[key] = task
+    task.add_done_callback(lambda _, key=key: _identifying.pop(key, None))
+    return True
+
+
+async def _detail(pkg: ModelPackage, kind: str, entry: Any, name: str,
+                  files: list[str]) -> dict[str, Any]:
+    """What is known of the one file a `list_library` search left."""
+    page = await _read_page(_page_key(entry.folder, name))
+    detail: dict[str, Any] = {
+        "fits_package": await asyncio.to_thread(_fits, pkg, entry, name, page)}
+    two = entry.pair is not None or (entry.insert is not None
+                                     and isinstance(entry.insert.into, list))
+    if two:
+        others = library.other_half(name, files)
+        if len(others) == 1:
+            detail["low" if entry.pair else "other_half"] = others[0]
+    recipe = entry.insert is None
+    if recipe:
+        prior = profiles.read(settings().data_dir, pkg.name, name)
+        detail["profile"] = (prior or {}).get("params")
+    if page is not None:
+        summary = pages.summary(page, _recipe_specs(pkg) if recipe else None)
+        detail.update({k: summary.pop(k) for k in ("suggested",) if k in summary})
+        detail["page"] = summary
+    elif _identify_one(entry.folder, name):
+        detail["page"] = ("identifying: arthouse is reading the file to look it up on "
+                          "Civitai. Ask again in a minute.")
+    if recipe and "suggested" not in detail:
+        named = profiles.suggest(name, _recipe_specs(pkg))
+        if named:
+            detail["suggested"] = named
+    return detail
+
 @mcp.tool()
 async def list_library(kind: str, query: str | None = None, limit: int = 50,
                        package: str | None = None) -> str:
@@ -1339,7 +1565,7 @@ async def list_library(kind: str, query: str | None = None, limit: int = 50,
         kinds = ", ".join(sorted(pkg.library)) or "none"
         return _fail(ValueError(f"unknown library kind '{kind}'. Use one of: {kinds}"))[0]
     try:
-        files = await _client().model_files(entry.folder)
+        files = await _entry_files(entry)
     except ComfyError as exc:
         return _fail(exc)[0]
     # A control's file is used through `control`, not as an entry of this list.
@@ -1350,6 +1576,10 @@ async def list_library(kind: str, query: str | None = None, limit: int = 50,
     if gen_mod.OPERATION not in pkg.operations:
         shown = _worth_listing(pkg, entry, files)
         hidden, files = len(files) - len(shown), shown
+    # A file made for another model would load and do nothing, or fail.
+    verdicts = await asyncio.to_thread(_verdicts, pkg, entry, files)
+    other = [f for f in files if verdicts[f] == "no"]
+    files = [f for f in files if verdicts[f] != "no"]
     page, total = library.narrow(files, query, _clamp(limit, LIBRARY_LIMIT))
     report: dict[str, Any] = {
         "kind": kind,
@@ -1365,6 +1595,12 @@ async def list_library(kind: str, query: str | None = None, limit: int = 50,
         report["hidden"] = hidden
         report["hidden_note"] = ("Left out: files the workflows already use, and the "
                                  "low-noise half of each pair, which its high-noise file brings.")
+    if other:
+        report["other_model"] = len(other)
+        report["other_model_note"] = ("Left out: files made for another model, by what "
+                                      "their weights or their page say.")
+    if len(page) == 1 and query:
+        report["detail"] = await _detail(pkg, kind, entry, page[0], files)
     if not page:
         report["next"] = "No file matches. Try fewer words, or omit query to list the folder."
     return json.dumps(report, ensure_ascii=False, indent=2)
@@ -1494,30 +1730,56 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
     # A single-value kind (the model itself) must match the package's default file,
     # which the workflow and the guide were made for.
     video = gen_mod.OPERATION not in pkg.operations
-    spec = None if video else pkg.operation(gen_mod.OPERATION).params.get(entry.param)
-    reference = folder / str(spec.default) if entry.insert is None and spec else None
+    spec = (pkg.params.get(entry.param) if video
+            else pkg.operation(gen_mod.OPERATION).params.get(entry.param))
+    reference = (folder / str(spec.default) if entry.insert is None and not entry.single
+                 and spec is not None and spec.default else None)
+    ref = _reference_file(pkg) if entry.insert is not None else None
+    lora_of = cfg.comfyui_models_dir / ref[0] / ref[1] if ref else None
+    # The page first: a file its page says is for another model is not downloaded.
+    page_key = None
+    try:
+        link, host = install_mod.check_url(url)
+        link = install_mod.resolve_page_link(link, host)
+        version = install_mod.civitai_version_of(link, host)
+        repo = pages.hf_repo_of(link)
+        page_key = (pages.key_of("civitai", version) if version is not None
+                    else pages.key_of("huggingface", repo) if repo else None)
+    except install_mod.InstallError:
+        version = repo = None  # install() says why
+    page = await _read_page(page_key)
+    if page is not None and pages.fits(page, _accepted(pkg)) == "no":
+        return json.dumps({"status": "refused", "error": (
+            f"the page of this file says it is for {pages.clean(str(page.get('base_model')), 60)}, "
+            f"not for the model of {pkg.name}. It would not work here.")},
+            ensure_ascii=False, indent=2)
     try:
         done = await asyncio.to_thread(
             install_mod.install, url, folder, name=name,
-            max_bytes=(entry.max_mb or cfg.install_max_mb) * 2**20, reference=reference)
+            max_bytes=(entry.max_mb or cfg.install_max_mb) * 2**20, reference=reference,
+            lora_of=lora_of, extensions=entry.extensions())
     except install_mod.InstallError as exc:
         return json.dumps({"status": "refused", "error": str(exc)}, ensure_ascii=False, indent=2)
     except Exception as exc:  # network errors and the like
         logger.exception("install_file failed")
         return _fail(exc)[0]
-    if done.civitai_version is not None:
+    if done.civitai_version is not None or repo:
         sources.record(cfg.data_dir, entry.folder, done.name,
-                       civitai_version=done.civitai_version, size=done.size)
+                       civitai_version=done.civitai_version, hf_repo=repo, size=done.size)
     report: dict[str, Any] = {
         "status": "installed", "kind": kind, "folder": entry.folder, "param": entry.param,
         "file": done.name, "size_mb": round(done.size / 2**20, 1),
     }
     try:
-        files = await _client().model_files(entry.folder)
+        files = await _entry_files(entry)
     except ComfyError:
         files = []
     listed = library.file_installed(files, done.name)
     report["listed"] = listed
+    if page is not None:
+        summary = pages.summary(page, _recipe_specs(pkg) if entry.insert is None else None,
+                                accepted=_accepted(pkg))
+        report["page"] = summary
     if video:
         report["package"] = pkg.name
         two = entry.pair is not None or (entry.insert is not None
@@ -1527,6 +1789,12 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
             other = "low" if said == "high" else "high"
             report["pair"] = (f"This is the {said}-noise file. Its {other}-noise half is not "
                               "installed: ask the person for that link too.")
+            sibling = pages.sibling_half(page, said) if page else None
+            if (sibling is not None and page.get("model_id")
+                    and str(sibling.get("id", "")).isdigit()):
+                report["pair"] += (f" On the same Civitai page it is the version "
+                                   f"'{pages.clean(str(sibling.get('name') or ''), 60)}' "
+                                   f"(modelVersionId={int(sibling['id'])}).")
     if reference is not None:
         report["checked_against"] = (reference.name if reference.is_file() else
                                      f"not checked: '{reference.name}' is not installed")
@@ -1534,7 +1802,8 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
         report["next"] = "ComfyUI does not list it yet; call list_library in a moment."
     elif video and entry.insert is None:
         report["next"] = (f'Call use_file(kind="{kind}", name="{done.name}", '
-                          f'package="{pkg.name}") to make it the checkpoint in use.')
+                          f'package="{pkg.name}") when the person wants it as the '
+                          "checkpoint in use: it brings the values its page suggests.")
     elif video:
         report["next"] = (f'Pass {{"name": "{done.name}"}} in `{entry.param}` of a '
                           f"{pkg.name} workflow.")
@@ -1790,29 +2059,60 @@ def _cost(params: dict[str, Any], defaults: dict[str, Any]) -> str | None:
     return f"about {params['steps'] / defaults['steps']:.3g} times the default time per clip"
 
 
+def _break_limits(recipe: dict[str, ParamSpec], merged: dict[str, Any]) -> set[str]:
+    """The values of `merged` that the recipe's caps or the step split refuse."""
+    bad: set[str] = set()
+    if merged.get("high_steps") and merged.get("steps") and merged["high_steps"] >= merged["steps"]:
+        bad.add("high_steps")
+    for key, spec in recipe.items():
+        cap = spec.cap
+        if (cap is not None and isinstance(merged.get(key), (int, float))
+                and merged[key] > cap.max and cap.param in merged
+                and merged[cap.param] != cap.value):
+            bad.add(key)
+    return bad
+
+
 async def _use_recipe_file(pkg: ModelPackage, kind: str, entry: Any, name: str | None,
                            params: dict[str, Any] | None) -> str:
     """`use_file` for a package of workflows: the file, its low-noise half and the
     values of the recipe it needs, kept as that file's profile."""
     data_dir = settings().data_dir
     workflow_names = ", ".join(f"{pkg.name}.{n}" for n in pkg.workflows())
+    # One file kind is in use at a time: a single-file checkpoint, or the model pair.
+    single = pkg.single_kind()
+    other_kinds = [e for e in pkg.library.values() if e.insert is None and e is not entry]
     if name is None:
         if params:
             return _refuse(["name the file `params` are for"])[0]
-        choices.write(data_dir, pkg.name, entry.param, None)
-        return json.dumps({"status": "ok", "in_use": pkg.params[entry.param].default,
+        # Back to the package's own files: with a single-file kind, every file kind
+        # goes back, or the other one would stay chosen and keep its form.
+        for each in [entry] + (other_kinds if single is not None else []):
+            choices.write(data_dir, pkg.name, each.param, None)
+        model = next((e for e in pkg.library.values() if e.insert is None and not e.single),
+                     None)
+        in_use = _profiled(pkg).params[model.param].default if model else None
+        return json.dumps({"status": "ok", "in_use": in_use,
                            "note": "back to the package's own file and recipe"},
                           ensure_ascii=False, indent=2)
     params = dict(params or {})
     try:
-        files = await _client().model_files(entry.folder)
+        files = await _entry_files(entry)
     except ComfyError as exc:
         return _fail(exc)[0]
     if not library.file_installed(files, name):
         return _fail(ValueError(f"'{name}' is not in ComfyUI's {entry.folder} folder; call "
                                 f"list_library('{kind}', package='{pkg.name}') for the names"))[0]
-    own = {entry.param, entry.pair} - {None}
-    recipe = {key: spec for key, spec in pkg.params.items() if key not in own}
+    page = await _read_page(_page_key(entry.folder, name))
+    if await asyncio.to_thread(_fits, pkg, entry, name, page) == "no":
+        return _refuse([(f"'{name}' is not a {pkg.name} model: its weights or its page "
+                         "say it was made for another one")])[0]
+    form = pkg.single_form() if entry.single else pkg
+    applies = {key for wf in form.workflows() for key in form.workflow_params(wf)}
+    files_params = {p for e in pkg.library.values() if e.insert is None
+                    for p in (e.param, e.pair) if p}
+    recipe = {key: spec for key, spec in pkg.params.items()
+              if key not in files_params and key in applies}
     defaults = {key: spec.default for key, spec in recipe.items()}
     problems: list[str] = []
     prior = profiles.read(data_dir, pkg.name, name)
@@ -1838,10 +2138,15 @@ async def _use_recipe_file(pkg: ModelPackage, kind: str, entry: Any, name: str |
         elif not isinstance(low, str) or not library.file_installed(files, low):
             problems.append(f"low: '{low}' is not in ComfyUI's {entry.folder} folder")
         profile["low"] = low
+    excerpt = None
     if prior:
         profile.update(params=dict(prior["params"]), source=prior.get("source", "given"))
     elif name != pkg.params[entry.param].default:
-        profile["params"] = profiles.suggest(name, recipe)
+        if page is not None:
+            excerpt = pages.summary(page, recipe)
+            profile["params"] = dict(excerpt.pop("suggested", {}))
+        if not profile["params"]:
+            profile["params"] = profiles.suggest(name, recipe)
     unknown = sorted(set(params) - set(recipe))
     if unknown:
         problems.append(f"params has no value named {', '.join(unknown)}. The values: "
@@ -1858,21 +2163,46 @@ async def _use_recipe_file(pkg: ModelPackage, kind: str, entry: Any, name: str |
         profile["source"] = "given"
     profile["params"] = {k: v for k, v in profile["params"].items()
                          if k in recipe and v != defaults[k]}
+    if profile["source"] == "suggested":
+        # A suggestion that the package's own limits refuse is left out, not refused:
+        # the caller gave nothing wrong.
+        left_out = _break_limits(recipe, {**defaults, **profile["params"]})
+        for key in left_out:
+            profile["params"].pop(key, None)
+        if left_out and excerpt is not None:
+            excerpt.setdefault("dropped", []).extend(sorted(left_out))
     merged = {**defaults, **profile["params"]}
     if merged.get("high_steps") and merged.get("steps") and merged["high_steps"] >= merged["steps"]:
         problems.append(f"high_steps ({merged['high_steps']}) must be fewer than steps "
                         f"({merged['steps']})")
+    for key, spec in recipe.items():
+        cap = spec.cap
+        if (cap is not None and isinstance(merged.get(key), (int, float))
+                and merged[key] > cap.max and cap.param in merged
+                and merged[cap.param] != cap.value):
+            problems.append(f"{key}: {merged[key]:g} is more than {cap.max:g} while "
+                            f"{cap.param} is not {cap.value}. " + (cap.help or ""))
     if problems:
         return _refuse(problems)[0]
     profiles.write(data_dir, pkg.name, name, profile)
     choices.write(data_dir, pkg.name, entry.param, name)
+    for other in other_kinds if single is not None else []:
+        choices.write(data_dir, pkg.name, other.param, None)
     report: dict[str, Any] = {"status": "ok", "in_use": name}
+    if entry.single:
+        report["form"] = ("single-file checkpoint: one model, its own text encoder and VAE, "
+                          "no speed LoRA. Only low-noise LoRAs apply.")
+    if entry.loaders and "." + name.rsplit(".", 1)[-1].lower() in entry.loaders:
+        loader = entry.loaders["." + name.rsplit(".", 1)[-1].lower()]
+        report["loader"] = loader.class_type
     if entry.pair:
         report["low"] = profile["low"]
     report.update(params=merged, source=profile["source"],
                   defaults={k: defaults[k] for k in profile["params"]})
     if (cost := _cost(merged, defaults)):
         report["cost"] = cost
+    if excerpt:
+        report["page"] = excerpt
     if not profile["params"]:
         report["note"] = (
             "This file runs with the package's own recipe. If its page gives other steps "
@@ -1881,6 +2211,75 @@ async def _use_recipe_file(pkg: ModelPackage, kind: str, entry: Any, name: str |
     report["next"] = (f"{workflow_names} now use this file and these values. Try a value in "
                       "one run_workflow call before keeping it here with `params`.")
     return json.dumps(report, ensure_ascii=False, indent=2)
+
+
+def _image_profile(pkg: ModelPackage, name: str, params: dict[str, Any] | None,
+                   recipe: dict[str, Any], page: dict | None
+                   ) -> tuple[dict[str, Any] | None, list[str]]:
+    """The values kept with an image model file: the ones given, added to what was
+    kept before. (profile or None when nothing is given, problems). What its page
+    suggests is only reported: page text alone never changes how renders run."""
+    prior = profiles.read(settings().data_dir, pkg.name, name)
+    if not params:
+        return None, []
+    problems: list[str] = []
+    values = dict((prior or {}).get("params") or {})
+    for key, value in params.items():
+        spec = recipe.get(key)
+        if spec is None:
+            problems.append(f"params has no value named {key}. The values: "
+                            + ", ".join(recipe))
+            continue
+        try:
+            values[key] = spec.coerce(value)
+        except ValueError as exc:
+            problems.append(f"{key}: {exc}")
+    return {"params": values, "source": "given"}, problems
+
+
+#: Pages being read in the background.
+_reading: set[asyncio.Task] = set()
+
+
+def _trigger_notes(pkg: ModelPackage, values: dict[str, Any], prompt: str | None) -> list[str]:
+    """For each LoRA a run uses, the words its page says call it up, when the prompt
+    has none of them. Only pages already read: a page not read yet is read in the
+    background, for the next run."""
+    notes: list[str] = []
+    text = (prompt or "").casefold()
+    for entry in pkg.library.values():
+        if entry.insert is None:
+            continue
+        for item in values.get(entry.param) or []:
+            name = item.get("name") if isinstance(item, dict) else None
+            if not isinstance(name, str):
+                continue
+            key = _page_key(entry.folder, name)
+            page = pages.kept(settings().data_dir, key) if key else None
+            if key and page is None:
+                task = asyncio.create_task(_read_page(key))
+                _reading.add(task)
+                task.add_done_callback(_reading.discard)
+                continue
+            # A trigger is a tag or a short phrase: anything longer is prose, left out.
+            words = [w for w in pages.fields((page or {}).get("trained_words") or [])
+                     if len(w.split()) <= 4]
+            if words and not any(w.casefold() in text for w in words):
+                notes.append(f"LoRA {name}: its page gives the words that call it up: "
+                             f"{', '.join(json.dumps(w) for w in words)}. None is in the "
+                             "prompt; add the one that "
+                             f"fits if the LoRA seems to do nothing ({pages.NOTE}).")
+    return notes
+
+
+def _profile_values(pkg: ModelPackage) -> dict[str, Any]:
+    """The values kept with the image model file chosen with `use_file`."""
+    file = next((file for param, file in _chosen(pkg).items()), None)
+    if file is None or gen_mod.OPERATION not in pkg.operations:
+        return {}
+    params = pkg.operation(gen_mod.OPERATION).params
+    found = (profiles.read(settings().data_dir, pkg.name, file) or {}).get("params") or {}
+    return {k: v for k, v in found.items() if k in params}
 
 
 @mcp.tool()
@@ -1895,9 +2294,10 @@ async def use_file(kind: str, name: str | None = None, package: str | None = Non
             LoRAs are not chosen this way; pass them in `params` per render.
         name: A file name exactly as `list_library` returns it. Omit to reset.
         package: The model the file belongs to, when get_guide listed more than one.
-        params: Video packages only: the values of the recipe this file needs, only
-            the ones to change, such as {"steps": 6, "speed_lora": 0}. They are kept
-            with the file.
+        params: The values this file needs, only the ones to change, such as
+            {"steps": 6, "speed_lora": 0} for a video checkpoint or {"steps": 30,
+            "cfg": 4} for an image model. They are kept with the file. Without them,
+            the values its page or its name suggest are kept.
     """
     try:
         pkg = _named(package) if package in packages() else await resolve(package)
@@ -1912,9 +2312,6 @@ async def use_file(kind: str, name: str | None = None, package: str | None = Non
             return _fail(ValueError(f"'{kind}' is not chosen once for all runs; pass it in "
                                     f"`{entry.param}` on each run_workflow call"))[0]
         return await _use_recipe_file(pkg, kind, entry, name, params)
-    if params:
-        return _fail(ValueError("`params` is for a video package; an image model's values "
-                                "go in `params` of render"))[0]
     spec = pkg.operation(gen_mod.OPERATION).params.get(entry.param)
     if entry.insert is not None or spec is None:
         return _fail(ValueError(f"'{kind}' is not chosen once for all renders; pass it in "
@@ -1927,15 +2324,37 @@ async def use_file(kind: str, name: str | None = None, package: str | None = Non
                            "in_use": active.operation(gen_mod.OPERATION).params[entry.param].default,
                            "note": "back to the package default"}, ensure_ascii=False, indent=2)
     try:
-        files = await _client().model_files(entry.folder)
+        files = await _entry_files(entry)
     except ComfyError as exc:
         return _fail(exc)[0]
     if not library.file_installed(files, name):
         return _fail(ValueError(f"'{name}' is not in ComfyUI's {entry.folder} folder; call "
                                 f"list_library('{kind}') for the installed names"))[0]
+    page = await _read_page(_page_key(entry.folder, name))
+    if await asyncio.to_thread(_fits, pkg, entry, name, page) == "no":
+        return _fail(ValueError(f"'{name}' is not a {pkg.name} model: its weights or its "
+                                "page say it was made for another one"))[0]
+    recipe = _recipe_specs(pkg)
+    profile, problems = _image_profile(pkg, name, params, recipe, page)
+    if problems:
+        return _refuse(problems)[0]
     choices.write(data_dir, pkg.name, entry.param, name)
     report = {"status": "ok", "param": entry.param, "in_use": name, "default": spec.default,
               "note": "every render now uses this file unless params say otherwise"}
+    if profile is not None:
+        profiles.write(data_dir, pkg.name, name, profile)
+        if profile["params"]:
+            report["values"] = profile["params"]
+            report["source"] = profile["source"]
+    if page is not None:
+        summary = pages.summary(page, recipe)
+        if "suggested" in summary and profile is None:
+            summary["how"] = ("the page suggests these values; pass them as params to "
+                              "keep them for this file, after the person agrees")
+        elif "suggested" in summary:
+            summary.pop("suggested")
+        if summary:
+            report["page"] = summary
     active, source = await active_package(package=pkg.name)
     also = {k: v for k, v in pkg.variants[active.variant].params.items()
             if k != entry.param} if source == "file" else {}

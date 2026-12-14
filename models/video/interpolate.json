@@ -5,6 +5,6 @@
   "6": {"class_type": "PrimitiveInt", "inputs": {"value": 2}, "_meta": {"title": "multiplier"}},
   "4": {"class_type": "FrameInterpolate", "inputs": {"interp_model": ["3", 0], "images": ["2", 0], "multiplier": ["6", 0]}},
   "5": {"class_type": "ComfyMathExpression", "inputs": {"expression": "a * b", "values.a": ["2", 2], "values.b": ["6", 0]}, "_meta": {"title": "frames a second"}},
-  "7": {"class_type": "CreateVideo", "inputs": {"images": ["4", 0], "fps": ["5", 0]}},
+  "7": {"class_type": "CreateVideo", "inputs": {"images": ["4", 0], "fps": ["5", 0], "audio": ["2", 1]}},
   "8": {"class_type": "SaveVideo", "inputs": {"video": ["7", 0], "filename_prefix": "video/arthouse", "format": "mp4", "format.codec": "h264"}}
 }
