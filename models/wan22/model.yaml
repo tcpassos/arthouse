@@ -157,9 +157,12 @@ operations:
   # First and last frame (ComfyUI's WanFirstLastFrameToVideo, the same six files as
   # image_to_video): the image is both the clip's first frame and its last, and the
   # last is then left out, so the clip repeats with no held frame where it starts
-  # over. Not measured on a pod yet. ComfyUI's own template for this node runs without
-  # the speed LoRA (20 steps, cfg 4) and says the LoRA costs motion; with the same
-  # image at both ends that is where a clip could come out nearly still.
+  # over. Measured on a pod (14/12/2026, A40, 640x640, 5 s): loop with the recipe
+  # here in 164 s, moving (blink, head tilt, feathers); without the speed LoRA (20
+  # steps, cfg 4, as ComfyUI's own template runs this node) 657 s and moving less, so
+  # the LoRA stays. Where it starts over, the last frame is a little softer than the
+  # first, which is the image itself; the pose matches. first_last in 246 s, from a
+  # bird standing to the same bird in flight, clean.
   loop:
     workflow: loop.json
     single: loop_single.json
