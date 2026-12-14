@@ -550,7 +550,9 @@
       "operations": [
         "extend",
         "extend_svi",
-        "image_to_video"
+        "first_last",
+        "image_to_video",
+        "loop"
       ],
       "library": [
         "checkpoint",

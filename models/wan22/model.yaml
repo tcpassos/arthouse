@@ -154,6 +154,47 @@ operations:
         max: 5
         help: One call adds up to 5 seconds. Run it again on the result for more.
     output: {node: "21", type: video}
+  # First and last frame (ComfyUI's WanFirstLastFrameToVideo, the same six files as
+  # image_to_video): the image is both the clip's first frame and its last, and the
+  # last is then left out, so the clip repeats with no held frame where it starts
+  # over. Not measured on a pod yet. ComfyUI's own template for this node runs without
+  # the speed LoRA (20 steps, cfg 4) and says the LoRA costs motion; with the same
+  # image at both ends that is where a clip could come out nearly still.
+  loop:
+    workflow: loop.json
+    single: loop_single.json
+    description: >-
+      A clip that starts and ends on the same image, made to play over and over
+      without a jump.
+    slots: {positive: "9.text", negative: "10.text", seed: "17.noise_seed"}
+    params:
+      image: {slot: "11.image", type: image, required: true}
+      seconds:
+        slot: "14.value"
+        default: 5
+        min: 3
+        max: 5
+        help: Length of the loop. Below 3 seconds it barely moves.
+    output: {node: "21", type: video}
+  first_last:
+    workflow: first_last.json
+    single: first_last_single.json
+    description: A clip that starts at one image and ends at another, moving between them.
+    slots: {positive: "9.text", negative: "10.text", seed: "17.noise_seed"}
+    params:
+      image: {slot: "11.image", type: image, required: true}
+      end_image:
+        slot: "64.image"
+        type: image
+        required: true
+        help: The clip's last frame. It takes the first image's size, cut from its middle.
+      seconds:
+        slot: "14.value"
+        default: 5
+        min: 2
+        max: 5
+        help: Length of the clip.
+    output: {node: "21", type: video}
   # SVI 2.0 Pro: the clip is made from the video's first frame (what things look
   # like) and its last frames (how they move), with the SVI LoRA pair on both models,
   # so a long video made clip by clip keeps its faces and colours. A clip is 81 frames

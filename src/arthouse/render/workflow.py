@@ -243,7 +243,14 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
         given = inputs.get(key)
         if spec.type in ("image", "video"):
             if given is None and spec.required:
-                found = recent(spec.type)
+                # An image another input of this call already takes is not offered
+                # again: each image input asks for a picture of its own. (The same
+                # video twice is fine: join can repeat one.)
+                taken = {v for other, o in specs.items() if other != key and o.type == "image"
+                         for v in (inputs.get(other), values.get(other))}
+                if spec.type != "image":
+                    taken = set()
+                found = [g for g in recent(spec.type) if g not in taken]
                 if len(found) == 1:
                     values[key] = found[0]
                     problems.append(f"{key} is required: {describe(key, spec)}")
@@ -251,6 +258,8 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
                     problems.append(
                         f"{key} is required: {describe(key, spec)}. "
                         + ("Ask the person which one." if found else
+                           f"It takes a {spec.type} of its own: make or import one first."
+                           if taken & set(recent(spec.type)) else
                            f"There is no {spec.type} yet: make or import one first."))
                 continue
             if given is None:
@@ -293,6 +302,12 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
         if note:
             notes.append(note)
 
+    images_given = [key for key, spec in specs.items() if spec.type == "image" and key in values]
+    for i, key in enumerate(images_given):
+        for other in images_given[i + 1:]:
+            if values[key] == values[other]:
+                problems.append(f"{key} and {other} are the same image, {values[key]}: "
+                                "this workflow takes two different ones")
     for key, spec in specs.items():
         if spec.like and key in values and spec.like in values:
             mine, other = lookup(values[key]), lookup(values[spec.like])
