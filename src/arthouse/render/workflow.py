@@ -109,7 +109,7 @@ def describe(name: str, spec: ParamSpec) -> str:
     if spec.type in ("image", "video"):
         what = f"the generation_id of {'an image' if spec.type == 'image' else 'a video'}"
     elif spec.allowed:
-        what = "one of " + ", ".join(spec.allowed)
+        what = "one of " + ", ".join(str(one) for one in spec.allowed)
     elif spec.min is not None and spec.max is not None:
         what = f"{spec.type} from {spec.min:g} to {spec.max:g}"
     elif spec.min is not None:
@@ -150,6 +150,10 @@ def value_of(name: str, spec: ParamSpec, value: Any) -> tuple[Any, str | None]:
         return value, None
     if spec.type in ("int", "float"):
         number = _number(spec, value)
+        if spec.allowed:
+            if number not in spec.allowed:
+                raise ValueError("it takes one of " + ", ".join(str(one) for one in spec.allowed))
+            return number, None
         limit = (spec.min if spec.min is not None and number < spec.min
                  else spec.max if spec.max is not None and number > spec.max else None)
         if limit is None:
@@ -581,7 +585,9 @@ def expected_seconds(generations_dir: Path, gen: Generation) -> float | None:
         if (other is None or other.finished_at is None or other.status != "done"
                 or (other.model, other.workflow, other.comfyui_url)
                 != (gen.model, gen.workflow, gen.comfyui_url)
-                or _model_files(other) != _model_files(gen)):
+                or _model_files(other) != _model_files(gen)
+                # A larger picture takes far longer: 720 against 480, say.
+                or other.params.get("resolution") != gen.params.get("resolution")):
             continue
         if best is None or other.finished_at > best.finished_at:
             best = other

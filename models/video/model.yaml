@@ -2,9 +2,19 @@
 # piece of it, or two joined.
 #
 # The graphs use ComfyUI's own nodes only (v0.47 or newer). `interpolate` needs one
-# 22 MB file (RIFE v4.26). `upscale` needs SeedVR2 3B in fp8 and its VAE (3.9 GB) and
-# follows the layout of ComfyUI's own SeedVR2 template: one step, no prompt. `trim`
-# and `join` need no model.
+# 22 MB file (RIFE v4.26), and FILM (69 MB) when `model` names it. `upscale` needs
+# SeedVR2 3B in fp8 and its VAE (3.9 GB) and follows the layout of ComfyUI's own
+# SeedVR2 template: one step, no prompt, with 6 latent frames shared where the video
+# is cut into pieces that fit the card, so the pieces cross-fade instead of jumping.
+# Beside the chat's language model (about 20 GB of an A40) even one 5-second clip
+# at 2x is cut in two: 57 frames a piece, 41 at 1440x1440. `trim` and `join` need
+# no model.
+#
+# Measured on an A40 beside the chat (14/12/2026): upscale of 5 seconds from
+# 640x640 to 1280x1280 about 135 s, from 960x960 to 1440x1440 about 185 s, ComfyUI
+# near 11 GB; interpolate x2 of 5 seconds at 1440x1440 51 s with RIFE, 88 s with
+# FILM. SeedVR2 3B in fp16 took the same time and looked the same as fp8 (frames
+# within about 40 dB), and VAE tiles of 128 frames instead of 64 changed nothing.
 #
 # Run end to end on ComfyUI v0.47.1 with a 48 GB card, on 576x736 clips from wan22:
 # trim and join take about 10 seconds, interpolate 34 seconds for 5 seconds of video,
@@ -32,6 +42,13 @@ operations:
         min: 2
         max: 4
         help: How many times the frames a second. 2 turns 16 into 32.
+      # RIFE is quick; FILM (69 MB, ComfyUI's own loader takes it too) is slower and
+      # makes fewer smears where things move far between two frames.
+      model:
+        slot: "3.model_name"
+        default: rife_v4.26.safetensors
+        allowed: [rife_v4.26.safetensors, film_net_fp16.safetensors]
+        help: "rife_v4.26.safetensors is quick. film_net_fp16.safetensors is slower and better where things move fast."
     output: {node: "8", type: video}
   upscale:
     workflow: upscale.json

@@ -8,10 +8,18 @@ them takes a prompt: they change nothing in the scene.
 - `video.join`: puts two videos one after the other. `wan22.extend` already returns
   the whole video; join is for clips made apart.
 - `video.interpolate`: for a video that looks choppy. Wan makes 16 frames a second;
-  this makes 32. It adds no detail.
+  this makes 32. It adds no detail. `model` picks the interpolator: RIFE (the
+  default) is quick; FILM takes about 1.7 times as long and can smear less where
+  things move fast between two frames. Try FILM when the person sees ghosts or smears on fast motion.
 - `video.upscale`: a larger, sharper picture. It is the slowest of the four: about
-  half a minute for each second of video.
+  half a minute for each second of video. It invents the detail it adds, so the
+  smaller the source, the more it makes up: a clip made at 720 with `wan22`'s
+  `resolution` needs only `scale` 1.5 for 1080p, and looks better than a 480 clip
+  upscaled 2x. Keep `scale` 3 for small sources.
 
-Order matters. Trim and join first. Interpolate and upscale come last, once the
-person is happy with the video: a video with more frames a second cannot be
-continued with `wan22.extend`. Offer them; do not run them on every clip.
+Order matters: trim and join first, then upscale, then interpolate, last of all.
+Upscaling an interpolated video does twice the work and gives the frames that
+interpolation made up a different detail from the real ones, which flickers.
+Run them once the person is happy with the video: a video with more frames a
+second cannot be continued with `wan22.extend`. Offer them; do not run them on
+every clip.

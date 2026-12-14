@@ -26,7 +26,7 @@ base_models:
 
 # Not measured: 24 GB is where the fp8 files are said to run; the volume holds the
 # 40.5 GB of files with room for LoRAs.
-# Measured on a 48 GB card: ComfyUI peaks near 17 GB for 5 seconds at 576x736, and
+# Measured on a 48 GB card: ComfyUI peaks near 17 GB for 5 seconds at 576x736 (480), and
 # the six files of image_to_video and extend take 38 GB.
 requirements:
   min_vram_gb: 24
@@ -133,6 +133,16 @@ operations:
     slots: {positive: "9.text", negative: "10.text", seed: "17.noise_seed"}
     params:
       image: {slot: "11.image", type: image, required: true}
+      # 480 is the 0.4 MP the package always made (576x736 for a 4:5 image); 720 is
+      # about 0.88 MP (1280x720 at 16:9), the other size Wan 2.2 was trained at.
+      # Measured on an A40 (14/12/2026), 5 seconds from a square image with the fp8
+      # pair: 480 (640x640) 118 s, ComfyUI peaking near 16 GB; 720 (960x960) 275 s,
+      # near 19 GB.
+      resolution:
+        slot: "60.value"
+        default: 480
+        allowed: [480, 720]
+        help: "480 for a draft or a quick try; 720 for a final clip, with real detail, at about 2.3 times the time."
       seconds:
         slot: "14.value"
         default: 5
