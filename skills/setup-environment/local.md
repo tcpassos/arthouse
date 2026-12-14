@@ -15,12 +15,15 @@ Do not search the disk for it, and do not install ComfyUI yourself.
 
 ## 2. Download the models into it
 
-Use the package's base config (the `comfyforge_config` path from `check_environment`),
-plus any extras the user asked for, exactly as in the cloud path but without publishing:
+When arthouse runs on the same computer with `ARTHOUSE_COMFYUI_MODELS_DIR` set to
+ComfyUI's `models` folder, `install_package` downloads a package's model files and
+custom nodes itself: call it without `confirm`, tell the user the size, and confirm only
+after they agree. Otherwise, download the package's base config (the
+`comfyforge_config` path from `check_environment`) with comfyforge:
 
 ```
-npx comfyforge fetch <config> --out <ComfyUI base directory> --status
-npx comfyforge fetch <config> --out <ComfyUI base directory>
+npx --yes comfyforge@1 fetch <config> --out <ComfyUI base directory> --status
+npx --yes comfyforge@1 fetch <config> --out <ComfyUI base directory>
 ```
 
 `--status` first shows what is already there; the second command downloads only what
@@ -31,11 +34,12 @@ A gated model needs `HF_TOKEN` in the user's environment, and a Civitai one need
 
 ## 3. Custom nodes
 
-`comfyforge fetch` downloads models and workflows, not custom nodes, and arthouse installs
-none. Most of what a package uses comes with ComfyUI itself; the few custom nodes it
-needs are the `nodes` of its config, each a repository at a `ref`, sometimes only a
-`subdir` of it. A package's custom nodes usually serve one way of following an image,
-not plain rendering: leave them until `check_environment` (step 4) says one is missing.
+`comfyforge fetch` downloads models and workflows, not custom nodes; `install_package`
+and `install_node` do install them, when arthouse shares a disk with ComfyUI. Most of
+what a package uses comes with ComfyUI itself; the few custom nodes it needs are the
+`nodes` of its config, each a repository at a `ref`, sometimes only a `subdir` of it. A
+package's custom nodes usually serve one way of following an image, not plain rendering:
+leave them until `check_environment` (step 4) says one is missing.
 
 ## 4. Connect and prove it
 
@@ -51,8 +55,9 @@ The user starts ComfyUI. Then:
      Installing something will not help.
    - **A custom node provides it**, with its `url`, `ref` and `subdir`. Tell the user
      what it is and where it comes from, and ask before installing: it is someone
-     else's code running on their machine. With their yes, and a shell on the machine
-     that runs ComfyUI, install it yourself; otherwise give them these steps.
+     else's code running on their machine. With their yes, install it with
+     `install_node` when arthouse shares a disk with ComfyUI, or yourself with a
+     shell on the machine that runs ComfyUI; otherwise give them these steps.
      1. Ask for the ComfyUI folder if you do not have it (never search the disk).
      2. Clone the repository at that `ref` and put it in `custom_nodes`. With a
         `subdir`, only that folder goes there (clone elsewhere, copy the folder),

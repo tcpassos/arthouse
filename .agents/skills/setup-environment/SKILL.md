@@ -1,9 +1,9 @@
 ---
 name: setup-environment
-description: Get a ComfyUI ready for arthouse to render with, and put it away afterwards. Use when the user asks to set up, prepare, start, launch, stop or shut down the image-generation environment or a GPU pod; when they want to add a model or LoRA to it; or when they ask for an image and arthouse's check_environment says no ComfyUI is ready.
+description: Point arthouse at a ComfyUI that already exists and prove it renders. Use when the user gives the address of a ComfyUI, wants to render with a ComfyUI on their own computer, or asks for an image and arthouse's check_environment says no ComfyUI is ready. Bringing up a cloud GPU pod is the deploy-comfyui skill's job.
 ---
 
-# Set up the rendering environment
+# Connect arthouse to a ComfyUI
 
 The procedure lives in one place, shared by every agent. Read and follow
 [skills/setup-environment/SKILL.md](../../../skills/setup-environment/SKILL.md),

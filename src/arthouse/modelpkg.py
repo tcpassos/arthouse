@@ -474,7 +474,7 @@ class Instruct(BaseModel):
 
 class Requirements(BaseModel):
     """What a machine needs to run this model. Read by whoever provisions one (the
-    setup-environment skill), so it never has to guess sizes for a model."""
+    comfyforge plugin, through models/index.json), so it never has to guess sizes."""
     model_config = ConfigDict(extra="forbid")
     min_vram_gb: int = Field(gt=0)
     container_disk_gb: int = Field(gt=0)

@@ -15,8 +15,8 @@ As partes:
 
 - um **servidor MCP** em Python (stdio ou HTTP), com dezesseis ferramentas para o agente;
 - as **skills**: `generate-image` (do pedido à imagem), `generate-video` (vídeo a partir
-  de uma imagem), `setup-environment` (preparar e desligar o ComfyUI, local ou num pod
-  do Runpod), e `civitai` e `huggingface` (buscar arquivos nesses sites);
+  de uma imagem), `setup-environment` (conectar o arthouse a um ComfyUI que já existe,
+  local ou por endereço; criar pod é do plugin [comfyforge-plugin](https://github.com/tcpassos/comfyforge-plugin)), e `civitai` e `huggingface` (buscar arquivos nesses sites);
 - os **pacotes de modelo** em `models/`: `anima`, `krea2` (imagem), `wan22` (vídeo) e
   `video` (acabamento de vídeo).
 
@@ -1068,6 +1068,13 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       são lidas primeiro. Para o Rapid v9 sai 4 passos, cfg 1, euler_a/beta.
     - Revisado por agentes Fable (plano e código), 418 testes.
 
+60. **Setup saiu do arthouse** (14/12/2026, decisão do Tiago). Criar, ligar e desligar
+    pod, montar e publicar o config e as regras de preço e token foram para o plugin
+    público [comfyforge-plugin](https://github.com/tcpassos/comfyforge-plugin) (skill
+    `deploy-comfyui`, lê `models/index.json` numa tag fixa em `catalog.mjs`). A skill
+    `setup-environment` do arthouse ficou só com conectar a um ComfyUI que já existe
+    (endereço ou local), instalar o que falta no mesmo disco e o render de teste.
+
 ## 6. O que falta
 
 ### Depende de decisão sua
@@ -1105,9 +1112,10 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
    dataset `Sn0w123/booru-characters` do mcp-danbooru é MIT; as descrições do wiki
    usadas no `suggest_tags` são CC-BY-SA-4.0, com crédito no README dele.
 6. **`.gitattributes` com LF** no arthouse, para não repetir o problema do Docker.
-7. **Contorno do entrypoint na skill `setup-environment`.** A imagem publicada já tira
-   o CRLF do entrypoint no build, então o contorno de `troubleshooting.md` deve estar
-   sobrando. Confirmar com um pod novo antes de remover.
+7. **Contorno do entrypoint (CRLF).** Saiu junto com a parte de pod da skill
+   `setup-environment` (14/12): a `latest` publicada em 14/12 foi construída com o
+   Dockerfile que tira o CRLF (commit de 01/12). Se um pod novo entrar em loop com
+   `exec /usr/local/bin/comfy-entrypoint failed`, o contorno volta no plugin comfyforge.
 8. **Pontos fracos conhecidos**: a busca de tags é por palavras, não por significado; a
    roupa das fichas é genérica para vários personagens; o negativo não tem efeito com o
    Anima-Turbo em CFG 1.

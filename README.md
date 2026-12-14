@@ -23,7 +23,7 @@ image has driven them from plain requests, including installing a missing model 
 from the chat. Each guide was corrected from those renders, but only a limited set of
 prompts has been tried. Video with sound (LTX 2.5) is experimental.
 
-## The four repositories
+## The repositories
 
 arthouse is the engine. Three other repositories turn it into something a person can
 start with a few clicks:
@@ -32,7 +32,8 @@ start with a few clicks:
 |---|---|---|
 | [arthouse](https://github.com/tcpassos/arthouse) (this one) | The engine | The MCP server, the skills and the model packages (`models/`). Also a Claude Code plugin on its own. |
 | [comfyui-docker](https://github.com/tcpassos/comfyui-docker) | The images | `tcpassos/comfyui-cloud`, ComfyUI ready for a cloud GPU, which installs the models and custom nodes of a `config.json` (`CONFIG_URL`) on boot. In [`chat/`](https://github.com/tcpassos/comfyui-docker/tree/master/chat), `tcpassos/comfyui-cloud-chat`: the same plus Open WebUI, a local LLM (llama-server) and arthouse, installed on boot at the version in `ARTHOUSE_REF`. |
-| [comfyforge](https://github.com/tcpassos/comfyforge) | Configuration and deploy | A CLI (`npx comfyforge`) and the site [comfyforge.app](https://comfyforge.app): build the `config.json` of a machine (models, custom nodes, workflows), publish it as a URL for `CONFIG_URL`, or bake it into an image. Its chat assistant card reads `models/index.json` from this repository. |
+| comfyforge ([npm](https://www.npmjs.com/package/comfyforge), [site](https://comfyforge.app)) | Configuration | A CLI (`npx comfyforge`) and the site [comfyforge.app](https://comfyforge.app): build the `config.json` of a machine (models, custom nodes, workflows), publish it as a URL for `CONFIG_URL`, or bake it into an image. Its chat assistant card reads `models/index.json` from this repository. |
+| [comfyforge-plugin](https://github.com/tcpassos/comfyforge-plugin) | Deploy (optional) | An agent plugin that brings up a cloud GPU pod with the models of the packages picked from `models/index.json` (comfyforge builds and publishes the config, Runpod's tools create the pod) and hands its address to arthouse. Not needed when a ComfyUI already exists. |
 | [mcp-canvas](https://github.com/tcpassos/mcp-canvas) | The drawing page | The MCP App the chat shows for `mark_area`, `sketch` and `import_image`: a brush to mark an area, a sheet to draw on, a picture of the user's. arthouse depends on it, pinned to a commit in `pyproject.toml`. |
 
 How they meet: on comfyforge.app a person picks the models and gets a config URL (or
@@ -43,8 +44,8 @@ Tags and characters for Anima come from a fifth, separate server,
 [mcp-danbooru-characters](#tags-the-mcp-danbooru-server).
 
 A new arthouse version reaches the others by hand: the chat image's tag on Docker Hub
-and its docs, `ARTHOUSE_REF` in comfyforge's chat assistant card, and the Runpod
-template.
+and its docs, `ARTHOUSE_REF` in comfyforge's chat assistant card, `DEFAULT_REF` in the
+comfyforge plugin's `catalog.mjs` (when packages changed), and the Runpod template.
 
 ## How it fits together
 
@@ -52,7 +53,7 @@ template.
 |---|---|---|
 | Skill | `skills/generate-image/` | The working loop: when to ask, the scene sheet, rendering, comparing, revising. Names no model. |
 | Skill | `skills/generate-video/` | Video from an image: one prompt per clip, showing a clip before continuing it, collecting a slow run. Names no model. Driven by a local LLM in the chat image on a Runpod pod. |
-| Skill | `skills/setup-environment/` | Getting a ComfyUI ready: build and publish the model config, create or start a cloud pod, connect, prove it with a test render, put it away. |
+| Skill | `skills/setup-environment/` | Connecting arthouse to a ComfyUI (an address, or one on the user's computer), installing what a model lacks, proving it with a test render. Bringing up a cloud pod is the [comfyforge plugin](https://github.com/tcpassos/comfyforge-plugin)'s job. |
 | Skills | `skills/civitai/`, `skills/huggingface/` | Searching Civitai and Hugging Face for LoRAs and model versions, through their own MCP servers. See [Searching](#searching-civitai-and-hugging-face). |
 | Model package | `models/<name>/` | `guide.md` (how to prompt this model), `model.yaml` (slots, sizes, params), and the workflows. |
 | Server | `src/arthouse/` | Loads the package, fills the workflow's slots, talks to ComfyUI over HTTP, stores generations. |

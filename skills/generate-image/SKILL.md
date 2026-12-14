@@ -152,8 +152,9 @@ are kept with that file.
 - Status `error` or `failed`: read the message. If changing your inputs can fix it,
   fix and retry once. If it is about ComfyUI, missing nodes or models, call
   `check_environment` and tell the user what it found. Do not retry blindly.
-- No ComfyUI is reachable at all: that is the `setup-environment` skill's job. Use it,
-  then come back here.
+- No ComfyUI is reachable at all: call `check_environment` and tell the user what it
+  reported. If they have another ComfyUI, `connect` to the address they give you.
+  Where the `setup-environment` skill is available, use it. Then come back here.
 
 ## 6. Look, compare, and fix
 
