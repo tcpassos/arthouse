@@ -34,6 +34,69 @@ def _needs(pkg: ModelPackage) -> dict:
     return needs
 
 
+def _key(model: dict) -> str:
+    """Where a config entry lands: its folder and file name, as comfyforge keys it."""
+    folder = (model.get("category") or model.get("path") or "").strip("/")
+    name = model.get("filename") or model["url"].split("?")[0].split("#")[0].rsplit("/", 1)[-1]
+    return f"{folder}/{name}"
+
+
+def _default(pkg: ModelPackage, param: str) -> str | None:
+    """The file a param uses when nothing else is chosen."""
+    op = pkg.operations.get("generate")
+    spec = (op.params if op is not None and param in op.params else pkg.params).get(param)
+    default = spec.default if spec is not None else None
+    return default if isinstance(default, str) else None
+
+
+def _main(pkg: ModelPackage) -> list[dict]:
+    """The kinds of file that make up the package's model, which a person may replace
+    with a file of their own (a fine-tune, a merged checkpoint). LoRAs are not here:
+    they add to the model instead of replacing it.
+
+    `replaces` are the package's own files that one of these makes unnecessary: a
+    kind's default files, and for a single-file checkpoint those of the model it
+    stands in for (its text encoder and VAE stay: the package's other forms use
+    them). comfyforge leaves them out of the config while the person's file is
+    chosen, and marks that file with `role: arthouse:<package>.<param>`."""
+    kinds = {kind: entry for kind, entry in pkg.library.items() if entry.insert is None}
+    model_files = [f"{e.folder}/{f}" for e in kinds.values() if not e.single
+                   for p in (e.param, e.pair) if p and (f := _default(pkg, p))]
+    main = []
+    for kind, entry in kinds.items():
+        own = [f"{entry.folder}/{f}" for p in (entry.param, entry.pair)
+               if p and (f := _default(pkg, p))]
+        main.append({
+            "kind": kind,
+            "param": entry.param,
+            "pair": entry.pair,
+            "single": entry.single,
+            "folder": entry.folder,
+            "extensions": list(entry.extensions()),
+            "loaders": {ext: loader.node.model_dump(exclude_none=True)
+                        for ext, loader in entry.loaders.items() if loader.node},
+            "max_mb": entry.max_mb,
+            "replaces": model_files if entry.single else own,
+        })
+    return main
+
+
+def _identity(pkg: ModelPackage, config: dict | None) -> list[list[str]]:
+    """Sets of files that tell the package is in a config: any set fully present.
+    One per variant (its model files), or every file of a package with no model of
+    its own to choose."""
+    if pkg.variants:
+        return [sorted({f"{pkg.library[k].folder}/{f}" for k, e in pkg.library.items()
+                        if e.insert is None and not e.single
+                        for p in (e.param, e.pair) if p
+                        for f in [pkg.variant_files[v].get(p) or _default(pkg, p)] if f})
+                for v in pkg.variants]
+    own = [m["replaces"] for m in _main(pkg) if not m["single"] and m["replaces"]]
+    if own:
+        return own[:1]
+    return [sorted({_key(m) for m in (config or {}).get("models", [])})] if config else []
+
+
 def build_index(models_dir: Path) -> dict:
     packages = []
     for name in list_packages(models_dir):
@@ -49,6 +112,9 @@ def build_index(models_dir: Path) -> dict:
             "vocabulary": pkg.vocabulary,
         }
         entry.update(_needs(pkg))
+        entry["base_models"] = pkg.base_models.model_dump()
+        entry["main"] = _main(pkg)
+        entry["identity"] = _identity(pkg, entry.get("config"))
         if pkg.variants:
             # The entry's own requirements and config stay the package's, for a
             # reader that does not know variants.

@@ -35,6 +35,7 @@ from arthouse import (
     modelpkg,
     pages,
     profiles,
+    roles,
     sources,
     weights,
 )
@@ -167,9 +168,84 @@ def _is_installed(pkg: ModelPackage, listed: dict[str, list[str]]) -> bool:
                    for param, file in files.items()) for files in candidates)
 
 
+#: Whether the roles of the deploy config are being applied (use_file asks for the
+#: package again, which would apply them again).
+_applying_roles = False
+
+
+async def _apply_roles() -> None:
+    """Make each file the deploy config names for a package's model the one in use,
+    through `use_file`, once ComfyUI lists it (see arthouse.roles). A file not
+    downloaded yet, or a ComfyUI that does not answer, is tried again at the next
+    call; a file `use_file` refuses is logged and not tried again. A package whose
+    roles left the config goes back to its own file, unless the chat chose another
+    one since."""
+    global _applying_roles
+    cfg = settings()
+    todo = roles.pending(cfg.comfyui_config, cfg.data_dir)
+    if _applying_roles or not todo:
+        return
+    _applying_roles = True
+    try:
+        known = packages()
+        for name, files in todo.items():
+            try:
+                if await _apply_package_roles(known.get(name), name, files):
+                    roles.mark(cfg.data_dir, name, files)
+            except ComfyError:
+                continue  # ComfyUI not up yet: tried again at the next call
+            except Exception:  # never let a role break the call that triggered it
+                logger.exception("config role for %s could not be applied", name)
+                roles.mark(cfg.data_dir, name, files)
+    finally:
+        _applying_roles = False
+
+
+async def _apply_package_roles(pkg: ModelPackage | None, name: str,
+                               files: dict[str, str]) -> bool:
+    """Apply one package's roles; {} undoes the ones applied before. False when it
+    has to wait (a file still downloading, ComfyUI busy)."""
+    cfg = settings()
+    if pkg is None:
+        logger.warning("config role for %s: arthouse has no such package", name)
+        return True
+    kinds = {kind: entry for kind, entry in pkg.library.items() if entry.insert is None}
+    if not files:
+        before = roles.applied(cfg.data_dir).get(name, {})
+        chosen = choices.read(cfg.data_dir, name)
+        for kind, entry in kinds.items():
+            if entry.param in before and chosen.get(entry.param) == before[entry.param]:
+                await use_file(kind, None, package=name)
+        return True
+    wanted = {kind: entry for kind, entry in kinds.items()
+              if entry.param in files or (entry.pair and entry.pair in files)}
+    if not wanted:
+        logger.warning("config role for %s names nothing arthouse can use: %s", name, files)
+        return True
+    for entry in wanted.values():
+        listed = await _entry_files(entry)
+        if not all(library.file_installed(listed, files[p])
+                   for p in (entry.param, entry.pair) if p and p in files):
+            return False  # still downloading
+    for kind, entry in wanted.items():
+        # A low-noise half alone goes with the high-noise file in use.
+        high = files.get(entry.param) or choices.read(cfg.data_dir, name).get(entry.param) \
+            or (pkg.params.get(entry.param).default if pkg.params.get(entry.param) else None)
+        low = files.get(entry.pair) if entry.pair else None
+        result = json.loads(await use_file(kind, high, package=name,
+                                           params={"low": low} if low else None))
+        if result.get("kind") == "ComfyError":
+            return False
+        if result.get("status") != "ok":
+            logger.warning("config role %s.%s = %s not applied: %s", name, entry.param, high,
+                           result.get("error") or result.get("problems"))
+    return True
+
+
 async def available() -> list[str] | None:
     """Names of the packages whose model ComfyUI has installed, in the order arthouse
     lists them. None when ComfyUI cannot be asked."""
+    await _apply_roles()
     known = image_packages()
     listed = await _listed({folder for pkg in known.values()
                             for folder in pkg.file_folders().values()})
@@ -181,6 +257,7 @@ async def available() -> list[str] | None:
 async def resolve(name: str | None) -> ModelPackage:
     """The package a call is about: the one it names, else the only one there is, else
     the only one installed in ComfyUI. Otherwise the caller has to choose."""
+    await _apply_roles()
     known = image_packages()
     if name is not None or len(known) <= 1:
         return package(name)

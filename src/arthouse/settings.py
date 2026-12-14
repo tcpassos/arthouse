@@ -56,6 +56,9 @@ class PluginSettings:
     #: Used after a custom node is installed. Unset, arthouse asks ComfyUI-Manager when
     #: ComfyUI has it, and otherwise tells the person to restart ComfyUI.
     comfyui_restart: str = ""
+    #: The config.json ComfyUI's files were installed from, for the files it names in
+    #: place of a package's own (see arthouse.roles). Unset, there are none.
+    comfyui_config: Path | None = None
 
     @property
     def images_dir(self) -> Path:
@@ -82,4 +85,5 @@ def load_settings() -> PluginSettings:
         comfyui_output_dir=_optional_path("ARTHOUSE_COMFYUI_OUTPUT_DIR"),
         install_max_mb=int(os.environ.get("ARTHOUSE_INSTALL_MAX_MB", "8192")),
         comfyui_restart=os.environ.get("ARTHOUSE_COMFYUI_RESTART", "").strip(),
+        comfyui_config=_optional_path("ARTHOUSE_COMFYUI_CONFIG"),
     )

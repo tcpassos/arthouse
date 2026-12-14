@@ -72,7 +72,7 @@ missing and what could carry it.
 | `krea2` | Krea 2 | Generate photos, illustrations and designs from a plain description, with text in the image and style LoRAs | tested | 16 GB (12 GB with `krea2_turbo_nvfp4.safetensors`) |
 | `wan22` | Wan 2.2 | Video from an image, in clips of up to 5 seconds that can be continued clip by clip | tested | 24 GB (ComfyUI peaked near 17 GB on a 48 GB card) |
 | `ltx25` | LTX 2.5 | Video with sound (speech, music, effects) from an image, up to 10 seconds in one call | experimental | 32 GB (not measured) |
-| `video` | Video finishing | Makes a finished video smoother or larger, cuts a piece of it, and joins two | tested | 12 GB (ComfyUI peaked near 11 GB on a 48 GB card) |
+| `video` | Video tools | Smooths, upscales, cuts and joins videos, made here or uploaded | tested | 12 GB (ComfyUI peaked near 11 GB on a 48 GB card) |
 
 A package can name more than one file of its model (`variants` in `model.yaml`), each
 with the param defaults and the requirements that go with that file. A variant is named
