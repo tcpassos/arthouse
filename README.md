@@ -170,7 +170,9 @@ All through environment variables.
 A ComfyUI reachable from the internet (a cloud pod behind a proxy URL) lets anyone
 with the address queue workflows and run custom-node code on that machine. Put it
 behind a proxy that checks a credential, and give arthouse the same credential in
-`ARTHOUSE_COMFYUI_AUTH`. Keep it in your environment, not in chat or in a committed file.
+`ARTHOUSE_COMFYUI_AUTH`. The `tcpassos/comfyui-cloud` image does this by default: its
+port asks for `Authorization: Bearer <token>`, where the token is the pod's
+`COMFYUI_TOKEN` (on Runpod, best a secret: `{{ RUNPOD_SECRET_comfyui_token }}`). Keep it in your environment, not in chat or in a committed file.
 arthouse sends the credential only over HTTPS, or over plain HTTP to this machine.
 
 arthouse waits for renders by polling with short requests, so proxies that cut long

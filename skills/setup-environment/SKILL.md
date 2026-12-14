@@ -107,6 +107,9 @@ price you read and go ahead.
 - image `tcpassos/comfyui-cloud:latest`, CUDA floor 13.0
 - env `CONFIG_URL` = the published URL, and `INSTALL_SAGE=false` unless the user's
   workflow needs SageAttention
+- env `COMFYUI_TOKEN` = the literal text `{{ RUNPOD_SECRET_comfyui_token }}`. Runpod
+  puts the user's secret in its place when the pod starts, so the token never passes
+  through you. See "ComfyUI's token" below for what the user sets up once
 - port `8188/http` only
 - container disk and a persistent volume at `/workspace`, sized from step 3
 - the temporary entrypoint workaround from [troubleshooting.md](troubleshooting.md),
@@ -114,6 +117,25 @@ price you read and go ahead.
 
 **Start** a stopped pod with the start action instead. If the start is refused because
 the GPU is gone, tell the user and offer to create a new pod; do not delete the old one.
+
+### ComfyUI's token
+
+The image's ComfyUI port answers only requests that carry its token; without it, every
+call gets HTTP 401. arthouse sends it from `ARTHOUSE_COMFYUI_AUTH`, and the pod takes it
+from the Runpod secret above, so both must hold the same value. Before the first
+create, read `comfyui_auth` in `check_environment`:
+
+- `set`: go ahead. The user set this up before. It says arthouse has a token, not that
+  the Runpod secret exists: a pod whose secret is missing stops at boot with "Runpod
+  did not find that secret" in its container log.
+- `not set`: stop before creating and tell the user what to do once, in their own
+  tools, never in chat: create a token (any random string of at least 20 characters
+  of `A-Z a-z 0-9 _ -`), save it as a Runpod secret named `comfyui_token`, and set
+  `ARTHOUSE_COMFYUI_AUTH` to `Bearer <that token>` in arthouse's MCP configuration,
+  then restart the MCP client. Do not generate, read or repeat the value yourself.
+- If the user would rather not, a pod with env `COMFYUI_AUTH_MODE=off` needs no token,
+  but then anyone who has its address can run code on it. Create one only when the
+  user says so after you have said that.
 
 The pod's address is `https://<pod id>-8188.proxy.runpod.net`. Call `connect` with it
 straight away. Then wait by calling `check_environment` with `wait_seconds: 90`, again
@@ -138,7 +160,9 @@ the models load and an image comes back. Only then tell the user the environment
 ready, with:
 
 - the pod id and name, the GPU, and the price per hour that is now running
-- the ComfyUI address, and that it is public and unauthenticated while the pod is on
+- the ComfyUI address. To open it in a browser the user adds `?token=<their token>`
+  once; the browser remembers it. Say so; do not print the token yourself. With `COMFYUI_AUTH_MODE=off`, say that the
+  address is public and unauthenticated while the pod is on
 - what to do next: ask for an image
 
 From here the `generate-image` skill takes over.

@@ -36,6 +36,19 @@ It is harmless on a fixed image, so apply it on every create while this section 
 "still needed". If a pod was created without it, update the pod's `args` to this value;
 it restarts and boots normally. Remove this section once the fixed image is published.
 
+## The address answers 401
+
+**Evidence:** `connect` or `check_environment` reports that ComfyUI answered HTTP 401.
+
+**Cause:** the pod asks for a token and arthouse sent none, or a different one.
+`comfyui_auth` says which: `not set` means `ARTHOUSE_COMFYUI_AUTH` is missing; `set`
+means the value differs from the pod's (the Runpod secret `comfyui_token` was changed,
+or the pod was created without `COMFYUI_TOKEN` and generated its own). A secret that
+does not exist does not get this far: the pod stops at boot with "Runpod did not find
+that secret" in its container log. Tell the user
+which one it is and that the two must match (see "ComfyUI's token" in
+[SKILL.md](SKILL.md)). Never ask for either value in chat.
+
 ## The address answers 404 or 502
 
 **Evidence:** `connect` or `check_environment` reports that ComfyUI answered HTTP 404
