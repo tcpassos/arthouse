@@ -17,6 +17,8 @@ from typing import Any
 
 import httpx
 
+from arthouse.render import progress
+
 # While ComfyUI loads a large model its server can stall (7 s measured on a pod, more
 # when big models swap). One poll of a running prompt waits at most POLL_TIMEOUT; polls
 # that fail are retried until POLL_GRACE seconds have passed since the first of them
@@ -107,11 +109,16 @@ def images_of(entry: dict) -> list[dict[str, str]]:
 class ComfyClient:
     def __init__(self, base_url: str, *, auth: str = "",
                  transport: httpx.AsyncBaseTransport | None = None,
-                 client_id: str | None = None) -> None:
+                 client_id: str | None = None, live: bool | None = None) -> None:
         self.base_url = base_url.rstrip("/")
         self._headers = {"Authorization": auth} if auth else {}
         self._transport = transport
-        self.client_id = client_id or f"arthouse-{uuid.uuid4().hex[:8]}"
+        # Live progress comes from ComfyUI's websocket, which sends a prompt's events
+        # only to the client id that queued it: one id for the whole process (see
+        # render.progress). Off for clients built on a test transport.
+        self._live = transport is None if live is None else live
+        self.client_id = client_id or (progress.CLIENT_ID if self._live
+                                       else f"arthouse-{uuid.uuid4().hex[:8]}")
 
     def _http(self, timeout: float) -> httpx.AsyncClient:
         return httpx.AsyncClient(base_url=self.base_url, timeout=timeout,
@@ -137,10 +144,33 @@ class ComfyClient:
     async def submit(self, graph: dict, *, extra_pnginfo: dict | None = None) -> str:
         """Queue a graph. Returns the prompt id. Raises ComfyRejected on validation errors."""
         payload: dict[str, Any] = {"prompt": graph, "client_id": self.client_id}
+        listener = asked = None
+        if self._live and self.client_id == progress.CLIENT_ID:
+            # Follow the prompt before it exists: ComfyUI does not replay the events a
+            # socket missed, and on an idle queue they come before the POST's answer.
+            # So the id is chosen here (ComfyUI takes a client's `prompt_id`; an older
+            # one mints its own, and the entry is renamed), and the socket is given a
+            # moment to open. Without it the render goes on, without progress.
+            listener = progress.listener(self.base_url, self._headers)
+            asked = str(uuid.uuid4())
+            payload["prompt_id"] = asked
+            await listener.ready()
+            listener.watch(asked, graph)
         if extra_pnginfo:
             payload["extra_data"] = {"extra_pnginfo": extra_pnginfo}
         # Raw content with the stdlib encoder: a graph can carry NaN/Inf widget floats, which
         # ComfyUI's parser accepts but httpx's strict `json=` encoder rejects.
+        try:
+            prompt_id = await self._post_prompt(payload)
+        except BaseException:
+            if listener is not None:
+                listener.unwatch(asked)
+            raise
+        if listener is not None:
+            listener.rename(asked, prompt_id)
+        return prompt_id
+
+    async def _post_prompt(self, payload: dict[str, Any]) -> str:
         response = await self._request("POST", "/prompt", content=json.dumps(payload),
                                        headers={"Content-Type": "application/json"})
         try:
@@ -201,10 +231,22 @@ class ComfyClient:
         Polls ComfyUI does not answer are retried (see POLL_GRACE); ComfyUnreachable
         comes out when none answered in this call, or none for POLL_GRACE seconds."""
         deadline = _now() + timeout
+        throttle = progress.Throttle()
+        try:
+            entry = await self._wait(prompt_id, deadline, timeout, poll, detect_lost, throttle)
+        except (ComfyExecutionFailed, ComfyLost):
+            self._finished(prompt_id)
+            raise
+        self._finished(prompt_id)
+        return entry
+
+    async def _wait(self, prompt_id: str, deadline: float, timeout: float, poll: float,
+                    detect_lost: bool, throttle: progress.Throttle) -> dict:
         missing = 0
         silent_since: float | None = None
         answered = False
         while True:
+            await self._report(prompt_id, throttle)
             sent = _now()
             limit = min(POLL_TIMEOUT, max(5.0, deadline - sent))
             try:
@@ -244,6 +286,24 @@ class ComfyClient:
             if _now() >= deadline:
                 raise ComfyTimeout(f"prompt {prompt_id} still running after {timeout:.0f}s")
             await _sleep(poll)
+
+    def _finished(self, prompt_id: str) -> None:
+        """The prompt ended (by /history): stop following it, whatever the socket said."""
+        if self._live and progress.lookup(prompt_id) is not None:
+            progress.listener(self.base_url, self._headers).finish(prompt_id)
+
+    async def _report(self, prompt_id: str, throttle: progress.Throttle) -> None:
+        """Pass the prompt's live progress to whoever waits on it (see
+        progress.reporter), and reopen the socket if it dropped while the prompt runs."""
+        if not self._live or progress.lookup(prompt_id) is None:
+            return
+        try:
+            listener = progress.listener(self.base_url, self._headers)
+            if prompt_id in listener.prompts:
+                listener.reopen()
+        except Exception:
+            logger.debug("could not reopen ComfyUI's websocket", exc_info=True)
+        await progress.report(prompt_id, throttle)
 
     async def download(self, image: dict[str, str]) -> bytes:
         """Fetch one image's bytes through /view."""
