@@ -10,17 +10,23 @@ arthouse applies such a file the way `use_file` would, once it is downloaded, an
 only once per file: `roles-applied.json` in the data directory records what it applied, so
 a later choice made in the chat is not undone at the next start, and a new deploy
 that names another file is applied again.
+
+A file `use_file` refused is not tried again either, unless it changes on the disk
+(`roles-refused.json` keeps its size and time): a download cut short and finished at
+the next start is then tried once more.
 """
 from __future__ import annotations
 
 import json
 import logging
 from pathlib import Path
+from typing import Callable
 
 logger = logging.getLogger(__name__)
 
 PREFIX = "arthouse:"
 APPLIED = "roles-applied.json"
+REFUSED = "roles-refused.json"
 
 
 def _file_name(model: dict) -> str:
@@ -54,26 +60,61 @@ def applied(data_dir: Path) -> dict[str, dict[str, str]]:
     return data if isinstance(data, dict) else {}
 
 
-def pending(config: Path | None, data_dir: Path) -> dict[str, dict[str, str]]:
+def _load(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _save(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    scratch = path.with_name(f"{path.name}.tmp")
+    scratch.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    scratch.replace(path)
+
+
+def pending(config: Path | None, data_dir: Path,
+            stamp: Callable[[str, dict[str, str]], str | None] | None = None
+            ) -> dict[str, dict[str, str]]:
     """The roles of the config not applied yet, by package: all of a package's
     roles when any of them changed, since a pair is applied as one, and {} for a
-    package whose roles were applied and are no longer in the config."""
+    package whose roles were applied and are no longer in the config. A refused
+    package comes back when `stamp` (its files' sizes and times) says they changed."""
     if config is None:
         return {}
     done = applied(data_dir)
     now = read(config)
-    todo = {package: files for package, files in now.items() if done.get(package) != files}
+    refused = _load(data_dir / REFUSED) if stamp is not None else {}
+
+    def changed(package: str, files: dict[str, str]) -> bool:
+        record = refused.get(package)
+        if not isinstance(record, dict) or record.get("files") != files:
+            return False
+        current = stamp(package, files)
+        return current is not None and current != record.get("stamp")
+
+    todo = {package: files for package, files in now.items()
+            if done.get(package) != files or changed(package, files)}
     # A package whose roles left the config: {} undoes them.
     todo.update({package: {} for package, files in done.items() if files and package not in now})
     return todo
 
 
-def mark(data_dir: Path, package: str, files: dict[str, str]) -> None:
-    """Record that a package's roles were applied (or refused: not tried again).
-    {} records that none is in effect."""
+def mark(data_dir: Path, package: str, files: dict[str, str], *,
+         refused: str | None = None) -> None:
+    """Record that a package's roles were applied, or refused: then `refused` is the
+    files' stamp, and they are tried again only when it changes. {} records that none
+    is in effect."""
     data = applied(data_dir)
     data[package] = files
-    data_dir.mkdir(parents=True, exist_ok=True)
-    scratch = data_dir / f"{APPLIED}.tmp"
-    scratch.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    scratch.replace(data_dir / APPLIED)
+    _save(data_dir / APPLIED, data)
+    kept = _load(data_dir / REFUSED)
+    if refused is not None:
+        kept[package] = {"files": files, "stamp": refused}
+    elif package not in kept:
+        return
+    else:
+        kept.pop(package)
+    _save(data_dir / REFUSED, kept)

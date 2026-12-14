@@ -130,3 +130,67 @@ async def test_comfyui_errors_leave_the_role_pending(demo, monkeypatch):
     monkeypatch.setattr(server, "use_file", broken)
     assert await server.available() is not None      # the call still answers
     assert roles.pending(config, data) == {}         # and the role is not retried
+
+
+def _safetensors(path, *, cut: int = 0):
+    """A small safetensors file; `cut` bytes short of its full size."""
+    header = json.dumps({"w": {"dtype": "F16", "shape": [4, 4],
+                               "data_offsets": [0, 32]}}).encode()
+    data = len(header).to_bytes(8, "little") + header + bytes(32)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data[:len(data) - cut])
+    return path
+
+
+@pytest.mark.asyncio
+async def test_a_listed_file_still_downloading_waits(demo, monkeypatch, tmp_path):
+    use, config, data = demo
+    comfy = tmp_path / "comfy"
+    monkeypatch.setenv("ARTHOUSE_COMFYUI_MODELS_DIR", str(comfy))
+    _config(config, {"category": "diffusion_models", "url": f"https://x.test/{FINE}",
+                     "role": "arthouse:demo.model"})
+    file = _safetensors(comfy / "diffusion_models" / FINE, cut=10)   # cut short
+    use([FINE])
+    await server.available()
+    assert choices.read(data, "demo") == {}
+    _safetensors(file)                                                # whole, but aria2
+    sidecar = file.with_name(file.name + ".aria2")                    # still at it
+    sidecar.write_bytes(b"x")
+    use([FINE])
+    await server.available()
+    assert choices.read(data, "demo") == {}
+    sidecar.unlink()
+    use([FINE])
+    await server.available()
+    assert choices.read(data, "demo") == {"model": FINE}
+
+
+@pytest.mark.asyncio
+async def test_a_refused_file_is_tried_again_once_it_changes(demo, monkeypatch, tmp_path):
+    use, config, data = demo
+    comfy = tmp_path / "comfy"
+    monkeypatch.setenv("ARTHOUSE_COMFYUI_MODELS_DIR", str(comfy))
+    _config(config, {"category": "diffusion_models", "url": f"https://x.test/{FINE}",
+                     "role": "arthouse:demo.model"})
+    file = _safetensors(comfy / "diffusion_models" / FINE)
+    use([FINE])
+    real = server.use_file
+    calls = []
+
+    async def refuse(*a, **k):
+        calls.append(a)
+        return json.dumps({"status": "refused", "problems": ["no"]})
+    monkeypatch.setattr(server, "use_file", refuse)
+    await server.available()
+    await server.available()
+    assert len(calls) == 1                           # refused once, not again
+    monkeypatch.setattr(server, "use_file", real)
+    await server.available()
+    assert choices.read(data, "demo") == {}          # the same file: still refused
+    file.write_bytes(file.read_bytes() + b"\0")      # downloaded again
+    import os
+    os.utime(file, ns=(1, 1))
+    use([FINE])
+    await server.available()
+    assert choices.read(data, "demo") == {"model": FINE}
+    assert not (data / roles.REFUSED).exists() or roles._load(data / roles.REFUSED) == {}

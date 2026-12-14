@@ -94,6 +94,32 @@ def _text(raw: Any) -> str:
     return html.unescape(text)
 
 
+#: How a page says its file is someone else's model in another format.
+_CONVERSION = re.compile(r"\b(conver(sion|ted)|quanti[sz]\w*|gguf\s+(version|of)|based\s+on"
+                         r"|original\s+(model|work|repo\w*))\b", re.IGNORECASE)
+_HF_LINK = re.compile(r"huggingface\.co/([\w.-]{1,96})/([\w.-]{1,96})", re.IGNORECASE)
+_HF_NOT_A_REPO = {"datasets", "spaces", "docs", "api", "blog", "papers", "models", "settings",
+                  "organizations", "collections", "posts", "learn", "join", "login"}
+
+
+def origin_of(raw: str) -> str | None:
+    """The Hugging Face repository a page says its file was converted from: the one repo
+    linked in the passages that say so (a GGUF conversion of, quantized from, based on).
+    None when there is no such passage, or it links more than one repo."""
+    if not isinstance(raw, str):
+        return None
+    found: dict[str, str] = {}
+    for chunk in re.split(r"<\s*br\s*/?>|<\s*/(?:p|li|div|h\d)\s*>|\n", raw[:TEXT_MAX],
+                          flags=re.IGNORECASE):
+        if not _CONVERSION.search(re.sub(r"<[^>]+>", " ", chunk)):
+            continue
+        for owner, repo in _HF_LINK.findall(chunk):
+            repo = repo.rstrip(".").removesuffix(".git")  # a link that ends a sentence
+            if owner.lower() not in _HF_NOT_A_REPO and repo:
+                found.setdefault(f"{owner}/{repo}".casefold(), f"{owner}/{repo}")
+    return next(iter(found.values())) if len(found) == 1 else None
+
+
 def _civitai_record(version: dict, model: dict | None) -> dict[str, Any]:
     model = model or {}
     siblings = []
@@ -116,6 +142,8 @@ def _civitai_record(version: dict, model: dict | None) -> dict[str, Any]:
         "text": "\n".join(filter(None, (_text(version.get("description")),
                                         _text(model.get("description")))))[:TEXT_MAX],
         "siblings": siblings,
+        # Always present, so a record kept before it was read is told apart (see read).
+        "origin": origin_of(version.get("description")) or origin_of(model.get("description")),
     }
 
 
@@ -217,21 +245,38 @@ def keep(data_dir: Path, key: str, record: dict) -> None:
 
 def read(data_dir: Path, key: str, *,
          transport: httpx.BaseTransport | None = None) -> dict | None:
-    """The page `key` names, read once and kept. None when it cannot be had now."""
+    """The page `key` names, read once and kept. None when it cannot be had now.
+
+    A Civitai page that says its file is a conversion of a Hugging Face model comes
+    with that model's card, as `origin_page` (not kept in the record: it is a page of
+    its own)."""
+    record = _read_one(data_dir, key, transport=transport)
+    repo = (record or {}).get("origin")
+    if record is not None and isinstance(repo, str):
+        origin = _read_one(data_dir, key_of("huggingface", repo), transport=transport)
+        if origin is not None:
+            record = {**record, "origin_page": origin}
+    return record
+
+
+def _read_one(data_dir: Path, key: str, *,
+              transport: httpx.BaseTransport | None = None) -> dict | None:
     found = kept(data_dir, key)
-    if found is not None:
+    # A Civitai page kept before arthouse looked for its origin is read once more.
+    if found is not None and (found.get("source") != "civitai" or "origin" in found):
         return found
     with _lock:
         if time.monotonic() - _missing.get(key, -MISSING_FOR) < MISSING_FOR:
-            return None  # asked a short while ago, and not had
+            return found  # asked a short while ago, and not had
         reading = _reading.get(key)
         mine = reading is None
         if mine:
             reading = _reading[key] = threading.Event()
     if not mine:  # another call is reading it: wait for that one
         reading.wait(PAGE_TIMEOUT)
-        return kept(data_dir, key)
+        return kept(data_dir, key) or found
     record = None
+    failed = False
     try:
         source, _, page_id = key.partition(":")
         if source == "civitai" and page_id.isdigit():
@@ -242,13 +287,17 @@ def read(data_dir: Path, key: str, *,
             keep(data_dir, key, record)
     except (httpx.HTTPError, ValueError, TypeError, AttributeError, OSError) as exc:
         logger.warning("could not read the page %s: %s", key, exc)
-        record = None
+        record, failed = None, True
     finally:
         with _lock:
             if record is None:
                 _missing[key] = time.monotonic()
             _reading.pop(key).set()
-    return record
+    if record is None and found is not None and not failed:
+        # The page is gone: keep what was read, and do not ask again.
+        record = {**found, "origin": None}
+        keep(data_dir, key, record)
+    return record if record is not None else found
 
 
 # --- what the page says ------------------------------------------------------------
@@ -329,24 +378,78 @@ def _sentences(text: str) -> list[str]:
 
 
 def _choice(sentence: str, names: dict[str, str], allowed: list[str] | None) -> str | None:
+    """The first name the sentence writes (the longest where two start together):
+    "euler_a/beta recommended, or try sa_solver" recommends euler_a."""
     low = sentence.lower()
-    for written in sorted(names, key=len, reverse=True):
-        if re.search(rf"(?<![\w+]){re.escape(written)}(?![\w+])", low):
-            name = names[written]
-            if allowed is None or name in allowed:
-                return name
-    return None
+    best: tuple[int, int, str] | None = None
+    for written, name in names.items():
+        if allowed is not None and name not in allowed:
+            continue
+        match = re.search(rf"(?<![\w+]){re.escape(written)}(?![\w+])", low)
+        if match and (best is None or (match.start(), -len(written)) < best[:2]):
+            best = (match.start(), -len(written), name)
+    return best[2] if best else None
 
 
-def extract(text: str, specs: dict[str, Any]) -> tuple[dict[str, Any], list[str], list[str]]:
+#: A link written out in a sentence: its "/" says nothing of a sampler and a scheduler.
+_LINK = re.compile(r"(https?://|www\.)\S*", re.IGNORECASE)
+#: A line that is about one version of the model, as a changelog writes it: "**V9:** ...",
+#: "- v2.1 - ...". Its first word is the version.
+_VERSION_LINE = re.compile(r"^[\s*#>_\-]*(v\d{1,3}(?:\.\d{1,3})?)\b\s*[*_]*(?::|\)|\s+-)",
+                           re.IGNORECASE)
+_VERSION = re.compile(r"\bv(\d{1,3}(?:\.\d{1,3})?)\b", re.IGNORECASE)
+
+
+def version_tokens(version: str) -> list[str]:
+    """The version numbers a version's name gives ("Q4_K_M Rapid v9" gives ["v9"])."""
+    return [f"v{n}" for n in _VERSION.findall(version or "")]
+
+
+def _lines(text: str, prefer: list[str]) -> tuple[list[str], list[str]]:
+    """The text's lines, the ones about a preferred version first; and, apart, the
+    lines about other versions (their sampler is not this one's)."""
+    want = {_major(p) for p in prefer}
+    first: list[str] = []
+    rest: list[str] = []
+    others: list[str] = []
+    for line in text[:TEXT_MAX].split("\n"):
+        head = _VERSION_LINE.match(line)
+        if head is None or not want:
+            rest.append(line)
+        elif _major(head.group(1)) in want:
+            first.append(line)
+        else:
+            others.append(line)
+    return first + rest, others
+
+
+def _major(version: str) -> str:
+    """"v9", "V9.0" and "v9.1" are all version 9."""
+    return version.casefold().split(".")[0]
+
+
+def extract(text: str, specs: dict[str, Any], *, prefer: list[str] | None = None
+            ) -> tuple[dict[str, Any], list[str], list[str]]:
     """The recipe a page suggests, among the values the package has: (values, the
     sentences they came from, values found and dropped). `specs` maps a value's name
     (`steps`, `cfg`, `shift`, `sampler`, `scheduler`, `speed_lora`) to its ParamSpec.
-    A range gives its lower end; a value outside the spec's limits is dropped."""
+    A range gives its lower end; a value outside the spec's limits is dropped. `prefer`
+    names the file's version ("v9"): the lines about it are read first, and the lines
+    about other versions only when the rest gives nothing."""
+    lines, others = _lines(text, prefer or [])
+    found, used, dropped = _extract([one for line in lines for one in _sentences(line)], specs)
+    if not found and others:
+        # The page gives a recipe only for other versions: better than none.
+        return _extract([one for line in others for one in _sentences(line)], specs)
+    return found, used, dropped
+
+
+def _extract(sentences: list[str], specs: dict[str, Any]
+             ) -> tuple[dict[str, Any], list[str], list[str]]:
     found: dict[str, Any] = {}
     used: list[str] = []
     dropped: list[str] = []
-    for sentence in _sentences(text)[:400]:
+    for sentence in sentences[:400]:
         took = False
         numbers = not _NOT_A_RECIPE.search(sentence)
         for key, patterns in _VALUE.items():
@@ -371,8 +474,9 @@ def extract(text: str, specs: dict[str, Any]) -> tuple[dict[str, Any], list[str]
             spec = specs.get(key)
             if spec is None or key in found:
                 continue
-            if key == "scheduler" and not re.search(r"schedul|sampler|/|\+", sentence,
-                                                    re.IGNORECASE):
+            if key == "scheduler" and not (
+                    re.search(r"schedul|sampler", _LINK.sub(" ", sentence), re.IGNORECASE)
+                    or _choice(sentence, SAMPLERS, None) is not None):
                 continue  # "simple" or "normal" alone is a word, not a scheduler
             allowed = spec.allowed or list(names.values())
             name = _choice(sentence, names, allowed)
@@ -416,7 +520,15 @@ def summary(record: dict, specs: dict[str, Any] | None = None, *,
     if accepted is not None:
         out["fits_package"] = fits(record, accepted)
     if specs:
-        values, used, dropped = extract(record.get("text") or "", specs)
+        prefer = version_tokens(record.get("version") or "")
+        values, used, dropped = extract(record.get("text") or "", specs, prefer=prefer)
+        origin = record.get("origin_page")
+        if not values and isinstance(origin, dict):
+            # The page only says its file is a conversion: the recipe is the original's.
+            values, used, dropped = extract(origin.get("text") or "", specs, prefer=prefer)
+            if values:
+                out["from"] = clean(f"the page of the original model, {record.get('origin')}",
+                                    FIELD_MAX * 2)
         if values:
             out["suggested"] = values
             out["excerpt"] = clean(" / ".join(used), EXCERPT_MAX)
