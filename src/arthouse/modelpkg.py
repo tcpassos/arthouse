@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, model_validator
 
 from arthouse.render import control as control_mod
 from arthouse.render import library as library_mod
@@ -107,7 +107,8 @@ class ParamSpec(BaseModel):
     required: bool = False
     min: int | float | None = None
     max: int | float | None = None
-    allowed: list[str] | None = None
+    #: The only values a caller may send: text, or whole numbers for an int param.
+    allowed: list[StrictStr] | list[StrictInt] | None = None
     #: One sentence for the agent, shown with the workflow's inputs.
     help: str | None = None
     #: Limits on a `video` input.
@@ -145,9 +146,11 @@ class ParamSpec(BaseModel):
         if self.min is not None and self.max is not None and self.min > self.max:
             raise ValueError("'min' is above 'max'")
         if self.allowed is not None:
-            if self.type != "text" or not self.allowed:
-                raise ValueError("'allowed' is a list of at least one text value, "
-                                 "for a param of type text")
+            kind = str if self.type == "text" else int if self.type == "int" else None
+            if kind is None or not self.allowed or not all(
+                    isinstance(one, kind) and not isinstance(one, bool) for one in self.allowed):
+                raise ValueError("'allowed' is a list of at least one value, text for a "
+                                 "param of type text or whole numbers for one of type int")
             if value is not None and value not in self.allowed:
                 raise ValueError(f"default {value!r} is not among 'allowed'")
         if numeric and value is not None and (

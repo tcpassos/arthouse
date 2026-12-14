@@ -12,6 +12,19 @@ The clip keeps the image's proportions. A call takes about a minute and a half f
 5 seconds: a result that comes back "running" is collected with `get_generation`.
 The same inputs with the same seed return the same clip at once.
 
+## Size and frames a second
+`resolution` is 480 (the default) or 720. 480 is for trying a prompt; 720 gives the
+clip real detail that an upscale later does not have to invent, and takes about
+2.3 times as long (on an A40, about 2 minutes against 4.5 for 5 seconds). When the person wants a final clip, or a large one, make it at
+720 rather than upscaling a 480 one: a good way is to find the prompt at 480, then
+run it again at 720. `extend` and `extend_svi` keep the size of the video they
+continue.
+
+A clip is always 16 frames a second: Wan was trained that way, and asking it for
+more frames only makes it repeat itself. For smoother motion, run
+`video.interpolate` at the very end (see that guide). For 1080p, make the clip at
+720 and run `video.upscale` with `scale` 1.5.
+
 Each `extend` drifts a little from the first image: colours get warmer and details
 change. After two or three, tell the person, and offer to start a new clip from a
 fresh image instead.
