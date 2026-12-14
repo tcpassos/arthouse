@@ -22,7 +22,9 @@ from typing import Any, Literal
 from urllib.parse import unquote, urlsplit
 
 import mcp_canvas
-from mcp.server.mcpserver import Image, MCPServer
+import mcp_media
+from mcp.server.apps import client_supports_apps
+from mcp.server.mcpserver import Context, Image, MCPServer
 from mcp.types import CallToolResult, ImageContent, TextContent
 
 from arthouse import (
@@ -37,6 +39,7 @@ from arthouse import (
     profiles,
     roles,
     sources,
+    video,
     weights,
 )
 from arthouse import install as install_mod
@@ -870,15 +873,20 @@ WORKFLOW_PATIENCE = 600.0
 _VIDEO_NEXT = ("The picture is a contact sheet of the video: four frames along it, then its "
                "last frame. Give the person the link or the path to watch it.")
 _VIDEO_NEXT_BLIND = "Give the person the link or the path to watch the video."
+#: Where the chat shows MCP App pages and the video has a link: a player in the chat.
+_VIDEO_NEXT_PLAYER = ("The picture is a contact sheet of the video: four frames along it, then "
+                      "its last frame. Call play_video with this generation_id: it shows the "
+                      "video in the chat with a player.")
 _CALL_AGAIN = "Still rendering. Call get_generation with this generation_id again."
 _STOP = ("Still rendering, longer than expected. Tell the person it is still rendering and "
          "stop; get_generation collects it when they ask.")
 
 
 async def _workflow_report(gen: Generation, *, with_inputs: bool = False,
-                           first: bool = False) -> list[Any]:
+                           first: bool = False, player: bool = False) -> list[Any]:
     """Tool result for a workflow run by `run_workflow`. `first` is the call that
-    started it, which always sends the caller on to `get_generation`."""
+    started it, which always sends the caller on to `get_generation`. `player` is
+    whether the chat shows MCP App pages: a finished video then goes to `play_video`."""
     summary: dict[str, Any] = {
         "generation_id": gen.id, "status": gen.status,
         "workflow": f"{gen.model}.{gen.workflow}", "seed": gen.seed, "params": gen.params,
@@ -916,7 +924,10 @@ async def _workflow_report(gen: Generation, *, with_inputs: bool = False,
             sheet_url = _image_url(gen.sheet)
             if sheet_url:
                 summary["sheet_url"] = sheet_url
-            summary["next"] = _VIDEO_NEXT if gen.sheet else _VIDEO_NEXT_BLIND
+            if player and url:
+                summary["next"] = _VIDEO_NEXT_PLAYER
+            else:
+                summary["next"] = _VIDEO_NEXT if gen.sheet else _VIDEO_NEXT_BLIND
     result: list[Any] = [json.dumps(summary, ensure_ascii=False, indent=2)]
     shown = None
     if gen.status == "done":
@@ -1003,7 +1014,8 @@ def _refuse(problems: list[str], send: dict[str, Any] | None = None,
 
 @mcp.tool(structured_output=False)
 async def run_workflow(workflow: str | None = None,
-                       inputs: dict[str, Any] | None = None) -> list[Any]:
+                       inputs: dict[str, Any] | None = None,
+                       ctx: Context | None = None) -> list[Any]:
     """Run one of the video workflows `get_guide` lists. Read that package's guide first.
 
     Args:
@@ -1058,11 +1070,11 @@ async def run_workflow(workflow: str | None = None,
             timeout=max(0.0, deadline - time.monotonic()), op=pkg.workflows()[name])
     except (ComfyError, PackageError, RenderInputError, ValueError, OSError) as exc:
         return _fail(exc)
-    return await _workflow_report(gen, first=True)
+    return await _workflow_report(gen, first=True, player=_shows_pages(ctx))
 
 
 @mcp.tool(structured_output=False)
-async def get_generation(generation_id: str) -> list[Any]:
+async def get_generation(generation_id: str, ctx: Context | None = None) -> list[Any]:
     """Fetch a generation by id, with its image, seed, prompt and scene sheet. If it is
     still rendering, wait for it (up to the same budget as `render`). Use this to collect
     a slow render, or to pick an earlier image back up before revising it."""
@@ -1076,7 +1088,7 @@ async def get_generation(generation_id: str) -> list[Any]:
             gen = await _finish_workflow_noting(
                 _client_of(gen), gen, cfg.generations_dir, cfg.images_dir,
                 timeout=cfg.render_wait, op=pkg.workflows().get(gen.workflow) if pkg else None)
-            return await _workflow_report(gen, with_inputs=True)
+            return await _workflow_report(gen, with_inputs=True, player=_shows_pages(ctx))
         gen = await _finish_noting(_client(), gen, cfg.generations_dir, cfg.images_dir,
                                    timeout=cfg.render_wait,
                                    **_tagging(packages().get(gen.model)))
@@ -2694,6 +2706,98 @@ async def connect(url: str | None = None) -> str:
     return json.dumps(report, ensure_ascii=False, indent=2)
 
 
+# ----- Watching a video -----------------------------------------------------------
+# `play_video` opens a player inside the conversation (mcp-media). The browser loads the
+# video from arthouse's own address, which the page's resource names at startup.
+
+PLAYER_URI = "ui://arthouse/player"
+
+
+@mcp.resource(PLAYER_URI, name="player", title="Video player",
+              description="A page that plays a finished video in the conversation.",
+              mime_type=mcp_media.RESOURCE_MIME)
+def player_page() -> str:
+    return mcp_media.page()
+
+
+def _shows_pages(ctx: Context | None) -> bool:
+    """Whether the chat program that sent this request shows MCP App pages."""
+    if ctx is None:
+        return False
+    try:
+        return client_supports_apps(ctx)
+    except (LookupError, ValueError, AttributeError):
+        return False
+
+
+def _workflow_title(gen: Generation) -> str:
+    """`Wan 2.2 · image to video`: the model's name and what the workflow does."""
+    pkg = packages().get(gen.model)
+    model = (pkg.title if pkg and pkg.title else None) or gen.model
+    return f"{model} · {(gen.workflow or '').replace('_', ' ')}".rstrip(" ·")
+
+
+def _number(value: float) -> str:
+    return f"{value:.1f}".rstrip("0").rstrip(".")
+
+
+@mcp.tool(meta={"ui": {"resourceUri": PLAYER_URI}, "ui/resourceUri": PLAYER_URI},
+          structured_output=False)
+def play_video(generation_id: str, ctx: Context | None = None) -> CallToolResult:
+    """Show a finished video in the chat, with a player (play, frame by frame, slow
+    motion, loop). Call it when run_workflow or get_generation says so, or when the user
+    asks to see a video again."""
+    def told(text: str, *, error: bool = False) -> CallToolResult:
+        return CallToolResult(is_error=error, content=[TextContent(type="text", text=text)])
+
+    cfg = settings()
+    try:
+        gen = gen_mod.load_generation(cfg.generations_dir, canvas.safe_id(generation_id))
+    except canvas.MaskError:
+        gen = None
+    if gen is None:
+        return told(f"no generation '{generation_id}'", error=True)
+    if gen.status == "running" and not gen.workflow:
+        return told(f"generation '{gen.id}' is an image, not a video", error=True)
+    if gen.status == "running":
+        return told(json.dumps({
+            "status": "running", "generation_id": gen.id,
+            "next": "The video is not ready yet. Call get_generation with this generation_id "
+                    "to collect it, then play_video."}))
+    if gen.status != "done" or not gen.images:
+        return told(f"generation '{gen.id}' has no video: it failed", error=True)
+    if workflow_mod.kind_of(gen) != "video":
+        return told(f"generation '{gen.id}' is an image, not a video", error=True)
+    url = _image_url(gen.images[0])
+    if not url:
+        return told(json.dumps({
+            "status": "no player", "generation_id": gen.id, "video_path": gen.images[0],
+            "next": "arthouse has no public address here, so the chat cannot load the video. "
+                    "Give the person the path to watch it."}))
+    if ctx is not None and not _shows_pages(ctx):
+        return told(json.dumps({
+            "status": "no player", "generation_id": gen.id, "video_url": url,
+            "video_path": gen.images[0],
+            "next": "This chat shows no player. Give the person the link to watch the video."}))
+    chips = []
+    if gen.duration_seconds:
+        chips.append(f"{_number(gen.duration_seconds)} s")
+    if gen.width and gen.height:
+        chips.append(f"{gen.width} × {gen.height}")
+    if gen.fps:
+        chips.append(f"{_number(gen.fps)} fps")
+    shape = (gen.width, gen.height) if gen.width and gen.height else (None, None)
+    config = mcp_media.video_config(
+        url, title=_workflow_title(gen), subtitle=f"seed {gen.seed} · {gen.id}", chips=chips,
+        fps=gen.fps or None, width=shape[0], height=shape[1],
+        audio=video.has_audio(Path(gen.images[0])), filename=Path(gen.images[0]).name)
+    text, meta = mcp_media.tool_result(
+        config, status="playing", generation_id=gen.id,
+        next="The video is on screen with a player. Say so in a sentence; do not paste the "
+             "link. If the person says it does not load, call play_video again.")
+    return CallToolResult(content=[TextContent(type="text", text=text)], meta=meta)
+
+
 # ----- Changing an earlier image ------------------------------------------------
 # `mark_area` opens a page inside the conversation where the user paints the area
 # to change. The page calls `canvas_image` and `save_mask` itself; a chat program
@@ -3250,6 +3354,13 @@ def _let_the_page_send(public_url: str) -> None:
     resource.meta = {"ui": {"csp": {"connectDomains": [f"{parts.scheme}://{parts.netloc}"]}}}
 
 
+def _let_the_player_load(public_url: str) -> None:
+    """Declare, on the player's resource, the one host it may load a video from:
+    arthouse's own public address. Without one, the player is never opened."""
+    if public_url:
+        mcp._resource_manager._resources[PLAYER_URI].meta = mcp_media.resource_meta([public_url])
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, stream=sys.stderr,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -3267,6 +3378,7 @@ def main() -> None:
         if cfg.public_url:
             connection.normalize(cfg.public_url)
         _let_the_page_send(cfg.public_url)
+        _let_the_player_load(cfg.public_url)
         app = http.build_app(mcp, host=cfg.http_host, token=cfg.http_token,
                              images_dir=cfg.images_dir, uploads=uploads)
     except http.HttpConfigError as exc:

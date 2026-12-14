@@ -27,8 +27,10 @@ told from still frames.
    how, and what the camera does. Do not describe what the image already shows.
 3. **Run it** with `run_workflow`: the workflow's name, and everything it takes
    inside `inputs`.
-4. **Show the clip before going on.** Give the user the link or the path, and one
-   line on what the contact sheet shows. Wait for their word before continuing.
+4. **Show the clip before going on.** When the result's `next` says to call
+   `play_video`, call it: the chat shows the video with a player. Otherwise give the
+   user the link or the path. Add one line on what the contact sheet shows, and wait
+   for their word before continuing.
 5. **To make it longer**, run the workflow that continues a video, with a prompt for
    what happens next. Always pass the id of the newest result, never an older one:
    each result is the whole video so far.

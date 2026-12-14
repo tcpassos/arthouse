@@ -1,8 +1,9 @@
 """What arthouse reads from a video it saved: its length and size, and a contact sheet.
 
-A language model cannot watch a video, and the page arthouse opens has no player. The
-contact sheet is what both get to look at: four small frames along the clip and the
-last frame large, because the last frame is where the next clip continues from.
+A language model cannot watch a video, and not every chat shows the player of
+`play_video`. The contact sheet is what both get to look at: four small frames along
+the clip and the last frame large, because the last frame is where the next clip
+continues from.
 """
 from __future__ import annotations
 
@@ -83,3 +84,14 @@ def read(path: Path) -> tuple[VideoInfo, bytes]:
     buffer = io.BytesIO()
     sheet.save(buffer, format="JPEG", quality=85)
     return info, buffer.getvalue()
+
+
+def has_audio(path: Path) -> bool:
+    """Whether the video has a sound track. False when it cannot be read."""
+    import av
+
+    try:
+        with av.open(str(path)) as container:
+            return bool(container.streams.audio)
+    except (av.FFmpegError, OSError):
+        return False
