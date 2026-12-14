@@ -49,6 +49,7 @@ a fonte das regras de pose e de roupa.
 | comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge (privado) | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.11.2`) |
 | comfyui-docker | `C:\dev\comfyui-docker` | github.com/tcpassos/comfyui-docker | `master`; a imagem base e, em `chat/`, a imagem do chat |
 | mcp-canvas | `C:\dev\mcp-canvas` | github.com/tcpassos/mcp-canvas | a página de pintar e desenhar no chat; o arthouse a fixa por commit no `pyproject.toml` |
+| mcp-media | `C:\dev\mcp-media` | github.com/tcpassos/mcp-media | `main`; o player de vídeo no chat (`play_video`); o arthouse o fixa por commit no `pyproject.toml` |
 
 Ao subir a versão do arthouse, propagar à mão: a tag da imagem do chat no Docker Hub
 (construir ou re-etiquetar; o `chat/Dockerfile` não fixa versão do arthouse),
