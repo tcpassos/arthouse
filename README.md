@@ -17,11 +17,11 @@ The pictures are from Open WebUI with a local LLM, on the
 [chat image](https://github.com/tcpassos/comfyui-docker/tree/master/chat). The page to
 paint and draw on is [mcp-canvas](https://github.com/tcpassos/mcp-canvas).
 
-Status: version 0.9.0, still young. Images (Anima, Krea 2), video (Wan 2.2) and video
+Status: version 0.10.0, still young. Images (Anima, Krea 2), video (Wan 2.2) and video
 finishing render against a real ComfyUI on Runpod pods, and a local LLM in the chat
 image has driven them from plain requests, including installing a missing model package
 from the chat. Each guide was corrected from those renders, but only a limited set of
-prompts has been tried.
+prompts has been tried. Video with sound (LTX 2.5) is experimental.
 
 ## The four repositories
 

@@ -1,6 +1,6 @@
 # arthouse — passagem de bastão
 
-Estado em 14 de dezembro de 2026 (versão 0.9.0). Este arquivo resume o projeto, o que foi feito, o que
+Estado em 14 de dezembro de 2026 (versão 0.10.0). Este arquivo resume o projeto, o que foi feito, o que
 falta e o que é preciso para continuar em outra máquina ou em outra sessão.
 
 ## 1. O que é
@@ -43,10 +43,10 @@ a fonte das regras de pose e de roupa.
 
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
-| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.9.0`; o motor |
+| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.10.0`; o motor |
 | mcp-danbooru-characters | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru-characters | `master`; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
-| comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.9.0`) |
+| comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.10.0`) |
 | comfyui-docker | `C:\dev\comfyui-docker` | github.com/tcpassos/comfyui-docker | `master`; a imagem base e, em `chat/`, a imagem do chat |
 | mcp-canvas | `C:\dev\mcp-canvas` | github.com/tcpassos/mcp-canvas | a página de pintar e desenhar no chat; o arthouse a fixa por commit no `pyproject.toml` |
 
@@ -58,7 +58,7 @@ comfyforge e o template do chat no Runpod.
 ### Estrutura do arthouse
 
 ```
-.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.9.0)
+.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.10.0)
 .mcp.json                                      registra o arthouse, o mcp-danbooru, o civitai e o huggingface
 skills/generate-image/SKILL.md                 ciclo: pedido, ficha da cena, prompt, render, correção
 skills/generate-video/SKILL.md                 vídeo a partir de uma imagem, clipe por clipe
@@ -958,7 +958,7 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       ComfyUI fora do Linux.
 
 57. **Página do arquivo, outros formatos de checkpoint, SVI, NAG e LTX 2.5**
-    (14/12/2026, não lançado; nada disso rodou num pod).
+    (14/12/2026, versão 0.10.0; nada disso rodou num pod ainda).
     - **Página do arquivo** (`pages.py`): lê a versão no Civitai e o card no Hugging
       Face, guarda em `pages.json`. `install_file` recusa um arquivo cuja página diz
       outro modelo base; `list_library` esconde LoRAs de outro modelo (pela página ou
