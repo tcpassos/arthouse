@@ -30,6 +30,10 @@ class HeaderError(ValueError):
     """The file is not one of the formats, or its header breaks a limit."""
 
 
+class ShortHeader(HeaderError):
+    """The file ends inside its header."""
+
+
 def kind_of(head: bytes) -> str | None:
     """"gguf" or "safetensors" from a file's first bytes, None for anything else."""
     if head[:4] == GGUF_MAGIC:
@@ -44,7 +48,7 @@ def kind_of(head: bytes) -> str | None:
 def _read(f: BinaryIO, n: int) -> bytes:
     data = f.read(n)
     if len(data) != n:
-        raise HeaderError("the header ends early")
+        raise ShortHeader("the header ends early")
     return data
 
 
@@ -147,6 +151,80 @@ def shapes(path: Path) -> dict[str, tuple[int, ...]]:
         if kind == "safetensors":
             return shapes_of_header(safetensors_header(f, path.stat().st_size))
     raise HeaderError("neither a safetensors nor a GGUF file")
+
+
+#: (elements per block, bytes per block) of GGUF tensor types, by type number.
+_GGML_TYPES = {0: (1, 4), 1: (1, 2), 2: (32, 18), 3: (32, 20), 6: (32, 22), 7: (32, 24),
+               8: (32, 34), 9: (32, 36), 10: (256, 84), 11: (256, 110), 12: (256, 144),
+               13: (256, 176), 14: (256, 210), 15: (256, 292), 16: (256, 66),
+               17: (256, 74), 18: (256, 98), 19: (256, 50), 20: (32, 18), 21: (256, 110),
+               22: (256, 82), 23: (256, 136), 24: (1, 1), 25: (1, 2), 26: (1, 4),
+               27: (1, 8), 28: (1, 8), 29: (256, 56), 30: (1, 2)}
+
+
+def _gguf_extent(f: BinaryIO) -> int:
+    """The least size a GGUF file has when all of it is there: where its last tensor
+    ends (where it starts, for a tensor type this does not know)."""
+    if _read(f, 4) != GGUF_MAGIC:
+        raise HeaderError("not a GGUF file")
+    if _u32(f) not in (2, 3):
+        raise HeaderError("not a GGUF version this reads")
+    tensors, kvs = _u64(f), _u64(f)
+    if tensors > GGUF_MAX_TENSORS or kvs > GGUF_MAX_KV:
+        raise HeaderError("the header names too many things")
+    alignment = 32
+    for _ in range(kvs):
+        key, kind = _string(f), _u32(f)
+        if key == "general.alignment" and kind == 4:
+            alignment = _u32(f) or 32
+        else:
+            _skip_value(f, kind)
+    end = 0
+    for _ in range(tensors):
+        _string(f)
+        dims = _u32(f)
+        if dims > GGUF_MAX_DIMS:
+            raise HeaderError("a tensor has too many dimensions")
+        count = 1
+        for _ in range(dims):
+            count *= _u64(f)
+        kind, offset = _u32(f), _u64(f)
+        block, size = _GGML_TYPES.get(kind, (1, 0))
+        end = max(end, offset + -(-count // block) * size)
+    start = -(-f.tell() // alignment) * alignment
+    return start + end
+
+
+def incomplete(path: Path) -> bool:
+    """Whether a model file is still being downloaded, or was left cut short: aria2's
+    control file sits beside it, or its header says it holds more than its size. A
+    file this cannot read counts as complete: nothing says otherwise."""
+    if path.with_name(path.name + ".aria2").exists():
+        return True
+    try:
+        size = path.stat().st_size
+        with open(path, "rb") as f:
+            kind = kind_of(f.read(16))
+            f.seek(0)
+            if kind == "gguf":
+                return size < _gguf_extent(f)
+            if kind == "safetensors":
+                (length,) = struct.unpack("<Q", _read(f, 8))
+                if 8 + length > size:
+                    return True
+                f.seek(0)
+                header = safetensors_header(f)
+                ends = [value["data_offsets"][1] for key, value in header.items()
+                        if key != "__metadata__" and isinstance(value, dict)
+                        and isinstance(value.get("data_offsets"), list)
+                        and len(value["data_offsets"]) == 2
+                        and isinstance(value["data_offsets"][1], int)]
+                return size < 8 + length + max(ends, default=0)
+    except ShortHeader:
+        return True  # the file was cut inside its header
+    except (OSError, ValueError):
+        return False
+    return False
 
 
 #: Prefixes a model's tensors are saved under (see install._PREFIXES).

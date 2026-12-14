@@ -311,3 +311,113 @@ def test_install_prose_and_long_tokens_are_not_a_recipe():
     for address in ("see example.xyz/x", "at 10.0.0.1 now", "visit mysite dot com"):
         assert not any(part in pages.clean(address, 100)
                        for part in ("example", "10.0", "mysite")), address
+
+
+RAPID_GGUF = ("<p>A GGUF conversion of this great work <a href=\"https://huggingface.co/"
+              "Phr00t/WAN2.2-14B-Rapid-AllInOne\">https://huggingface.co/Phr00t/"
+              "WAN2.2-14B-Rapid-AllInOne</a><br />simple JSON workflow (you need only gguf "
+              "loader custom node): <a href=\"https://civitai.com/api/download/models/1?"
+              "type=Training%20Data\">https://civitai.com/api/download/models/1</a><br />"
+              "umt5xxl and vae excluded.</p>")
+RAPID_CARD = ("All models are intended to use 1 CFG and 4 steps. See sampler "
+              "recommendations for each version below.\n"
+              "**V2:** A more dynamic mixture. sa_solver OR euler_a sampler recommended.\n"
+              "**V9:** Removed PUSA. This should provide a more reliable base. **euler_a/beta** "
+              "recommended, but feel free to experiment with sa_solver/beta or others!\n"
+              "**MEGA v9:** Removed SkyReels. ipndm/sgm_uniform recommended.")
+
+
+def test_a_link_in_a_sentence_is_not_a_scheduler():
+    assert pages.extract(pages._text(RAPID_GGUF), WAN)[0] == {}
+    assert pages.extract("Use euler a / beta here.", WAN)[0] == {"sampler": "euler_ancestral"}
+    assert pages.extract("Euler/Simple", WAN)[0] == {"sampler": "euler", "scheduler": "simple"}
+
+
+def test_a_conversion_page_takes_the_recipe_of_the_original():
+    assert pages.origin_of(RAPID_GGUF) == "Phr00t/WAN2.2-14B-Rapid-AllInOne"
+    assert pages.origin_of("<p>My merge, see https://huggingface.co/a/b</p>") is None
+    assert pages.origin_of("<p>Quantized from https://huggingface.co/a/b and "
+                           "https://huggingface.co/c/d</p>") is None
+    record = {"source": "civitai", "version": "Q4_K_M Rapid v9", "trained_words": [],
+              "text": pages._text(RAPID_GGUF), "origin": "Phr00t/WAN2.2-14B-Rapid-AllInOne",
+              "origin_page": {"source": "huggingface", "text": RAPID_CARD}}
+    out = pages.summary(record, WAN)
+    assert out["suggested"] == {"steps": 4, "cfg": 1.0, "sampler": "euler_ancestral",
+                                "scheduler": "beta"}
+    assert "Phr00t" in out["from"]
+    # a version the card does not name: no other version's sampler
+    out = pages.summary({**record, "version": "Q4_K_M Rapid v11"}, WAN)
+    assert out["suggested"] == {"steps": 4, "cfg": 1.0}
+    # a page with its own recipe keeps it
+    own = {**record, "text": "Steps: 6, CFG 1, euler/simple."}
+    assert pages.summary(own, WAN)["suggested"]["steps"] == 6 and "from" not in pages.summary(own, WAN)
+
+
+def test_a_conversion_page_is_read_with_its_original(tmp_path):
+    calls: list[str] = []
+
+    def answer(request):
+        calls.append(str(request.url))
+        if request.url.path == "/api/v1/model-versions/7":
+            return httpx.Response(200, json={"id": 7, "modelId": 8, "name": "Q4 v9",
+                                             "description": RAPID_GGUF})
+        if request.url.path == "/api/v1/models/8":
+            return httpx.Response(200, json={"id": 8, "name": "Rapid GGUF"})
+        if request.url.path.endswith("/README.md"):
+            return httpx.Response(200, text=RAPID_CARD,
+                                  headers={"content-type": "text/plain"})
+        return httpx.Response(404)
+    transport = httpx.MockTransport(answer)
+    record = pages.read(tmp_path, "civitai:7", transport=transport)
+    assert record["origin"] == "Phr00t/WAN2.2-14B-Rapid-AllInOne"
+    assert record["origin_page"]["text"].startswith("All models")
+    assert "origin_page" not in pages.kept(tmp_path, "civitai:7")
+    # a page kept before origins were looked for is read once more
+    old = pages.kept(tmp_path, "civitai:7")
+    old.pop("origin")
+    pages.keep(tmp_path, "civitai:7", old)
+    assert pages.read(tmp_path, "civitai:7", transport=transport)["origin"]
+
+
+def test_a_cut_short_file_is_incomplete(tmp_path):
+    header = json.dumps({"w": {"dtype": "F16", "shape": [4], "data_offsets": [0, 8]}}).encode()
+    whole = len(header).to_bytes(8, "little") + header + bytes(8)
+    path = tmp_path / "m.safetensors"
+    path.write_bytes(whole)
+    assert not weights.incomplete(path)
+    path.write_bytes(whole[:-1])
+    assert weights.incomplete(path)
+    path.write_bytes(whole[:20])                     # cut inside the header
+    assert weights.incomplete(path)
+    path.write_bytes(bytes(100))                     # unreadable: nothing says so
+    assert not weights.incomplete(path)
+    gguf = io.BytesIO()
+    gguf.write(b"GGUF" + struct.pack("<IQQ", 3, 1, 0))
+    name = b"w"
+    gguf.write(struct.pack("<Q", len(name)) + name + struct.pack("<I", 2) + struct.pack("<QQ", 32, 2)
+               + struct.pack("<I", 8) + struct.pack("<Q", 0))      # Q8_0, 64 elements
+    body = gguf.getvalue()
+    start = -(-len(body) // 32) * 32
+    full = body + bytes(start - len(body)) + bytes(2 * 34)
+    path = tmp_path / "m.gguf"
+    path.write_bytes(full)
+    assert not weights.incomplete(path)
+    path.write_bytes(full[:-1])
+    assert weights.incomplete(path)
+
+
+def test_versions_and_links_as_authors_write_them():
+    assert pages.origin_of("<p>GGUF conversion of https://huggingface.co/A/b-c.</p>") == "A/b-c"
+    assert pages.origin_of("<p>Quantized from https://huggingface.co/A/B and "
+                           "https://huggingface.co/a/b</p>") == "A/B"
+    assert pages.extract("**V1:** 6 steps.", WAN, prefer=["v1.0"])[0] == {"steps": 6}
+    # a line about another version only when nothing else is said
+    assert pages.extract("**V2:** 6 steps.", WAN, prefer=["v3"])[0] == {"steps": 6}
+    assert pages.extract("v1-5-pruned needs 8 steps.", WAN, prefer=["v3"])[0] == {"steps": 8}
+
+
+def test_an_old_page_that_is_gone_is_kept_as_it_was(tmp_path):
+    pages.keep(tmp_path, "civitai:5", {"source": "civitai", "id": 5, "text": "6 steps"})
+    gone = httpx.MockTransport(lambda request: httpx.Response(404))
+    assert pages.read(tmp_path, "civitai:5", transport=gone)["text"] == "6 steps"
+    assert pages.kept(tmp_path, "civitai:5")["origin"] is None   # not asked again
