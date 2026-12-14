@@ -11,7 +11,8 @@
 # The five files in comfyforge.json take 39.7 GB. Lightricks' repository is gated:
 # the account of HF_TOKEN must have accepted its terms on huggingface.co.
 #
-# Not measured on a pod yet: speed, memory and the values below are the template's.
+# Measured once on an A40 (14/12/2026): 5 seconds with sound in 193 s, loading the
+# model included. The values below are the template's.
 name: ltx25
 title: LTX 2.5
 description: Video with sound (speech, music, effects) from an image, up to 10 seconds in one call.

@@ -57,6 +57,8 @@ class Comfy:
             return httpx.Response(200, json={"prompt_id": "p1"})
         if path.startswith("/history/"):
             self.history_reads += 1
+            if self.state == "silent":
+                raise httpx.ReadTimeout("loading a model", request=request)
             if self.state != "done":
                 return httpx.Response(200, json={})
             return httpx.Response(200, json={"p1": {
@@ -291,3 +293,14 @@ async def test_a_picture_is_taken_with_no_image_model(comfy, monkeypatch):
 
 def _recent() -> list[str]:
     return server._recent_media("image")
+
+
+async def test_comfyui_silent_after_taking_the_job_keeps_it_running(comfy):
+    comfy.state = "silent"
+    out = await _run("clips.image_to_video", {"prompt": "the fox turns", "image": _media()})
+    assert out["status"] == "running" and out["generation_id"]
+    assert any("do not run it again" in note for note in out["notes"])
+    assert len(comfy.graphs) == 1
+    comfy.state = "done"
+    done = json.loads((await server.get_generation(out["generation_id"]))[0])
+    assert done["status"] == "done"

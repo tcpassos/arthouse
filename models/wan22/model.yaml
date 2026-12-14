@@ -64,7 +64,8 @@ params:
     allowed: [simple, beta, normal]
   # 1 for a distilled checkpoint. A checkpoint that is not distilled wants cfg 3 to 6
   # (its page says), 20 to 40 steps and speed_lora 0, and then takes a negative prompt;
-  # each step costs about twice as much. Not measured on a pod yet.
+  # each step costs about twice as much. On an A40 (14/12/2026), 20 steps at cfg 3.5
+  # took about 11 minutes for 5 seconds.
   cfg:
     slot: ["17.cfg", "18.cfg"]
     default: 1.0
@@ -73,7 +74,8 @@ params:
     help: Above 1 only for a checkpoint that is not distilled. Then the negative prompt counts.
   # A single-file checkpoint (model, text encoder and VAE in one, such as the Rapid
   # AllInOne merges), chosen with use_file. While one is in use the workflows run in
-  # their single form: one model, no speed LoRA. Not measured on a pod yet.
+  # their single form: one model, no speed LoRA. Ran on an A40 (14/12/2026): about
+  # 110 s for 5 seconds.
   checkpoint:
     slot: "1.ckpt_name"
     type: text
@@ -102,7 +104,8 @@ library:
     pair: model_low
     max_mb: 16384
     # A GGUF quantisation of the model (QuantStack's, say) loads through city96's
-    # node, which ComfyUI lists in a folder of its own. Not measured on a pod yet.
+    # node, which ComfyUI lists in a folder of its own. Ran on an A40 with Q4_K_M
+    # (14/12/2026).
     loaders:
       .gguf:
         class_type: UnetLoaderGGUF

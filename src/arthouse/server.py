@@ -46,7 +46,7 @@ from arthouse.render import edit as edit_mod
 from arthouse.render import generate as gen_mod
 from arthouse.render import library, pnginfo
 from arthouse.render import workflow as workflow_mod
-from arthouse.render.client import ComfyClient, ComfyError, ComfyUnauthorized
+from arthouse.render.client import ComfyClient, ComfyError, ComfyUnauthorized, ComfyUnreachable
 from arthouse.render.generate import Generation, RenderInputError
 from arthouse.settings import PluginSettings, load_settings
 
@@ -374,6 +374,45 @@ def _image_url(path: str | None) -> str | None:
     return images.url_for(path, cfg.public_url, images.signing_key(cfg.http_token))
 
 
+_SILENT = ("ComfyUI stopped answering after it took this job; it is most likely still "
+           "working on it or already done. Collect it with get_generation; do not run it "
+           "again.")
+
+
+def _note_silence(gen: Generation) -> Generation:
+    """A job ComfyUI accepted and then stopped answering about stays "running": sent
+    again, it would be paid for twice. The note is shown, not saved."""
+    if gen.status == "running" and _SILENT not in (gen.notes or []):
+        gen.notes = [*(gen.notes or []), _SILENT]
+    return gen
+
+
+async def _still_queued(gen: Generation) -> bool:
+    """Whether ComfyUI still has the job; False when it cannot say."""
+    try:
+        return await _client_of(gen).queued(gen.prompt_id, timeout=10.0) in ("running", "pending")
+    except ComfyError:
+        return False
+
+
+async def _finish_noting(client: ComfyClient, gen: Generation, *args: Any,
+                         **kwargs: Any) -> Generation:
+    """gen_mod.finish, keeping a job ComfyUI went silent on as "running"."""
+    try:
+        return await gen_mod.finish(client, gen, *args, **kwargs)
+    except ComfyUnreachable:
+        return _note_silence(gen)
+
+
+async def _finish_workflow_noting(client: ComfyClient, gen: Generation, *args: Any,
+                                  **kwargs: Any) -> Generation:
+    """workflow_mod.finish, keeping a job ComfyUI went silent on as "running"."""
+    try:
+        return await workflow_mod.finish(client, gen, *args, **kwargs)
+    except ComfyUnreachable:
+        return _note_silence(gen)
+
+
 def _fail(exc: Exception) -> list[Any]:
     return [json.dumps({"status": "error", "kind": type(exc).__name__, "error": str(exc)},
                        ensure_ascii=False, indent=2)]
@@ -590,7 +629,7 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
         if gen.notes:
             gen_mod.save_generation(cfg.generations_dir, gen)
         _identify_files(pkg, gen.params)
-        gen = await gen_mod.finish(client, gen, cfg.generations_dir, cfg.images_dir,
+        gen = await _finish_noting(client, gen, cfg.generations_dir, cfg.images_dir,
                                    timeout=cfg.render_wait, **_tagging(pkg))
     except (ComfyError, PackageError, RenderInputError, ValueError, OSError) as exc:
         return _fail(exc)
@@ -727,7 +766,7 @@ async def _workflow_report(gen: Generation, *, with_inputs: bool = False,
             keep = elapsed < 2 * expected
         else:
             keep = elapsed < WORKFLOW_PATIENCE and (
-                first or await _client_of(gen).queued(gen.prompt_id) in ("running", "pending"))
+                first or await _still_queued(gen))
         summary["next"] = _CALL_AGAIN if first or keep else _STOP
     elif gen.status == "failed":
         summary["error"] = gen.error
@@ -843,7 +882,7 @@ async def run_workflow(workflow: str | None = None,
         notes += _trigger_notes(pkg, values, values.get("prompt"))
         gen = await workflow_mod.start(client, pkg, name, cfg.generations_dir,
                                        values=values, media=media, notes=notes)
-        gen = await workflow_mod.finish(
+        gen = await _finish_workflow_noting(
             client, gen, cfg.generations_dir, cfg.images_dir,
             timeout=max(0.0, deadline - time.monotonic()), op=pkg.workflows()[name])
     except (ComfyError, PackageError, RenderInputError, ValueError, OSError) as exc:
@@ -863,11 +902,11 @@ async def get_generation(generation_id: str) -> list[Any]:
     try:
         if gen.workflow:
             pkg = packages().get(gen.model)
-            gen = await workflow_mod.finish(
+            gen = await _finish_workflow_noting(
                 _client_of(gen), gen, cfg.generations_dir, cfg.images_dir,
                 timeout=cfg.render_wait, op=pkg.workflows().get(gen.workflow) if pkg else None)
             return await _workflow_report(gen, with_inputs=True)
-        gen = await gen_mod.finish(_client(), gen, cfg.generations_dir, cfg.images_dir,
+        gen = await _finish_noting(_client(), gen, cfg.generations_dir, cfg.images_dir,
                                    timeout=cfg.render_wait,
                                    **_tagging(packages().get(gen.model)))
     except ComfyError as exc:
@@ -2802,7 +2841,7 @@ async def _instruct(pkg: ModelPackage, source: Generation, instruction: str | No
         record={"size": source.size, "width": size[0], "height": size[1],
                 "source_id": source.id, "instruction": instruction.strip()})
     _identify_files(pkg, gen.params)
-    return await gen_mod.finish(client, gen, cfg.generations_dir, cfg.images_dir,
+    return await _finish_noting(client, gen, cfg.generations_dir, cfg.images_dir,
                                 timeout=cfg.render_wait, **_tagging(pkg))
 
 
@@ -2840,7 +2879,7 @@ async def _expand(pkg: ModelPackage, source: Generation, sides: list[str] | None
         record={"size": f"{size[0]}x{size[1]}", "width": size[0], "height": size[1],
                 "source_id": source.id, "sides": [s for s in edit_mod.SIDES if s in sides]})
     _identify_files(pkg, gen.params)
-    return await gen_mod.finish(client, gen, cfg.generations_dir, cfg.images_dir,
+    return await _finish_noting(client, gen, cfg.generations_dir, cfg.images_dir,
                                 timeout=cfg.render_wait, **_tagging(pkg))
 
 
@@ -2869,7 +2908,7 @@ async def _cutout(pkg: ModelPackage, source: Generation, strength: float | None)
     gen = await gen_mod.start_graph(client, cfg.generations_dir,
                                     edit_mod.cutout_graph(name, spec.file),
                                     source=source, operation=modelpkg.CUTOUT)
-    return await gen_mod.finish(client, gen, cfg.generations_dir, cfg.images_dir,
+    return await _finish_noting(client, gen, cfg.generations_dir, cfg.images_dir,
                                 timeout=cfg.render_wait)
 
 
@@ -2977,7 +3016,7 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
             gen.mask = str(kept_mask)
             gen_mod.save_generation(cfg.generations_dir, gen)
         _identify_files(pkg, gen.params)
-        gen = await gen_mod.finish(client, gen, cfg.generations_dir, cfg.images_dir,
+        gen = await _finish_noting(client, gen, cfg.generations_dir, cfg.images_dir,
                                    timeout=cfg.render_wait, **_tagging(pkg))
     except (ComfyError, PackageError, RenderInputError, canvas.MaskError, ValueError, OSError) as exc:
         return _fail(exc)

@@ -433,3 +433,115 @@ def test_catalog_is_up_to_date():
     """models/index.json is generated; regenerate it with `python -m arthouse.catalog`."""
     from arthouse.catalog import INDEX_FILE, render_index
     assert (MODELS_DIR / INDEX_FILE).read_text(encoding="utf-8") == render_index(MODELS_DIR)
+
+
+class FakeClock:
+    """time.monotonic and asyncio.sleep for ComfyClient.wait, without waiting."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    async def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+class StallingComfy(FakeComfy):
+    """/history and /queue time out (each costing `stall` fake seconds) on the polls
+    listed in `silent`, counted from 1; the prompt is done on poll `done_on`."""
+
+    def __init__(self, clock: FakeClock, *, silent: set[int], done_on: int = 10**9,
+                 stall: float = 20.0, queue: str = "running") -> None:
+        super().__init__(polls_before_done=0)
+        self.clock, self.silent, self.done_on, self.stall = clock, silent, done_on, stall
+        self.queue_state, self.calls = queue, 0
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path in ("/history/pid-1", "/queue"):
+            if path == "/history/pid-1":
+                self.calls += 1
+            if self.calls in self.silent:
+                self.clock.now += self.stall
+                raise httpx.ReadTimeout("no answer", request=request)
+            if path == "/queue":
+                running = [[0, "pid-1"]] if self.queue_state == "running" else []
+                return httpx.Response(200, json={"queue_running": running, "queue_pending": []})
+            if self.calls < self.done_on:
+                return httpx.Response(200, json={})
+        return super().__call__(request)
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    from arthouse.render import client as client_mod
+    fake = FakeClock()
+    monkeypatch.setattr(client_mod, "_now", fake)
+    monkeypatch.setattr(client_mod, "_sleep", fake.sleep)
+    return fake
+
+
+@pytest.mark.asyncio
+async def test_wait_rides_out_a_comfyui_that_stops_answering(clock):
+    comfy = StallingComfy(clock, silent={2, 3, 4}, done_on=5)
+    entry = await _client(comfy).wait("pid-1", timeout=300, poll=1.0, detect_lost=True)
+    assert entry["status"]["status_str"] == "success"
+
+
+@pytest.mark.asyncio
+async def test_wait_gives_up_after_the_grace_without_an_answer(clock):
+    from arthouse.render.client import POLL_GRACE
+    comfy = StallingComfy(clock, silent=set(range(2, 10**6)))
+    with pytest.raises(ComfyUnreachable):
+        await _client(comfy).wait("pid-1", timeout=10**4, poll=1.0)
+    assert clock.now >= POLL_GRACE
+
+
+@pytest.mark.asyncio
+async def test_wait_out_of_time_while_silent_is_still_running(clock):
+    from arthouse.render.client import ComfyTimeout
+    comfy = StallingComfy(clock, silent=set(range(2, 10**6)))
+    with pytest.raises(ComfyTimeout):
+        await _client(comfy).wait("pid-1", timeout=30, poll=1.0)
+
+
+@pytest.mark.asyncio
+async def test_wait_that_never_heard_comfyui_says_unreachable(clock):
+    comfy = StallingComfy(clock, silent=set(range(1, 10**6)))
+    with pytest.raises(ComfyUnreachable):
+        await _client(comfy).wait("pid-1", timeout=30, poll=1.0)
+
+
+@pytest.mark.asyncio
+async def test_wait_silence_restarts_after_an_answer(clock):
+    # 4 silent polls (80 s), one answer, 4 more: never 90 s in a row.
+    comfy = StallingComfy(clock, silent={1, 2, 3, 4, 6, 7, 8, 9}, done_on=10)
+    entry = await _client(comfy).wait("pid-1", timeout=10**4, poll=1.0)
+    assert entry["status"]["status_str"] == "success"
+
+
+@pytest.mark.asyncio
+async def test_wait_lost_prompt_after_a_silent_gap(clock):
+    from arthouse.render.client import ComfyLost
+    comfy = StallingComfy(clock, silent={2, 3}, queue="absent")
+    with pytest.raises(ComfyLost):
+        await _client(comfy).wait("pid-1", timeout=10**4, poll=1.0, detect_lost=True)
+
+
+@pytest.mark.asyncio
+async def test_history_502_counts_as_silence(clock):
+    seen = {"n": 0}
+
+    def proxy(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/history/pid-1":
+            seen["n"] += 1
+            if seen["n"] <= 2:
+                return httpx.Response(502)
+            return httpx.Response(200, json={"pid-1": {
+                "status": {"status_str": "success", "completed": True}, "outputs": {}}})
+        return httpx.Response(404)
+
+    entry = await _client(proxy).wait("pid-1", timeout=300, poll=1.0)
+    assert entry["status"]["completed"] is True
