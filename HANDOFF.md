@@ -1,6 +1,6 @@
 # arthouse — passagem de bastão
 
-Estado em 14 de dezembro de 2026 (versão 0.10.0). Este arquivo resume o projeto, o que foi feito, o que
+Estado em 14 de dezembro de 2026 (versão 0.11.0). Este arquivo resume o projeto, o que foi feito, o que
 falta e o que é preciso para continuar em outra máquina ou em outra sessão.
 
 ## 1. O que é
@@ -43,7 +43,7 @@ a fonte das regras de pose e de roupa.
 
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
-| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.10.0`; o motor |
+| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.11.0`; o motor |
 | mcp-danbooru-characters | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru-characters | `master`; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
 | comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.10.0`) |
@@ -58,7 +58,7 @@ comfyforge e o template do chat no Runpod.
 ### Estrutura do arthouse
 
 ```
-.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.10.0)
+.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.11.0)
 .mcp.json                                      registra o arthouse, o mcp-danbooru, o civitai e o huggingface
 skills/generate-image/SKILL.md                 ciclo: pedido, ficha da cena, prompt, render, correção
 skills/generate-video/SKILL.md                 vídeo a partir de uma imagem, clipe por clipe
@@ -1048,6 +1048,25 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       `generation_id` como "running", com uma nota para coletar com `get_generation`
       e não pedir de novo. Fica em aberto: um timeout no próprio envio
       (`/prompt`) ainda pode deixar um trabalho na fila sem `generation_id`.
+
+59. **Versão 0.11.0** (14/12/2026). Junta o que entrou na main depois da 0.10.0:
+    - A espera do ComfyUI que trava ao carregar um modelo (fim do item 58).
+    - **Token na 8188**: a skill `setup-environment` cria pods com
+      `COMFYUI_TOKEN={{ RUNPOD_SECRET_comfyui_token }}`; o arthouse fala com a 8189
+      dentro do pod e envia `ARTHOUSE_COMFYUI_AUTH` quando roda fora dele.
+    - **Modelo próprio pelo config** (`"role": "arthouse:<pacote>.<param>"`), aplicado
+      com `use_file`; `models/index.json` ganha `main`, `identity` e `base_models` para o
+      seletor do comfyforge; o pacote `video` vira "Video tools".
+    - **Download parcial**: um arquivo de `role` que o ComfyUI lista ainda baixando, ou
+      cortado (arquivo de controle `.aria2`, safetensors ou GGUF menor que o cabeçalho
+      diz), espera; uma recusa fica em `roles-refused.json` com tamanho e data e é
+      tentada de novo quando o arquivo muda. O `provision.sh` do comfyui-docker baixa
+      para `.<nome>.part` e renomeia ao terminar, e retoma o que falhou no boot seguinte.
+    - **Página do GGUF "Rapid"**: o "scheduler: simple" era falso (um "/" de link). Uma
+      página que diz ser conversão de um repositório do Hugging Face traz o cartão dele,
+      usado quando a página não tem receita; as linhas da versão do arquivo ("**V9:**")
+      são lidas primeiro. Para o Rapid v9 sai 4 passos, cfg 1, euler_a/beta.
+    - Revisado por agentes Fable (plano e código), 418 testes.
 
 ## 6. O que falta
 
