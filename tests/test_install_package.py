@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -247,3 +248,85 @@ async def test_the_guide_names_what_could_be_installed(comfy, monkeypatch):
     monkeypatch.delenv("ARTHOUSE_COMFYUI_MODELS_DIR")
     monkeypatch.setattr(server, "_settings", None)
     assert await server._video_lines() == []
+
+
+RIFE = "rife_v4.26.safetensors"
+RIFE_URL = ("https://huggingface.co/Comfy-Org/Frame-Interpolation/resolve/main/"
+            "frame_interpolation/rife_v4.26.safetensors")
+NO_RIFE = {"values": [{"node": "FrameInterpolationModelLoader", "input": "model_name",
+                       "value": RIFE}]}
+
+
+async def test_a_file_a_workflow_lacks_points_at_install_package_not_at_its_link(comfy):
+    pkg, _ = server._workflows()["video.interpolate"]
+    [line] = server._lacking_lines(pkg, "video.interpolate", NO_RIFE)
+    assert 'install_package(package="video")' in line and "install_file" in line
+    assert "https://" not in line
+    assert server._lacks_package_files(pkg, NO_RIFE)
+    assert not server._lacks_package_files(pkg, {"node_types": ["RIFE"]})
+
+
+async def test_while_the_package_installs_a_run_is_told_to_stop(comfy):
+    release = threading.Event()
+    jobs.start("package:video", "package video", lambda job: release.wait(10))
+    try:
+        pkg, _ = server._workflows()["video.interpolate"]
+        [line] = server._lacking_lines(pkg, "video.interpolate", NO_RIFE)
+        assert "being installed now" in line and "stop" in line
+    finally:
+        release.set()
+    _wait("package:video")
+
+
+async def test_without_a_shared_disk_the_person_is_told_which_package(comfy, monkeypatch):
+    monkeypatch.delenv("ARTHOUSE_COMFYUI_MODELS_DIR")
+    monkeypatch.setattr(server, "_settings", None)
+    pkg, _ = server._workflows()["video.interpolate"]
+    [line] = server._lacking_lines(pkg, "video.interpolate", NO_RIFE)
+    assert "package `video`" in line and "cannot install" in line
+    assert "install_package(" not in line
+
+
+async def test_install_file_refuses_a_package_file_meant_for_another_folder(comfy, monkeypatch):
+    host = _host(monkeypatch, _safetensors(4096))
+    assert server._package_file(RIFE_URL) == ("video", "frame_interpolation")
+    for spelling in (RIFE_URL + "?download=true", RIFE_URL.replace("/resolve/", "/blob/"),
+                     RIFE_URL.replace("https://huggingface.co", "https://www.HuggingFace.co")):
+        assert server._package_file(spelling) == ("video", "frame_interpolation"), spelling
+    assert server._package_file(
+        "https://huggingface.co/someone/else/resolve/main/x.safetensors") is None
+    report = json.loads(await server.install_file(RIFE_URL, kind="lora", package="wan22"))
+    assert report["status"] == "refused" and report["install_package"] == "video"
+    assert not host.requests and not any((comfy / "models").iterdir())
+
+
+async def test_a_lora_a_package_lists_is_not_refused_as_a_lora(comfy):
+    lora = next(m for m in json.loads((MODELS_DIR / "wan22" / "comfyforge.json").read_text())
+                ["models"] if m["category"] == "loras")
+    assert server._package_file(lora["url"]) == ("wan22", "loras")
+    assert server.packages()["wan22"].library["lora"].folder == "loras"
+
+
+async def test_a_variant_file_is_known_too(comfy):
+    variant = json.loads((MODELS_DIR / "krea2" / "comfyforge.turbo_nvfp4.json").read_text())
+    url = next(m["url"] for m in variant["models"] if "nvfp4" in m["url"])
+    assert server._package_file(url)[0] == "krea2"
+
+
+async def test_a_file_two_packages_share_names_the_one_in_use(comfy):
+    shared = {m["url"] for m in json.loads((MODELS_DIR / "anima" / "comfyforge.json").read_text())["models"]}
+    shared &= {m["url"] for m in json.loads((MODELS_DIR / "krea2" / "comfyforge.json").read_text())["models"]}
+    url = sorted(shared)[0]
+    assert server._package_file(url, prefer="krea2")[0] == "krea2"
+    assert server._package_file(url, prefer="anima")[0] == "anima"
+
+
+async def test_while_installing_the_refusal_does_not_offer_the_install_again(comfy):
+    release = threading.Event()
+    jobs.start("package:video", "package video", lambda job: release.wait(10))
+    try:
+        pkg, _ = server._workflows()["video.interpolate"]
+        assert "being installed now" in server._package_remedy(pkg)
+    finally:
+        release.set()
+    _wait("package:video")

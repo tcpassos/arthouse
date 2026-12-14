@@ -152,9 +152,21 @@ are kept with that file.
 - Status `error` or `failed`: read the message. If changing your inputs can fix it,
   fix and retry once. If it is about ComfyUI, missing nodes or models, call
   `check_environment` and tell the user what it found. Do not retry blindly.
+- A model file or node that is missing: see "Missing files" below.
 - No ComfyUI is reachable at all: call `check_environment` and tell the user what it
   reported. If they have another ComfyUI, `connect` to the address they give you.
   Where the `setup-environment` skill is available, use it. Then come back here.
+
+### Missing files
+
+A file or a node that a model or a workflow needs and ComfyUI lacks comes only from
+`install_package`, with the package that the refusal or `check_environment` names.
+Call it without `confirm`, tell the user what it lists and how large it is, and
+confirm only after they agree. `install_file` is only for a LoRA or a model version
+the user brought; never use it for a missing file, and never download a model or a
+node any other way or into another folder. When the refusal says arthouse cannot
+install here, tell the user which package the machine needs and stop. While a package
+installs, do not run the same call again: tell the user it is installing and stop.
 
 ## 6. Look, compare, and fix
 

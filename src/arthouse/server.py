@@ -66,7 +66,9 @@ files and LoRAs ComfyUI actually has; pass one of those names in `params`, and d
 invent a filename. `install_file` downloads a LoRA or a model version by link, only
 after the user confirms it; `use_file` makes a model file the one every later render
 uses. `install_package` adds a model arthouse knows and ComfyUI lacks, and
-`install_node` a custom node, each only after the user agreed to what it lists.
+`install_node` a custom node, each only after the user agreed to what it lists. A file
+that a workflow or a model lacks comes only from `install_package` with the package a
+refusal names: never download it with `install_file` or any other way.
 `list_generations` lists earlier renders; `get_generation` opens one by id. If a
 render comes back "running", call `get_generation`. `get_guide` also lists video
 workflows: read that package's guide and run one with `run_workflow`; a result that
@@ -623,8 +625,15 @@ async def _video_lines() -> list[str]:
     for name, pkg in packages().items():
         ready = [w for w in pkg.workflows() if states is None or not states[f"{name}.{w}"]]
         if ready:
-            lines.append(f"- `{name}`: {pkg.description or pkg.title or name} "
-                         f'Read `get_guide(package="{name}")` before using it.')
+            line = (f"- `{name}`: {pkg.description or pkg.title or name} "
+                    f'Read `get_guide(package="{name}")` before using it.')
+            others = [w for w in pkg.workflows() if w not in ready
+                      and states is not None and _lacks_package_files(pkg, states[f"{name}.{w}"])]
+            if others and _install_unavailable() is None and not _installing(pkg):
+                line += (f" Not ready yet: {', '.join(others)}; "
+                         f'`install_package(package="{name}")` adds them, once the person '
+                         "agrees to the download.")
+            lines.append(line)
     absent = [f"- `{name}`: {pkg.description or pkg.title or name}"
               for name, pkg in packages().items()
               if states is not None and pkg.workflows()
@@ -670,7 +679,12 @@ async def _video_guide(pkg: ModelPackage) -> str:
         if op.description:
             lines += [op.description]
         if states is not None and states[full]:
-            lines += ["Not ready on this machine: `check_environment` says what is missing.", ""]
+            if _lacks_package_files(pkg, states[full]):
+                lines += [f"Not ready on this machine: it lacks files of this package. "
+                          f"{_package_remedy(pkg)}", ""]
+            else:
+                lines += ["Not ready on this machine: `check_environment` says what is "
+                          "missing.", ""]
             continue
         lines += [f"Example: `{_example(pkg, name)}`"]
         lines += [f"- {workflow_mod.describe(key, spec)}"
@@ -925,6 +939,11 @@ def _lacking_lines(pkg: ModelPackage, workflow: str, lacking: dict[str, list[Any
     for remedy in _node_remedies(pkg, set(lacking.get("node_types", []))):
         for name in remedy.get("node_types", []) if "custom_node" in remedy else []:
             sources.setdefault(name, remedy["custom_node"])
+    if _installing(pkg):
+        return [f"{workflow} cannot run yet: package `{pkg.name}` is being installed now "
+                "(`check_environment` shows it under `installing`). Do not install anything "
+                "else and do not call this again now: tell the person it is installing and "
+                "stop. Run it again when they ask."]
     lines = []
     for name in lacking.get("node_types", []):
         if name in sources:
@@ -938,16 +957,47 @@ def _lacking_lines(pkg: ModelPackage, workflow: str, lacking: dict[str, list[Any
         line = (f"{item['value']!r} is not among what ComfyUI offers for "
                 f"{item['node']}.{item['input']}")
         if isinstance(item["value"], str) and item["value"] in urls:
-            line += f": the file is not installed. It is at {urls[item['value']]}"
+            line += f": the file is not installed. {_package_remedy(pkg)}"
         lines.append(line)
     return lines
 
 
-def _refuse(problems: list[str], send: dict[str, Any] | None = None) -> list[Any]:
-    """A call that was not run: every problem with it, and the call to send instead."""
+def _installing(pkg: ModelPackage) -> bool:
+    """Whether `install_package` is installing this package now."""
+    job = jobs.get(f"package:{pkg.name}")
+    return job is not None and job.status == "running"
+
+
+def _package_remedy(pkg: ModelPackage) -> str:
+    """What to do about a file of the package's own list that ComfyUI lacks."""
+    if _installing(pkg):
+        return (f"Package `{pkg.name}` is being installed now: tell the person and stop. "
+                "Install nothing else meanwhile.")
+    if _install_unavailable() is None:
+        return (f"It comes with package `{pkg.name}`: ask the person, then call "
+                f'install_package(package="{pkg.name}"), which first lists what it '
+                "downloads. Never download it with install_file or any other way.")
+    return (f"It comes with package `{pkg.name}`, which arthouse cannot install on this "
+            "ComfyUI. Tell the person this machine needs that package (a comfyforge pod "
+            "gets it from a new config) and stop. Never download the file yourself.")
+
+
+def _lacks_package_files(pkg: ModelPackage, lacking: dict[str, list[Any]]) -> bool:
+    """Whether some of what a workflow lacks is a file of the package's own list."""
+    urls = _download_urls(pkg)
+    return any(isinstance(item["value"], str) and item["value"] in urls
+               for item in lacking.get("values", []))
+
+
+def _refuse(problems: list[str], send: dict[str, Any] | None = None,
+            install: str | None = None) -> list[Any]:
+    """A call that was not run: every problem with it, and the call to send instead,
+    or the package `install_package` adds what it lacks with."""
     body: dict[str, Any] = {"status": "error", "problems": problems}
     if send is not None:
         body["send"] = send
+    if install is not None:
+        body["install_package"] = install
     return [json.dumps(body, ensure_ascii=False, indent=2)]
 
 
@@ -996,7 +1046,10 @@ async def run_workflow(workflow: str | None = None,
                  if spec.type in ("image", "video") and key in values}
         lacking = workflow_mod.missing(pkg, name, info, values)
         if lacking:
-            return _refuse(_lacking_lines(pkg, workflow, lacking))
+            installable = (_lacks_package_files(pkg, lacking) and not _installing(pkg)
+                           and _install_unavailable() is None)
+            return _refuse(_lacking_lines(pkg, workflow, lacking),
+                           install=pkg.name if installable else None)
         notes += _trigger_notes(pkg, values, values.get("prompt"))
         gen = await workflow_mod.start(client, pkg, name, cfg.generations_dir,
                                        values=values, media=media, notes=notes)
@@ -1108,10 +1161,14 @@ async def check_environment(wait_seconds: int = 0, package: str | None = None) -
         target = known[names[0]]
         report["model"] = target.name
         report["package"] = "ok"
+    runnable = _workflows()
     video = {full: workflow_mod.missing(pkg, name, info) or "ready"
-             for full, (pkg, name) in _workflows().items()}
+             for full, (pkg, name) in runnable.items()}
     if video:
         report["workflows"] = video
+        for full, state in video.items():
+            if isinstance(state, dict) and _lacks_package_files(runnable[full][0], state):
+                state["to_get_the_missing_files"] = _package_remedy(runnable[full][0])
         for state in video.values():
             if isinstance(state, dict) and state.get("node_types"):
                 state["to_get_the_missing_nodes"] = _node_remedies(
@@ -1137,8 +1194,11 @@ async def check_environment(wait_seconds: int = 0, package: str | None = None) -
         for name, pkg in known.items()]
     report["ready"] = any(item["ready"] and item["installed"] for item in report["packages"])
     report["next"] = ("More than one model is installed: pass `package` to the tools."
-                      if names else "No model arthouse knows is installed: `weights` of each "
-                      "package names its file and link.")
+                      if names else ("No model arthouse knows is installed: `install_package` "
+                      "adds one, once the person agrees to the download."
+                      if _install_unavailable() is None else
+                      "No model arthouse knows is installed on this ComfyUI: tell the "
+                      "person which package it needs."))
     return json.dumps(report, ensure_ascii=False, indent=2)
 
 
@@ -1832,6 +1892,35 @@ def _tagging(pkg: ModelPackage | None) -> dict[str, Any]:
             "output_dir": _shared_output_dir()}
 
 
+def _same_file_key(link: str) -> str:
+    """A link written so that the usual spellings of one file compare equal: host case,
+    `www.`, Hugging Face's `/blob/` page and its query (`?download=true`)."""
+    parts = urlsplit(link.strip())
+    host = (parts.hostname or "").lower().removeprefix("www.")
+    path = unquote(parts.path).rstrip("/")
+    if host == "huggingface.co":
+        return f"{host}{path.replace('/blob/', '/resolve/', 1)}"
+    return f"{host}{path}?{parts.query}"
+
+
+def _package_file(*links: str | None, prefer: str | None = None) -> tuple[str, str] | None:
+    """(package, folder) of a link that is on the file list of a package arthouse
+    knows, in any of its variants; the `prefer` package first, since packages share
+    some files. None for any other link."""
+    wanted = {_same_file_key(link) for link in links if link}
+    known = packages()
+    order = sorted(known, key=lambda name: name != prefer)
+    for name in order:
+        pkg = known[name]
+        for form in [pkg] + [_with_variant(pkg, v) for v in pkg.variants]:
+            for model in _package_config(form).get("models", []):
+                if (isinstance(model, dict) and isinstance(model.get("url"), str)
+                        and isinstance(model.get("category"), str)
+                        and _same_file_key(model["url"]) in wanted):
+                    return name, model["category"]
+    return None
+
+
 def _install_unavailable() -> str | None:
     """Why `install_file` cannot run here, or None when it can."""
     cfg = settings()
@@ -1855,7 +1944,8 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
     """Download a model file by link into ComfyUI's folder for one library kind.
 
     Only for a link the user gave and asked to install, or picked from a list you
-    showed them. A LoRA works only with the image
+    showed them. Never for a file a workflow or a model package lacks: that comes from
+    `install_package`, with the package the refusal names. A LoRA works only with the image
     model it was trained for: check that it was made for the active model in
     `get_guide`. For the model kind (another version or fine-tune of the active image
     model), the download must have the default model's weight layout, or it is
@@ -1894,7 +1984,7 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
     ref = _reference_file(pkg) if entry.insert is not None else None
     lora_of = cfg.comfyui_models_dir / ref[0] / ref[1] if ref else None
     # The page first: a file its page says is for another model is not downloaded.
-    page_key = None
+    page_key = link = None
     try:
         link, host = install_mod.check_url(url)
         link = install_mod.resolve_page_link(link, host)
@@ -1904,6 +1994,13 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
                     else pages.key_of("huggingface", repo) if repo else None)
     except install_mod.InstallError:
         version = repo = None  # install() says why
+    owner = _package_file(url, link, prefer=pkg.name)
+    if owner is not None and owner[1] != entry.folder:
+        return json.dumps({"status": "refused", "install_package": owner[0], "error": (
+            f"this link is a file of package `{owner[0]}`, and it belongs in ComfyUI's "
+            f"{owner[1]} folder, not in {entry.folder}. Nothing was downloaded. Ask the "
+            f'person, then call install_package(package="{owner[0]}"). Never download it '
+            "any other way.")}, ensure_ascii=False, indent=2)
     page = await _read_page(page_key)
     if page is not None and pages.fits(page, _accepted(pkg)) == "no":
         return json.dumps({"status": "refused", "error": (
@@ -2091,7 +2188,9 @@ async def _install(key: str, title: str, models: list[dict[str, Any]],
                        "`check_environment` shows it under `installing` when they ask."})
     if not models and not wanted:
         body: dict[str, Any] = {"status": "nothing to install",
-                                "note": "Everything on the list is on ComfyUI's disk."}
+                                "note": "Everything on the list is on ComfyUI's disk. If "
+                                "ComfyUI still says a file is missing, it failed to load or "
+                                "ComfyUI needs a restart: tell the person that and stop."}
         if running is not None:
             body["last_install"] = running.report()
         return answer(body)

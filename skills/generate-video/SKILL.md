@@ -13,7 +13,9 @@ told from still frames.
 
 ## Before the first clip
 1. Call `get_guide`. Its "Video" part lists the packages that can make video here.
-   When there is none, say that this machine has no video model and stop.
+   When there is none, say that this machine has no video model and stop. When it
+   says a package or a workflow is not ready and names `install_package`, follow
+   "Missing files" below.
 2. Call `get_guide` with that `package`. It gives the workflows, what each one
    takes, and how to write a prompt for that model. Follow it.
 
@@ -38,8 +40,20 @@ told from still frames.
 - A refusal with `send`: the call was not run. Send exactly what `send` holds,
   after filling in what it left out. When it says to ask the person, ask.
 - `notes`: something was changed to fit a limit. Tell the user in one line.
+- A refusal with `install_package`: the workflow lacks files of that package. Follow
+  "Missing files" below; do not run the workflow again before the install is done.
 - A failure: read `error`. Send the call in `send` again once; if it fails the same
   way, call `check_environment` and tell the user what it says.
+
+## Missing files
+A file or a node a workflow needs comes only from `install_package`, with the package
+the refusal or the guide names. Call it without `confirm`, tell the user what it
+lists and how large it is, and confirm only after they agree. Never use `install_file`
+for it, and never download a model or a node any other way or into another folder.
+When it says arthouse cannot install here, or the disk has no room, tell the user
+what it said and stop. The install runs in the background: tell the user it started
+and stop. Run the workflow again when they ask; if it is refused again because the
+install is still going, say so and stop.
 
 ## Other files for the model
 A fine-tune of the video model, in any of the forms the package takes (the two
