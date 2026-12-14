@@ -1,11 +1,11 @@
 # arthouse
 
-Turn an idea from a chat into an image, through your own ComfyUI.
+Turn an idea from a chat into an image or a video, through your own ComfyUI.
 
-arthouse is an MCP server plus an agent skill. The agent imagines the scene, writes the
+arthouse is an MCP server plus agent skills. The agent imagines the scene, writes the
 prompt and judges the result. arthouse gives it the three things it cannot do alone:
-the prompt rules of the image model, a render through your workflow, and the image
-back to look at.
+the prompt rules of the model, a render through your workflow, and the image or the
+video back to look at.
 
 | Mark what to change | The area redone |
 | --- | --- |
@@ -17,19 +17,44 @@ The pictures are from Open WebUI with a local LLM, on the
 [chat image](https://github.com/tcpassos/comfyui-docker/tree/master/chat). The page to
 paint and draw on is [mcp-canvas](https://github.com/tcpassos/mcp-canvas).
 
-Status: early. Renders against a real ComfyUI (a Runpod pod) work, and the Anima guide
-was corrected from those renders. Only a handful of prompts have been tried, and the
-skill has not yet been exercised end to end by an agent.
+Status: version 0.9.0, still young. Images (Anima, Krea 2), video (Wan 2.2) and video
+finishing render against a real ComfyUI on Runpod pods, and a local LLM in the chat
+image has driven them from plain requests, including installing a missing model package
+from the chat. Each guide was corrected from those renders, but only a limited set of
+prompts has been tried.
+
+## The four repositories
+
+arthouse is the engine. Three other repositories turn it into something a person can
+start with a few clicks:
+
+| Repository | Role | What it holds |
+|---|---|---|
+| [arthouse](https://github.com/tcpassos/arthouse) (this one) | The engine | The MCP server, the skills and the model packages (`models/`). Also a Claude Code plugin on its own. |
+| [comfyui-docker](https://github.com/tcpassos/comfyui-docker) | The images | `tcpassos/comfyui-cloud`, ComfyUI ready for a cloud GPU, which installs the models and custom nodes of a `config.json` (`CONFIG_URL`) on boot. In [`chat/`](https://github.com/tcpassos/comfyui-docker/tree/master/chat), `tcpassos/comfyui-cloud-chat`: the same plus Open WebUI, a local LLM (llama-server) and arthouse, installed on boot at the version in `ARTHOUSE_REF`. |
+| [comfyforge](https://github.com/tcpassos/comfyforge) | Configuration and deploy | A CLI (`npx comfyforge`) and the site [comfyforge.app](https://comfyforge.app): build the `config.json` of a machine (models, custom nodes, workflows), publish it as a URL for `CONFIG_URL`, or bake it into an image. Its chat assistant card reads `models/index.json` from this repository. |
+| [mcp-canvas](https://github.com/tcpassos/mcp-canvas) | The drawing page | The MCP App the chat shows for `mark_area`, `sketch` and `import_image`: a brush to mark an area, a sheet to draw on, a picture of the user's. arthouse depends on it, pinned to a commit in `pyproject.toml`. |
+
+How they meet: on comfyforge.app a person picks the models and gets a config URL (or
+keeps the template's default, the Anima config from this repository); a Runpod
+template starts `comfyui-cloud-chat` with that `CONFIG_URL` and an `ARTHOUSE_REF`; the pod installs the models, starts ComfyUI, the LLM and arthouse; the
+person chats in Open WebUI, and the LLM calls arthouse, which renders through ComfyUI.
+Tags and characters for Anima come from a fifth, separate server,
+[mcp-danbooru-characters](#tags-the-mcp-danbooru-server).
+
+A new arthouse version reaches the others by hand: the chat image's tag on Docker Hub
+and its docs, `ARTHOUSE_REF` in comfyforge's chat assistant card, and the Runpod
+template.
 
 ## How it fits together
 
 | Part | Where | What it holds |
 |---|---|---|
 | Skill | `skills/generate-image/` | The working loop: when to ask, the scene sheet, rendering, comparing, revising. Names no model. |
-| Skill | `skills/generate-video/` | Video from an image: one prompt per clip, showing a clip before continuing it, collecting a slow run. Names no model. Not yet exercised on a real ComfyUI. |
+| Skill | `skills/generate-video/` | Video from an image: one prompt per clip, showing a clip before continuing it, collecting a slow run. Names no model. Driven by a local LLM in the chat image on a Runpod pod. |
 | Skill | `skills/setup-environment/` | Getting a ComfyUI ready: build and publish the model config, create or start a cloud pod, connect, prove it with a test render, put it away. |
 | Skills | `skills/civitai/`, `skills/huggingface/` | Searching Civitai and Hugging Face for LoRAs and model versions, through their own MCP servers. See [Searching](#searching-civitai-and-hugging-face). |
-| Model package | `models/<name>/` | `guide.md` (how to prompt this model), `model.yaml` (slots, sizes, params), and the workflow. |
+| Model package | `models/<name>/` | `guide.md` (how to prompt this model), `model.yaml` (slots, sizes, params), and the workflows. |
 | Server | `src/arthouse/` | Loads the package, fills the workflow's slots, talks to ComfyUI over HTTP, stores generations. |
 | Tag tools | [mcp-danbooru-characters](https://github.com/tcpassos/mcp-danbooru-characters) | A separate MCP server the plugin registers next to arthouse: checking and finding Danbooru tags, and looking up characters (filtered to appearance and ordinary clothing). A package names the vocabulary it uses (`vocabulary: danbooru`); a prose-only model names none. |
 
@@ -47,10 +72,6 @@ missing and what could carry it.
 | `krea2` | Krea 2 | Generate photos, illustrations and designs from a plain description, with text in the image and style LoRAs | tested | 16 GB (12 GB with `krea2_turbo_nvfp4.safetensors`) |
 | `wan22` | Wan 2.2 | Video from an image, in clips of up to 5 seconds that can be continued clip by clip | tested | 24 GB (ComfyUI peaked near 17 GB on a 48 GB card) |
 | `video` | Video finishing | Makes a finished video smoother or larger, cuts a piece of it, and joins two | tested | 12 GB (ComfyUI peaked near 11 GB on a 48 GB card) |
-
-Krea 2's files are under the [Krea 2 Community License](https://krea.ai/krea-2-licensing), not an
-open-source licence: whoever runs the model accepts it, and it requires them to put
-content filtering in place. arthouse does not ship the files and has no filter of its own.
 
 A package can name more than one file of its model (`variants` in `model.yaml`), each
 with the param defaults and the requirements that go with that file. A variant is named
@@ -78,6 +99,7 @@ changing a package.
 |---|---|
 | `get_guide` | Start here: the model's prompt guide, sizes and params |
 | `render` | Render one image; returns the file path, the seed and a preview. With `control`, the new image follows an earlier one (its outlines, its pose, its character or its style, for a package that declares `controls`) |
+| `run_workflow` | Run one of the video workflows `get_guide` lists (a clip from an image, continuing a clip, cutting, joining, smoothing, enlarging), with the inputs in one object; an image or a video goes in by its `generation_id`. The video comes back as a file, with a contact sheet to look at |
 | `get_generation` | Collect a slow render, or reopen an earlier generation with its prompt and scene |
 | `check_environment` | Verify the package loads, ComfyUI answers and the workflow's nodes are installed; also reports what a machine needs to run the model |
 | `connect` | Point arthouse at another ComfyUI, effective immediately and remembered across restarts |
@@ -100,7 +122,7 @@ also needs [Node](https://nodejs.org/) 20 or newer.
 
 ```bash
 uv sync --extra dev
-uv run pytest
+uv run python -m pytest
 ```
 
 Use it from Claude Code as a plugin, loading this folder:

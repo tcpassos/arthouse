@@ -1,21 +1,24 @@
 # arthouse — passagem de bastão
 
-Estado em 13 de dezembro de 2026. Este arquivo resume o projeto, o que foi feito, o que
+Estado em 14 de dezembro de 2026 (versão 0.9.0). Este arquivo resume o projeto, o que foi feito, o que
 falta e o que é preciso para continuar em outra máquina ou em outra sessão.
 
 ## 1. O que é
 
 O **arthouse** transforma uma conversa num pedido de imagem: você descreve a cena em
 linguagem comum, o agente do chat imagina a cena e escreve o prompt, e o arthouse entrega
-o que o agente não consegue sozinho.
+o que o agente não consegue sozinho. Desde a 0.8.0 faz também vídeo.
 
 Tem dois usos. Como **plugin do Claude Code**, e como o motor do **chat que desenha**
 da imagem `tcpassos/comfyui-cloud-chat` (seção 6), onde um LLM local o chama por HTTP.
 As partes:
 
-- um **servidor MCP** em Python (stdio ou HTTP), com treze ferramentas para o agente;
-- duas **skills**: `generate-image` (do pedido à imagem) e `setup-environment`
-  (preparar e desligar o ComfyUI, local ou num pod do Runpod).
+- um **servidor MCP** em Python (stdio ou HTTP), com dezesseis ferramentas para o agente;
+- as **skills**: `generate-image` (do pedido à imagem), `generate-video` (vídeo a partir
+  de uma imagem), `setup-environment` (preparar e desligar o ComfyUI, local ou num pod
+  do Runpod), e `civitai` e `huggingface` (buscar arquivos nesses sites);
+- os **pacotes de modelo** em `models/`: `anima`, `krea2` (imagem), `wan22` (vídeo) e
+  `video` (acabamento de vídeo).
 
 Nasceu do `anima-orchestrator`, um pipeline multiagente com FastAPI, SvelteKit e LLMs
 locais, que ficou rígido. Esse repositório antigo **não foi alterado** e continua sendo
@@ -31,8 +34,8 @@ a fonte das regras de pose e de roupa.
   servidor à parte, o `mcp-danbooru-characters`, registrado pelo plugin ao lado do
   arthouse. Nenhuma ferramenta do arthouse tem nome de modelo nem conhece tags.
 - Editar uma imagem pronta é do arthouse, e não de plugins de terceiros (decisão revista
-  em dezembro de 2026, ver passo 27): `inpaint`, `redraw` e `upscale` são operações que
-  o pacote do modelo declara, todas pela ferramenta `edit`. ControlNet é um eixo à
+  em dezembro de 2026, ver passo 27): `inpaint`, `redraw` e `upscale` (depois vieram
+  `expand`, `cutout` e `instruct`) são operações que o pacote do modelo declara, todas pela ferramenta `edit`. ControlNet é um eixo à
   parte (igual aos LoRAs), e não uma operação: o pacote declara `controls`, e o
   `render` recebe `control` (ver passo 28).
 
@@ -40,44 +43,58 @@ a fonte das regras de pose e de roupa.
 
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
-| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.4.0` |
+| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.9.0`; o motor |
 | mcp-danbooru-characters | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru-characters | `master`; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
-| comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge | `main`; o push publica o site comfyforge.app |
+| comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.9.0`) |
 | comfyui-docker | `C:\dev\comfyui-docker` | github.com/tcpassos/comfyui-docker | `master`; a imagem base e, em `chat/`, a imagem do chat |
+| mcp-canvas | `C:\dev\mcp-canvas` | github.com/tcpassos/mcp-canvas | a página de pintar e desenhar no chat; o arthouse a fixa por commit no `pyproject.toml` |
+
+Ao subir a versão do arthouse, propagar à mão: a tag da imagem do chat no Docker Hub
+(construir ou re-etiquetar; o `chat/Dockerfile` não fixa versão do arthouse),
+`chat/README.md` e `chat/TEMPLATE_README.md` do `comfyui-docker`, `ARTHOUSE_REF` no
+comfyforge e o template do chat no Runpod.
 
 ### Estrutura do arthouse
 
 ```
-.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.3.7)
-.mcp.json                                      registra o arthouse e o mcp-danbooru para o plugin
+.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.9.0)
+.mcp.json                                      registra o arthouse, o mcp-danbooru, o civitai e o huggingface
 skills/generate-image/SKILL.md                 ciclo: pedido, ficha da cena, prompt, render, correção
+skills/generate-video/SKILL.md                 vídeo a partir de uma imagem, clipe por clipe
 skills/setup-environment/                      SKILL.md, local.md, troubleshooting.md
+skills/civitai/, skills/huggingface/           busca de LoRAs e modelos pelos servidores MCP dos sites
 models/anima/                                  model.yaml, guide.md, generate.json, comfyforge.json
 models/krea2/                                  o mesmo, mais comfyforge.turbo_nvfp4.json (a outra variante)
+models/wan22/, models/video/                   pacotes só de workflows (`operations:`), rodados por `run_workflow`
 models/index.json                              catálogo dos pacotes, gerado por `python -m arthouse.catalog`
 src/arthouse/                                     server.py, http.py, settings.py, modelpkg.py, catalog.py,
-                                               connection.py, install.py, choices.py, images.py
-src/arthouse/render/                              slots.py, client.py, generate.py, library.py, edit.py
-src/arthouse/canvas.py                            a máscara pintada no chat (a página é o mcp-canvas)
-tests/                                         229 testes
+                                               connection.py, install.py, choices.py, images.py,
+                                               imports.py, jobs.py, nodes.py, profiles.py, sources.py, video.py
+src/arthouse/render/                              slots.py, client.py, generate.py, library.py, edit.py,
+                                               control.py, pnginfo.py, workflow.py
+src/arthouse/canvas.py                            máscara, desenho e foto vindos do chat (a página é o mcp-canvas)
+tests/                                         369 testes (`uv run python -m pytest`)
 data/                                          ignorado pelo git (imagens, datasets, cópias)
 ```
 
-### As treze ferramentas
+### As dezesseis ferramentas
 
 | Ferramenta | Para quê |
 |---|---|
 | `get_guide` | Ponto de partida: guia do modelo, tamanhos, parâmetros, tipos de tag |
 | `render` | Gera a imagem; devolve caminho, seed e prévia |
+| `run_workflow` | Roda um workflow de vídeo que o `get_guide` lista (clipe a partir de imagem, continuar, cortar, juntar, suavizar, ampliar) |
 | `get_generation` | Retoma um render demorado ou reabre uma geração antiga |
 | `sketch` | Abre no chat uma folha em branco com caneta; o `render` segue o desenho pelo `control` |
 | `import_image` | Traz uma imagem que o arthouse não fez, para o `edit` mudar ou o `render` seguir: uma foto do usuário, escolhida numa página no chat, ou uma imagem online, pelo link |
-| `edit` | Muda uma imagem pronta com o modelo que a fez: `inpaint`, `redraw`, `upscale`, `expand` (mais larga ou mais alta) ou `instruct` (mudança por instrução escrita) |
+| `edit` | Muda uma imagem pronta com o modelo que a fez: `inpaint`, `redraw`, `upscale`, `expand` (mais larga ou mais alta), `cutout` (fundo transparente) ou `instruct` (mudança por instrução escrita) |
 | `mark_area` | Mostra a imagem no chat com um pincel, para o usuário pintar a área do `inpaint` |
 | `list_generations` | Lista as gerações gravadas, com busca |
 | `list_library` | Lista o que o ComfyUI tem instalado (modelos, LoRAs) |
 | `install_file` | Baixa um `.safetensors` por link (Hugging Face ou Civitai), depois de conferir que é da família do modelo do pacote |
+| `install_package` | Instala os modelos e custom nodes que faltam de um pacote; descreve primeiro e roda em segundo plano com `confirm` |
+| `install_node` | Instala um custom node por repositório https e reinicia o ComfyUI quando ele está ocioso; descreve primeiro, roda com `confirm` |
 | `use_file` | Troca o modelo ou o LoRA usado nos próximos renders |
 | `check_environment` | Pacote carrega? ComfyUI responde? Nós instalados? Qual variante está em uso? Aceita `wait_seconds` |
 | `connect` | Troca o ComfyUI em uso, sem reiniciar o servidor |
@@ -87,8 +104,8 @@ A página do pincel e do desenho é um MCP App (`ui://arthouse/canvas`). Ela vem
 quatro ferramentas só dela, que o chat esconde do agente: `canvas_image`, `save_mask`,
 `save_sketch` e `save_picture`.
 
-`get_guide`, `render`, `check_environment`, `list_library`, `install_file` e `use_file`
-aceitam `package`, o nome do pacote. Só é preciso quando o ComfyUI tem arquivos de mais
+`get_guide`, `render`, `check_environment`, `list_library`, `install_file`, `use_file`,
+`install_package`, `sketch` e `import_image` aceitam `package`, o nome do pacote. Só é preciso quando o ComfyUI tem arquivos de mais
 de um pacote (passo 24).
 
 ### Variáveis de ambiente
@@ -98,7 +115,8 @@ cabeçalho Authorization; só é enviado por HTTPS ou para a própria máquina),
 `ARTHOUSE_MODELS_DIR`, `ARTHOUSE_DATA_DIR`,
 `ARTHOUSE_RENDER_WAIT` (padrão 100 segundos), `ARTHOUSE_COMFYUI_MODELS_DIR` e
 `ARTHOUSE_COMFYUI_OUTPUT_DIR` (pastas `models` e `output` do ComfyUI, quando o arthouse está
-no mesmo disco).
+no mesmo disco). A lista completa, com as do HTTP, da instalação e do reinício do
+ComfyUI (`ARTHOUSE_COMFYUI_RESTART`), está na seção Configuration do README.
 
 ## 3. Para continuar em outra máquina
 
@@ -109,7 +127,7 @@ no mesmo disco).
 4. Instalar dependências e rodar os testes:
    ```
    uv sync --extra dev
-   uv run pytest
+   uv run python -m pytest
    ```
 5. Instalar o plugin a partir da pasta:
    ```
@@ -144,11 +162,15 @@ As imagens geradas pelo plugin instalado ficam em
 - **Pods do Runpod**: nenhum em aberto. O pod `gpuhtoqr5e6hcw` (`arthouse-anima`) e o pod
   de teste do chat (`3ctbupfv6hspgc`) já não existem.
 - **Templates públicos do Runpod**: `9q2fj7ovm4` ("ComfyUI One-Click Deploy", imagem
-  `tcpassos/comfyui-cloud:cu130`) e `ga9y5isj3z` ("ComfyUI One-Click Deploy with Chat",
-  imagem `tcpassos/comfyui-cloud-chat:0.3.8`, portas 8080 e 8188, `ARTHOUSE_REF=v0.6.0` desde 12/12/2026,
-  `CONFIG_URL` no config do Anima da mesma tag, sem `ARTHOUSE_MODEL`). O texto do template
-  do chat está em `chat/TEMPLATE_README.md` do `comfyui-docker`; o template inteiro
-  pode ser regravado pela API GraphQL do Runpod (`saveTemplate`).
+  `tcpassos/comfyui-cloud:cu130`, volume de 50 GB) e `ga9y5isj3z` ("ComfyUI One-Click
+  Deploy with Chat", imagem `tcpassos/comfyui-cloud-chat:0.9.0`, portas 8080 e 8188,
+  `ARTHOUSE_REF=v0.9.0`, `CONFIG_URL` no config do Anima da mesma tag, sem
+  `ARTHOUSE_MODEL`, disco do contêiner de 40 GB e volume de 60 GB). O volume fica em
+  60 GB por decisão do Tiago de 13/12; o texto do template avisa que vídeo (`wan22`, mais
+  36 GB) pede um pod com 110 GB. Conferido pela API em 14/12/2026. O template do chat
+  ainda **não** foi iniciado com a 0.9.0. O texto do template está em
+  `chat/TEMPLATE_README.md` do `comfyui-docker`; o template inteiro pode ser regravado
+  pela API GraphQL do Runpod (`saveTemplate`).
 - **Pod criado para uso do dono**: os templates públicos não trazem chaves, então copiar
   só as variáveis deles deixa o pod sem acesso à conta do Civitai e do Hugging Face.
   Um pod que o dono pede para usar leva, além das variáveis do template,
@@ -158,14 +180,20 @@ As imagens geradas pelo plugin instalado ficam em
   Civitai consulta no nível padrão do site e responde "image not found" para imagens
   acima desse nível (visto em 11 de dezembro no pod `m22ug6p6tufjak`, já encerrado).
   Pod de teste da sessão continua sem chaves.
-- **Docker Hub**: `tcpassos/comfyui-cloud` (`latest`, `cu130` e `bake-v1` com ComfyUI
-  v0.47.1; `cu128` ainda com v0.21.1) e `tcpassos/comfyui-cloud-chat:0.3.8` (a 0.3.7 com Open WebUI 0.14.0; a 0.3.7 é a 0.3.6 mais o `provision.sh` com `subdir`; `latest` e `cu130` da base receberam a mesma camada). As versões
-  do chat até 0.3.1 foram publicadas como `tcpassos/easel-stack`, que também guarda as
-  tags de teste `0.3.2-rc1` a `rc4`.
+- **Docker Hub** (conferido em 14/12/2026):
+  - `tcpassos/comfyui-cloud`: `latest` e `cu130` (mesma imagem, ComfyUI v0.47.1, com o
+    `comfy-restart` da 0.9.0), `bake-v1` (ComfyUI v0.47.1, de 2/12) e `cu128` (ainda
+    com ComfyUI v0.21.1, de maio).
+  - `tcpassos/comfyui-cloud-chat`: `0.9.0`, que é a mesma imagem da `0.9.0-rc1`, só
+    re-etiquetada (a construção completa pelo `chat/Dockerfile`, com cerca de 2 h de
+    compilação do llama-server, não foi refeita). Ficam também `0.8.0` (= `0.8.0-rc1`),
+    `0.7.0` e as `0.3.2` a `0.3.8`, de quando o projeto se chamava easel.
+  - `tcpassos/easel-stack`: aposentado. Guarda as versões do chat até 0.3.1 e as tags de
+    teste `0.3.2-rc1` a `rc4`.
 - **Configs publicadas no comfyforge.app**: `https://api.comfyforge.app/c/hKaefp.json` e
   `https://api.comfyforge.app/c/yT9CE0.json` (Anima + Krea 2 nvfp4, expiram em 5 de
   janeiro de 2027); `tWL-OZ` e `hI4KeM` (só o Anima, expiram em 30 de dezembro de 2026).
-- **Saldo do Runpod**: pré-pago, cerca de US$ 8 em 8 de dezembro.
+- **Saldo do Runpod**: pré-pago, cerca de US$ 8,77 em 14 de dezembro.
 
 ## 5. O que foi feito, em ordem
 
@@ -941,9 +969,6 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
   Não rodou sozinha num pod, e o Sage (que só esse template instala) não foi exercitado
   com ela.
 - **Ícone do template do chat no Runpod**, que só muda pelo console.
-- **Aviso da licença do Krea 2.** Está no README do arthouse, no `model.yaml` e nos READMEs
-  do chat. O chat e o cartão do comfyforge não mostram nada; para o cartão, o catálogo
-  precisaria de um campo de licença.
 - **Servidor do Civitai na porta 8767.** O `vendor/civitai-mcp-server.mjs` escuta em
   todas as interfaces e não tem opção de endereço. Prender em 127.0.0.1 é uma mudança
   no fork `tcpassos/civitai-mcp-server`. No Runpod a porta não é exposta.
