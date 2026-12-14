@@ -83,8 +83,8 @@ def _main(pkg: ModelPackage) -> list[dict]:
 
 def _identity(pkg: ModelPackage, config: dict | None) -> list[list[str]]:
     """Sets of files that tell the package is in a config: any set fully present.
-    One per variant (its model files), or every file of a package with no model of
-    its own to choose."""
+    One per variant (its model files), or every file but the optional ones of a
+    package with no model of its own to choose."""
     if pkg.variants:
         return [sorted({f"{pkg.library[k].folder}/{f}" for k, e in pkg.library.items()
                         if e.insert is None and not e.single
@@ -94,7 +94,10 @@ def _identity(pkg: ModelPackage, config: dict | None) -> list[list[str]]:
     own = [m["replaces"] for m in _main(pkg) if not m["single"] and m["replaces"]]
     if own:
         return own[:1]
-    return [sorted({_key(m) for m in (config or {}).get("models", [])})] if config else []
+    # A file marked optional (one more choice a workflow offers, added later) does not
+    # count: a config made before it was added still holds the package.
+    return [sorted({_key(m) for m in (config or {}).get("models", [])
+                    if not m.get("optional")})] if config else []
 
 
 def build_index(models_dir: Path) -> dict:

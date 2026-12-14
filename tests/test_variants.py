@@ -219,3 +219,16 @@ def test_the_catalog_lists_the_main_model_and_how_to_recognise_the_package(tmp_p
         "folder": "diffusion_models", "extensions": [".safetensors"], "loaders": {},
         "max_mb": None, "replaces": [f"diffusion_models/{FP8}"]}]
     assert entry["identity"] == [[f"diffusion_models/{f}"] for f in (FP8, FP4, RAW)]
+
+
+def test_an_optional_file_does_not_tell_the_package():
+    """The video package has no model of its own: its files tell it, but not FILM,
+    which came later and which a config made before it does not hold."""
+    from arthouse.settings import PROJECT_ROOT
+    video = next(p for p in build_index(PROJECT_ROOT / "models")["packages"]
+                 if p["name"] == "video")
+    assert any("film_net" in m["url"] for m in video["config"]["models"])
+    assert video["identity"] == [sorted([
+        "diffusion_models/seedvr2_3b_fp8_e4m3fn.safetensors",
+        "frame_interpolation/rife_v4.26.safetensors",
+        "vae/seedvr2_ema_vae_fp16.safetensors"])]

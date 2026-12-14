@@ -335,9 +335,9 @@ def test_video_finishing_as_shipped():
     from arthouse.settings import PROJECT_ROOT
 
     pkg = load_package(PROJECT_ROOT / "models" / "video")
-    assert list(workflow_mod.inputs_of(pkg, "interpolate")) == ["video", "multiplier"]
+    assert list(workflow_mod.inputs_of(pkg, "interpolate")) == ["video", "multiplier", "model"]
     assert {name: list(workflow_mod.inputs_of(pkg, name)) for name in pkg.workflows()} == {
-        "interpolate": ["video", "multiplier"], "upscale": ["seed", "video", "scale"],
+        "interpolate": ["video", "multiplier", "model"], "upscale": ["seed", "video", "scale"],
         "trim": ["video", "start", "seconds"], "join": ["first", "second"]}
     up = workflow_mod.build(pkg, "upscale", {"video": "v1", "scale": 1.5, "seed": 9}, {"video": "v.mp4"})
     assert up["16"]["inputs"]["value"] == 1.5 and up["10"]["inputs"]["seed"] == 9
@@ -377,3 +377,19 @@ def test_video_finishing_as_shipped():
     lacking = workflow_mod.missing(pkg, "interpolate", oi)
     assert lacking == {"values": [{"node": "FrameInterpolationModelLoader",
                                    "input": "model_name", "value": "rife_v4.26.safetensors"}]}
+
+
+def test_an_int_param_can_take_only_listed_values():
+    from arthouse.modelpkg import ParamSpec
+    from arthouse.render.workflow import describe, value_of
+    spec = ParamSpec(slot="1.value", default=480, allowed=[480, 720])
+    assert spec.type == "int"
+    assert value_of("resolution", spec, 720) == (720, None)
+    assert value_of("resolution", spec, "720") == (720, None)
+    with pytest.raises(ValueError, match="one of 480, 720"):
+        value_of("resolution", spec, 600)
+    assert describe("resolution", spec) == "resolution: one of 480, 720, default 480"
+    for bad in ({"default": 480, "allowed": ["480"]}, {"default": 1.0, "allowed": [1]},
+                {"default": 480, "allowed": [True]}, {"default": 600, "allowed": [480, 720]}):
+        with pytest.raises(ValueError):
+            ParamSpec(slot="1.value", **bad)
