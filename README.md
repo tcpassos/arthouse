@@ -127,22 +127,62 @@ uv sync --extra dev
 uv run python -m pytest
 ```
 
-Use it from Claude Code as a plugin, loading this folder:
+### Install in your agent
+
+arthouse is a plugin: the MCP server, its skills, and the Danbooru, Civitai and Hugging
+Face servers it registers. Set the [configuration](#configuration) variables (at least
+`ARTHOUSE_COMFYUI_URL`, and `ARTHOUSE_COMFYUI_AUTH` for a pod) in the environment the
+agent starts from.
+
+**Claude Code**
+
+```
+/plugin marketplace add tcpassos/arthouse
+/plugin install arthouse@arthouse
+```
+
+Or load a clone directly: `claude --plugin-dir .`
+
+**Grok Build**
+
+```
+grok plugin install tcpassos/arthouse --trust
+grok plugin enable arthouse
+```
+
+Start a new Grok session, then check that the `arthouse` server is connected with
+`grok mcp doctor arthouse`. If it fails to start, register the server from a clone
+instead: `grok mcp add arthouse -- uv run --project /path/to/arthouse python -m arthouse.server`.
+Grok's editor reads `.cursor-plugin/` and `mcp.json`
+instead; there the two tokens are plugin variables (Plugins > Configure).
+
+**Cursor**: add this repository as a plugin marketplace (`.cursor-plugin/`).
+
+**Codex, Gemini CLI and other agents**: clone the repository (the MCP server runs from
+it), install the skills, and register the server. For Codex:
 
 ```bash
-claude --plugin-dir .
+git clone https://github.com/tcpassos/arthouse
+npx skills add tcpassos/arthouse --skill generate-image generate-video setup-environment -g -y -a codex
+codex mcp add arthouse --env ARTHOUSE_COMFYUI_AUTH="Bearer <token>" -- uv run --project /path/to/arthouse python -m arthouse.server
+codex mcp add danbooru -- uvx --from git+https://github.com/tcpassos/mcp-danbooru-characters@master mcp-danbooru
 ```
 
-Grok Build loads the same plugin: its terminal reads the Claude Code files
-(`.claude-plugin/`, `.mcp.json`), and its editor reads `.cursor-plugin/` and `mcp.json`.
-In the editor, the two tokens are plugin variables (Plugins > Configure) instead of
-environment variables.
-
-Or register only the MCP server in any MCP client:
+Codex passes only a few environment variables to MCP servers, so give arthouse's with
+`--env` (repeat it for `ARTHOUSE_COMFYUI_URL` and others). Name another agent with `-a`
+(for example `-a gemini-cli`), and register the servers in its MCP settings:
 
 ```json
-{ "command": "uv", "args": ["run", "--project", "/path/to/arthouse", "python", "-m", "arthouse.server"] }
+{
+  "mcpServers": {
+    "arthouse": { "command": "uv", "args": ["run", "--project", "/path/to/arthouse", "python", "-m", "arthouse.server"] },
+    "danbooru": { "command": "uvx", "args": ["--from", "git+https://github.com/tcpassos/mcp-danbooru-characters@master", "mcp-danbooru"] }
+  }
+}
 ```
+
+The `civitai` and `huggingface` skills need their own servers; to add them, register them
+as `.mcp.json` does and install those two skills too.
 
 ## Configuration
 
