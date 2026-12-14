@@ -1,6 +1,6 @@
 # arthouse — passagem de bastão
 
-Estado em 14 de dezembro de 2026 (versão 0.11.2). Este arquivo resume o projeto, o que foi feito, o que
+Estado em 14 de dezembro de 2026 (versão 0.12.0). Este arquivo resume o projeto, o que foi feito, o que
 falta e o que é preciso para continuar em outra máquina ou em outra sessão.
 
 ## 1. O que é
@@ -43,10 +43,10 @@ a fonte das regras de pose e de roupa.
 
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
-| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.11.2`; o motor |
+| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.12.0`; o motor |
 | mcp-danbooru-characters | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru-characters | `master`; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
-| comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge (privado) | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.11.2`) |
+| comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge (privado) | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.12.0`) |
 | comfyui-docker | `C:\dev\comfyui-docker` | github.com/tcpassos/comfyui-docker | `master`; a imagem base e, em `chat/`, a imagem do chat |
 | mcp-canvas | `C:\dev\mcp-canvas` | github.com/tcpassos/mcp-canvas | a página de pintar e desenhar no chat; o arthouse a fixa por commit no `pyproject.toml` |
 | mcp-media | `C:\dev\mcp-media` | github.com/tcpassos/mcp-media | `main`; o player de vídeo no chat (`play_video`); o arthouse o fixa por commit no `pyproject.toml` |
@@ -59,7 +59,7 @@ comfyforge e o template do chat no Runpod.
 ### Estrutura do arthouse
 
 ```
-.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.11.2)
+.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.12.0)
 .mcp.json                                      registra o arthouse, o mcp-danbooru, o civitai e o huggingface
 skills/generate-image/SKILL.md                 ciclo: pedido, ficha da cena, prompt, render, correção
 skills/generate-video/SKILL.md                 vídeo a partir de uma imagem, clipe por clipe
@@ -164,14 +164,12 @@ As imagens geradas pelo plugin instalado ficam em
   de teste do chat (`3ctbupfv6hspgc`) já não existem.
 - **Templates públicos do Runpod**: `9q2fj7ovm4` ("ComfyUI One-Click Deploy", imagem
   `tcpassos/comfyui-cloud:cu130`, volume de 50 GB) e `ga9y5isj3z` ("ComfyUI One-Click
-  Deploy with Chat", imagem `tcpassos/comfyui-cloud-chat:0.10.0`, portas 8080 e 8188,
-  `ARTHOUSE_REF=v0.10.0`, `CONFIG_URL` no config do Anima da mesma tag, sem
+  Deploy with Chat", imagem `tcpassos/comfyui-cloud-chat:0.12.0`, portas 8080 e 8188,
+  `ARTHOUSE_REF=v0.12.0`, `CONFIG_URL` no config do Anima da mesma tag, sem
   `ARTHOUSE_MODEL`, disco do contêiner de 40 GB e volume de 60 GB). O volume fica em
   60 GB por decisão do Tiago de 13/12; o texto do template avisa que vídeo (`wan22`, mais
-  40 GB) pede um pod com 110 GB. Regravado e conferido pela API em 14/12/2026. A imagem
-  0.10.0 com a tag v0.10.0 foi testada num pod criado pelo template com imagem,
-  variáveis (`ARTHOUSE_REF`, `CONFIG_URL`) e volume (120 GB) passados na criação
-  (item 57); o template como está gravado ainda não foi iniciado. O texto do template está em
+  40 GB) pede um pod com 110 GB. Regravado para a 0.12.0 no lançamento (item 63), sem
+  `COMFYUI_TOKEN` nem senha no env. O texto do template está em
   `chat/TEMPLATE_README.md` do `comfyui-docker`; o template inteiro pode ser regravado
   pela API GraphQL do Runpod (`saveTemplate`).
 - **Pod criado para uso do dono**: os templates públicos não trazem chaves, então copiar
@@ -184,11 +182,12 @@ As imagens geradas pelo plugin instalado ficam em
   acima desse nível (visto em 11 de dezembro no pod `m22ug6p6tufjak`, já encerrado).
   Pod de teste da sessão continua sem chaves.
 - **Docker Hub** (conferido em 14/12/2026):
-  - `tcpassos/comfyui-cloud`: `latest` e `cu130` (mesma imagem, ComfyUI v0.47.1, com o
-    `comfy-restart` da 0.9.0), `bake-v1` (ComfyUI v0.47.1, de 2/12) e `cu128` (aposentada
+  - `tcpassos/comfyui-cloud`: `latest` e `cu130` (mesma imagem, ComfyUI v0.47.1, refeitas
+    em 14/12 com a tela de login da 8188), `bake-v1` (ComfyUI v0.47.1, de 2/12) e `cu128` (aposentada
     em 14/12: congelada com ComfyUI v0.21.1, de maio, sem novas construções).
-  - `tcpassos/comfyui-cloud-chat`: `0.10.0` (14/12), construída do `chat/Dockerfile` da
-    master com a página de espera, mas com o `llama-server` copiado da `0.9.0` em vez de
+  - `tcpassos/comfyui-cloud-chat`: `0.12.0` (14/12, com a tela de login da 8188, a linha
+    de progresso e a compactação em 65%), `0.11.0` e `0.10.0`, construídas do
+    `chat/Dockerfile` da master, mas com o `llama-server` copiado da anterior em vez de
     compilado (mesmo `LLAMA_CPP_REF` e `CUDA_ARCHS`; o mesmo binário, copiado). `0.9.0` é a mesma
     imagem da `0.9.0-rc1`, só re-etiquetada. A construção completa, com cerca de 2 h de
     compilação do llama-server, não foi refeita para a 0.9.0 nem para a 0.10.0. Ficam também `0.8.0` (= `0.8.0-rc1`),
@@ -1092,6 +1091,19 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     marcar Wan ou LTX no editor avançado marca `video` junto. A Anima passa a baixar o
     VAE do mesmo link do Krea 2. `ARTHOUSE_REF` do site e `DEFAULT_REF` do plugin vão
     para `v0.11.2`. 425 testes.
+63. **Versão 0.12.0** (14/12/2026). `play_video` mostra o vídeo pronto num player dentro
+    do chat (pacote `mcp-media`, fixado por commit; precisa de cliente com MCP Apps e do
+    arthouse por HTTP com endereço público). O `wan22` ganha `loop` (começa e termina na
+    mesma imagem) e `first_last` (de uma imagem a outra), os dois com forma de arquivo
+    único, e `resolution` 480 (padrão) ou 720 em `image_to_video`, `loop` e
+    `first_last`. O `video.upscale` emenda os pedaços do SeedVR2 com transição e o
+    `video.interpolate` aceita FILM (arquivo opcional do pacote) além do RIFE; os guias
+    mandam ampliar antes de interpolar. `render`, `edit`, `run_workflow` e
+    `get_generation` mandam o progresso do ComfyUI (pelo `/ws`) ao cliente MCP; a imagem
+    do chat 0.12.0 mostra como linha de status. Dependências novas: `mcp-media` e
+    `websockets`. PRs #11 a #16. `ARTHOUSE_REF` do site e `DEFAULT_REF` do plugin vão
+    para `v0.12.0`; imagem do chat 0.12.0 e template `ga9y5isj3z` atualizados. 451
+    testes.
 
 ## 6. O que falta
 
