@@ -78,7 +78,8 @@ params:
     slot: "1.ckpt_name"
     type: text
   # NAG puts the negative prompt to work at cfg 1, where the sampler alone ignores it.
-  # At 0 its nodes leave the graph, and KJNodes is not needed. Not measured on a pod.
+  # At 0 its nodes leave the graph, and KJNodes is not needed. Ran on a pod at 11
+  # (14/12/2026, 116 s on an A40); the change against the same seed was small.
   nag:
     slot: ["52.nag_scale", "53.nag_scale"]
     default: 0.0
@@ -153,11 +154,10 @@ operations:
   # SVI 2.0 Pro: the clip is made from the video's first frame (what things look
   # like) and its last frames (how they move), with the SVI LoRA pair on both models,
   # so a long video made clip by clip keeps its faces and colours. A clip is 81 frames
-  # whose first 5 are blended over the video's last 5. Not measured on a pod yet: on
-  # the first render, look for a faint ghost of the first frame where the clips meet
-  # (the node keeps the anchor as latent 0); if there is one, drop the new clip's
-  # first frame and overlap 4. The single form (one model, the low-noise SVI LoRA
-  # only) is less sure still.
+  # whose first 5 are blended over the video's last 5. Measured on a pod (14/12/2026,
+  # A40): three in a row, about 130 s each; in that one video, no ghost of the first
+  # frame and no jump where the clips meet. The single form (one model, the low-noise SVI LoRA only)
+  # has not run on a pod.
   extend_svi:
     workflow: extend_svi.json
     single: extend_svi_single.json

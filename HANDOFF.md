@@ -163,12 +163,14 @@ As imagens geradas pelo plugin instalado ficam em
   de teste do chat (`3ctbupfv6hspgc`) já não existem.
 - **Templates públicos do Runpod**: `9q2fj7ovm4` ("ComfyUI One-Click Deploy", imagem
   `tcpassos/comfyui-cloud:cu130`, volume de 50 GB) e `ga9y5isj3z` ("ComfyUI One-Click
-  Deploy with Chat", imagem `tcpassos/comfyui-cloud-chat:0.9.0`, portas 8080 e 8188,
-  `ARTHOUSE_REF=v0.9.0`, `CONFIG_URL` no config do Anima da mesma tag, sem
+  Deploy with Chat", imagem `tcpassos/comfyui-cloud-chat:0.10.0`, portas 8080 e 8188,
+  `ARTHOUSE_REF=v0.10.0`, `CONFIG_URL` no config do Anima da mesma tag, sem
   `ARTHOUSE_MODEL`, disco do contêiner de 40 GB e volume de 60 GB). O volume fica em
   60 GB por decisão do Tiago de 13/12; o texto do template avisa que vídeo (`wan22`, mais
-  36 GB) pede um pod com 110 GB. Conferido pela API em 14/12/2026. O template do chat
-  ainda **não** foi iniciado com a 0.9.0. O texto do template está em
+  40 GB) pede um pod com 110 GB. Regravado e conferido pela API em 14/12/2026. A imagem
+  0.10.0 com a tag v0.10.0 foi testada num pod criado pelo template com imagem,
+  variáveis (`ARTHOUSE_REF`, `CONFIG_URL`) e volume (120 GB) passados na criação
+  (item 57); o template como está gravado ainda não foi iniciado. O texto do template está em
   `chat/TEMPLATE_README.md` do `comfyui-docker`; o template inteiro pode ser regravado
   pela API GraphQL do Runpod (`saveTemplate`).
 - **Pod criado para uso do dono**: os templates públicos não trazem chaves, então copiar
@@ -184,9 +186,11 @@ As imagens geradas pelo plugin instalado ficam em
   - `tcpassos/comfyui-cloud`: `latest` e `cu130` (mesma imagem, ComfyUI v0.47.1, com o
     `comfy-restart` da 0.9.0), `bake-v1` (ComfyUI v0.47.1, de 2/12) e `cu128` (ainda
     com ComfyUI v0.21.1, de maio).
-  - `tcpassos/comfyui-cloud-chat`: `0.9.0`, que é a mesma imagem da `0.9.0-rc1`, só
-    re-etiquetada (a construção completa pelo `chat/Dockerfile`, com cerca de 2 h de
-    compilação do llama-server, não foi refeita). Ficam também `0.8.0` (= `0.8.0-rc1`),
+  - `tcpassos/comfyui-cloud-chat`: `0.10.0` (14/12), construída do `chat/Dockerfile` da
+    master com a página de espera, mas com o `llama-server` copiado da `0.9.0` em vez de
+    compilado (mesmo `LLAMA_CPP_REF` e `CUDA_ARCHS`; o mesmo binário, copiado). `0.9.0` é a mesma
+    imagem da `0.9.0-rc1`, só re-etiquetada. A construção completa, com cerca de 2 h de
+    compilação do llama-server, não foi refeita para a 0.9.0 nem para a 0.10.0. Ficam também `0.8.0` (= `0.8.0-rc1`),
     `0.7.0` e as `0.3.2` a `0.3.8`, de quando o projeto se chamava easel.
   - `tcpassos/easel-stack`: aposentado. Guarda as versões do chat até 0.3.1 e as tags de
     teste `0.3.2-rc1` a `rc4`.
@@ -958,7 +962,26 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       ComfyUI fora do Linux.
 
 57. **Página do arquivo, outros formatos de checkpoint, SVI, NAG e LTX 2.5**
-    (14/12/2026, versão 0.10.0; nada disso rodou num pod ainda).
+    (14/12/2026, versão 0.10.0).
+    - **Medido num pod** (A40, imagem 0.10.0, `ARTHOUSE_REF=v0.10.0`, config com anima,
+      wan22 e video), pelo arthouse rodando fora do pod contra o ComfyUI dele:
+      `render` do Anima em 25 s; `image_to_video` de 5 s em 129 s; `extend_svi` três
+      vezes seguidas (128, 131 e 136 s), 5 s para 19,3 s, 76 quadros novos por vez. Num
+      vídeo, as emendas não mostraram fantasma da âncora nem salto: a diferença entre
+      quadros nelas fica dentro da variação do vídeo (média 9,0; emendas 6,7 a 11,9), e
+      a pessoa, a roupa e as cores se mantêm. `nag` 11 com negativo rodou em 116 s, sem
+      erro; a diferença para o mesmo seed sem NAG é pequena.
+    - **Pelo chat, noutro pod** (13/12, imagem 0.10.0, arthouse no commit cf46210, o
+      mesmo conteúdo da tag): o LLM fez a imagem do Anima (347 s a frio, carregando o
+      modelo do disco) e chamou o `image_to_video` sozinho; o resultado do vídeo não foi
+      visto, a conexão caiu.
+    - **Não medido ainda**: página do Civitai ao vivo, GGUF, checkpoint não destilado e
+      all-in-one, e o `ltx25`.
+    - **Página de espera**: o nginx só sobe no fim do entrypoint da base, depois do
+      provisionamento. No pod de 13/12, com o config de vídeo, a porta mostrou o 502 do
+      Runpod por uns 15 min e abriu direto no login. A página em si ainda não foi vista
+      num pod; deve aparecer só quando o provisionamento termina antes do LLM, como no
+      config só do Anima.
     - **Página do arquivo** (`pages.py`): lê a versão no Civitai e o card no Hugging
       Face, guarda em `pages.json`. `install_file` recusa um arquivo cuja página diz
       outro modelo base; `list_library` esconde LoRAs de outro modelo (pela página ou
@@ -1038,12 +1061,11 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
 Nada aqui trava o trabalho; são conferências para fazer juntas na próxima vez que um
 pod de teste subir.
 
-- **Item 57 inteiro, num pod com o ambiente `comfyui-chat`.** Página do Civitai ao
+- **Resto do item 57, num pod com o ambiente `comfyui-chat`.** `extend_svi` e `nag`
+  foram medidos em 14/12 (item 57). Faltam: página do Civitai ao
   vivo (os nomes de modelo base e a extração da receita), um checkpoint de cada
   formato (GGUF Q4_K_M, não destilado, all-in-one) em `image_to_video` e `extend`,
-  `extend_svi` três vezes seguidas (olhar a emenda: o primeiro quadro novo pode trazer
-  um fantasma da âncora; se trouxer, tirar esse quadro e sobrepor 4), `nag` 11 com um
-  negativo, e o `ltx25` (aceitar os termos da Lightricks antes, conferir que o mp4 sai
+  e o `ltx25` (aceitar os termos da Lightricks antes, conferir que o mp4 sai
   com som, tempo e VRAM, e o tamanho de volume). wan22 e ltx25 juntos passam de 80 GB:
   não cabem no volume de 60 GB do template.
 - **Âncora do SVI**: hoje é o primeiro quadro do vídeo, que perde qualidade a cada
