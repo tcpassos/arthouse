@@ -42,7 +42,7 @@ Ask for motion that comes back by itself: hair or cloth in the wind, breathing,
 water, smoke, a slow sway; a walk away comes out stiff. Its large contact-sheet
 frame should look like the image. Make a loop the last step: `extend` breaks it.
 `wan22.first_last` moves from `image` to `end_image` of the same scene; the prompt
-says how one becomes the other. When a loop is nearly still, say so and retry with
+says how one becomes the other. Both take `resolution`. When a loop is nearly still, say so and retry with
 more motion in the prompt.
 
 ## The prompt

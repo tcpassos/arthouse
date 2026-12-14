@@ -175,6 +175,12 @@ def test_wan22_loop_ends_where_it_starts():
         assert (scale["image"], scale["width"], scale["height"], scale["crop"]) == (
             ["64", 0], ["13", 0], ["13", 1], "center")
         assert graph["20"]["inputs"]["images"] == ["19", 0]
+        # 720 reaches the image's size the same way as in image_to_video
+        graph = workflow_mod.build(pkg, "loop", {"prompt": "x", "resolution": 720}, {})
+        assert graph["60"]["inputs"]["value"] == 720 and graph["12"]["inputs"]["megapixels"] == ["61", 0]
+        graph = workflow_mod.build(pkg, "first_last", {"prompt": "x", "resolution": 720}, {})
+        assert graph["60"]["inputs"]["value"] == 720 and graph["12"]["inputs"]["megapixels"] == ["61", 0]
+        assert graph["65"]["inputs"]["width"] == ["13", 0] and graph["13"]["inputs"]["image"] == ["12", 0]
     specs = workflow_mod.inputs_of(_wan22(), "first_last")
     assert specs["end_image"].required and specs["end_image"].type == "image"
     assert workflow_mod.inputs_of(_wan22(), "loop")["seconds"].min == 3
