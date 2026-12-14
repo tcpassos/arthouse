@@ -1,8 +1,10 @@
 # Wan 2.2 model package: video from an image, in clips of up to 5 seconds.
 #
-# The two graphs use ComfyUI's own nodes only (v0.47 or newer) and the six files in
-# comfyforge.json (38.0 GB): the high-noise and low-noise models in fp8, the text
-# encoder, the VAE and the two 4-step speed LoRAs. A clip is 16 frames a second; the
+# image_to_video and extend use ComfyUI's own nodes only (v0.47 or newer) while nag
+# is 0, and six of the files in comfyforge.json (38.0 GB): the high-noise and
+# low-noise models in fp8, the text encoder, the VAE and the two 4-step speed LoRAs.
+# extend_svi and nag above 0 take KJNodes, and extend_svi the two SVI 2.0 Pro LoRAs
+# (2.5 GB more: 40.5 GB in all). A clip is 16 frames a second; the
 # graph turns `seconds` into frames (seconds * 16 + 1) and splits the steps between
 # the two models itself.
 #
@@ -14,10 +16,18 @@ description: Video from an image, in clips of up to 5 seconds that can be contin
 status: tested
 negative: false
 
+# What the pages of this model's files name as their base model. The Wan 2.1 14B
+# ones are the same layers and work on 2.2; the 5B and 1.3B ones do not.
+base_models:
+  civitai: [Wan Video, Wan Video 14B t2v, Wan Video 14B i2v 480p, Wan Video 14B i2v 720p,
+            Wan Video 2.2 I2V-A14B, Wan Video 2.2 T2V-A14B]
+  huggingface: [Wan-AI/Wan2.2-I2V-A14B, Wan-AI/Wan2.2-T2V-A14B, Wan-AI/Wan2.1-I2V-14B-480P,
+                Wan-AI/Wan2.1-I2V-14B-720P, Wan-AI/Wan2.1-T2V-14B]
+
 # Not measured: 24 GB is where the fp8 files are said to run; the volume holds the
-# 38 GB of files with room for LoRAs.
+# 40.5 GB of files with room for LoRAs.
 # Measured on a 48 GB card: ComfyUI peaks near 17 GB for 5 seconds at 576x736, and
-# the six files take 38 GB.
+# the six files of image_to_video and extend take 38 GB.
 requirements:
   min_vram_gb: 24
   container_disk_gb: 20
@@ -28,7 +38,15 @@ requirements:
 params:
   model_high: {slot: "1.unet_name", default: wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors}
   model_low: {slot: "2.unet_name", default: wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors}
-  steps: {slot: "22.value", default: 4, min: 2, max: 12}
+  steps:
+    slot: "22.value"
+    default: 4
+    min: 2
+    max: 40
+    # The speed LoRA is made for 4 steps; more than 12 only pays for a checkpoint
+    # that is not distilled, which runs with speed_lora 0.
+    cap: {max: 12, param: speed_lora, value: 0.0,
+          help: "More steps are for a checkpoint that is not distilled: set speed_lora to 0 too."}
   high_steps:
     slot: "23.value"
     default: 0
@@ -44,6 +62,30 @@ params:
     slot: ["17.scheduler", "18.scheduler"]
     default: simple
     allowed: [simple, beta, normal]
+  # 1 for a distilled checkpoint. A checkpoint that is not distilled wants cfg 3 to 6
+  # (its page says), 20 to 40 steps and speed_lora 0, and then takes a negative prompt;
+  # each step costs about twice as much. Not measured on a pod yet.
+  cfg:
+    slot: ["17.cfg", "18.cfg"]
+    default: 1.0
+    min: 1
+    max: 6
+    help: Above 1 only for a checkpoint that is not distilled. Then the negative prompt counts.
+  # A single-file checkpoint (model, text encoder and VAE in one, such as the Rapid
+  # AllInOne merges), chosen with use_file. While one is in use the workflows run in
+  # their single form: one model, no speed LoRA. Not measured on a pod yet.
+  checkpoint:
+    slot: "1.ckpt_name"
+    type: text
+  # NAG puts the negative prompt to work at cfg 1, where the sampler alone ignores it.
+  # At 0 its nodes leave the graph, and KJNodes is not needed. Not measured on a pod.
+  nag:
+    slot: ["52.nag_scale", "53.nag_scale"]
+    default: 0.0
+    min: 0
+    max: 20
+    bypass: {value: 0.0, input: model}
+    help: "Strength of the negative prompt at cfg 1 (NAG, from KJNodes). 0 is off; 11 is the usual value."
   speed_lora:
     slot: ["3.strength_model", "4.strength_model"]
     default: 1.0
@@ -53,7 +95,19 @@ params:
 
 # A LoRA goes after the speed LoRA on each model, in the order given.
 library:
-  model: {folder: diffusion_models, param: model_high, pair: model_low, max_mb: 16384}
+  model:
+    folder: diffusion_models
+    param: model_high
+    pair: model_low
+    max_mb: 16384
+    # A GGUF quantisation of the model (QuantStack's, say) loads through city96's
+    # node, which ComfyUI lists in a folder of its own. Not measured on a pod yet.
+    loaders:
+      .gguf:
+        class_type: UnetLoaderGGUF
+        list: unet_gguf
+        node: {url: "https://github.com/city96/ComfyUI-GGUF", ref: 6ea2651e7df66d7585f6ffee804b20e92fb38b8a}
+  checkpoint: {folder: checkpoints, param: checkpoint, single: true, max_mb: 32768}
   lora:
     folder: loras
     param: loras
@@ -70,8 +124,9 @@ library:
 operations:
   image_to_video:
     workflow: image_to_video.json
+    single: image_to_video_single.json
     description: A clip that starts at an image and moves as the prompt says.
-    slots: {positive: "9.text", seed: "17.noise_seed"}
+    slots: {positive: "9.text", negative: "10.text", seed: "17.noise_seed"}
     params:
       image: {slot: "11.image", type: image, required: true}
       seconds:
@@ -83,8 +138,9 @@ operations:
     output: {node: "21", type: video}
   extend:
     workflow: extend.json
+    single: extend_single.json
     description: Continues a video from its last frame and returns the whole video, longer.
-    slots: {positive: "9.text", seed: "17.noise_seed"}
+    slots: {positive: "9.text", negative: "10.text", seed: "17.noise_seed"}
     params:
       video: {slot: "30.file", type: video, required: true, max_seconds: 60, fps: 16}
       add_seconds:
@@ -94,3 +150,30 @@ operations:
         max: 5
         help: One call adds up to 5 seconds. Run it again on the result for more.
     output: {node: "21", type: video}
+  # SVI 2.0 Pro: the clip is made from the video's first frame (what things look
+  # like) and its last frames (how they move), with the SVI LoRA pair on both models,
+  # so a long video made clip by clip keeps its faces and colours. A clip is 81 frames
+  # whose first 5 are blended over the video's last 5. Not measured on a pod yet: on
+  # the first render, look for a faint ghost of the first frame where the clips meet
+  # (the node keeps the anchor as latent 0); if there is one, drop the new clip's
+  # first frame and overlap 4. The single form (one model, the low-noise SVI LoRA
+  # only) is less sure still.
+  extend_svi:
+    workflow: extend_svi.json
+    single: extend_svi_single.json
+    description: >-
+      Continues a video like extend, holding on to how its first frame looks, so many
+      clips in a row do not drift. Needs KJNodes and the two SVI LoRAs.
+    slots: {positive: "9.text", negative: "10.text", seed: "17.noise_seed"}
+    params:
+      video: {slot: "30.file", type: video, required: true, max_seconds: 60, fps: 16}
+      add_seconds:
+        slot: "14.value"
+        default: 5
+        min: 1
+        max: 5
+        help: One call adds up to 5 seconds, a quarter second less where the clips meet.
+    output: {node: "21", type: video}
+
+custom_nodes:
+  https://github.com/kijai/ComfyUI-KJNodes: [WanVideoNAG, WanImageToVideoSVIPro, ImageBatchExtendWithOverlap]

@@ -16,6 +16,8 @@ FILES = ["wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors",
 
 class Client:
     async def model_files(self, folder):
+        if folder == "unet_gguf":
+            return []
         assert folder == "diffusion_models"
         return FILES
 
@@ -69,9 +71,13 @@ async def test_what_is_refused_and_why():
     assert out["status"] == "error" and "params.low" in out["problems"][0]
     out = await use("odd_name.safetensors", {"low": "other.safetensors"})
     assert out["low"] == "other.safetensors" and "own recipe" in out["note"]
-    out = await use("odd_name.safetensors", {"steps": 40, "cfg": 3, "high_steps": 9})
+    out = await use("odd_name.safetensors", {"steps": 41, "color": 3, "high_steps": 9})
     assert len(out["problems"]) == 3  # no such value, out of range, and not silently brought in
     assert any("steps: out of range" in line for line in out["problems"])
+    out = await use("odd_name.safetensors", {"steps": 30, "cfg": 4})
+    assert "speed_lora" in out["problems"][0]  # many steps are for a checkpoint not distilled
+    out = await use("odd_name.safetensors", {"steps": 30, "cfg": 4, "speed_lora": 0})
+    assert out["params"]["steps"] == 30 and out["params"]["cfg"] == 4
     out = await use("odd_name.safetensors", {"steps": 6, "high_steps": 6})
     assert "fewer than steps" in out["problems"][0]
     assert json.loads(await server.use_file(kind="lora", name="x", package="wan22"))
@@ -87,7 +93,7 @@ async def test_list_library_leaves_out_what_is_not_to_be_named(monkeypatch):
 
     class Both:
         async def model_files(self, folder):
-            return loras if folder == "loras" else FILES
+            return loras if folder == "loras" else [] if folder == "unet_gguf" else FILES
 
     monkeypatch.setattr(server, "_client", lambda *_: Both())
     out = json.loads(await server.list_library(kind="lora", package="wan22"))

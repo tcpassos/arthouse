@@ -138,10 +138,10 @@ def test_wan22_as_shipped():
     from arthouse.settings import PROJECT_ROOT
 
     pkg = load_package(PROJECT_ROOT / "models" / "wan22")
-    assert list(pkg.workflows()) == ["image_to_video", "extend"]
+    assert list(pkg.workflows()) == ["image_to_video", "extend", "extend_svi"]
     assert list(workflow_mod.inputs_of(pkg, "extend")) == [
-        "prompt", "seed", "model_high", "model_low", "steps", "high_steps", "shift",
-        "sampler", "scheduler", "speed_lora", "video", "add_seconds"]
+        "prompt", "negative_prompt", "seed", "model_high", "model_low", "steps", "high_steps",
+        "shift", "sampler", "scheduler", "cfg", "nag", "speed_lora", "video", "add_seconds"]
     graph = workflow_mod.build(pkg, "image_to_video", {
         "prompt": "it walks", "seed": 5, "steps": 6, "shift": 8.0, "seconds": 3}, {"image": "a.png"})
     assert graph["9"]["inputs"]["text"] == "it walks" and graph["22"]["inputs"]["value"] == 6

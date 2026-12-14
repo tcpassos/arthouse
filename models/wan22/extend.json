@@ -142,6 +142,48 @@
       "title": "negative"
     }
   },
+  "52": {
+    "class_type": "WanVideoNAG",
+    "inputs": {
+      "model": [
+        "5",
+        0
+      ],
+      "conditioning": [
+        "10",
+        0
+      ],
+      "nag_scale": 0.0,
+      "nag_alpha": 0.25,
+      "nag_tau": 2.5,
+      "input_type": "default",
+      "inplace": false
+    },
+    "_meta": {
+      "title": "nag high"
+    }
+  },
+  "53": {
+    "class_type": "WanVideoNAG",
+    "inputs": {
+      "model": [
+        "6",
+        0
+      ],
+      "conditioning": [
+        "10",
+        0
+      ],
+      "nag_scale": 0.0,
+      "nag_alpha": 0.25,
+      "nag_tau": 2.5,
+      "input_type": "default",
+      "inplace": false
+    },
+    "_meta": {
+      "title": "nag low"
+    }
+  },
   "13": {
     "class_type": "GetImageSize",
     "inputs": {
@@ -246,7 +288,7 @@
     "class_type": "KSamplerAdvanced",
     "inputs": {
       "model": [
-        "5",
+        "52",
         0
       ],
       "add_noise": "enable",
@@ -285,7 +327,7 @@
     "class_type": "KSamplerAdvanced",
     "inputs": {
       "model": [
-        "6",
+        "53",
         0
       ],
       "add_noise": "disable",

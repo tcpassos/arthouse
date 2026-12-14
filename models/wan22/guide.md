@@ -16,6 +16,13 @@ Each `extend` drifts a little from the first image: colours get warmer and detai
 change. After two or three, tell the person, and offer to start a new clip from a
 fresh image instead.
 
+`wan22.extend_svi` continues a video the same way, but holds on to how its first
+frame looks, so many clips in a row keep their faces and colours. Use it for a
+video longer than three clips, when the machine has it (`get_guide` lists it as
+ready). It takes the same inputs as `extend`; where the clips meet, a quarter second
+is shared, so each call adds a little less. It has not been tried on a real render
+yet: tell the person, and look at the contact sheet where the clips meet.
+
 ## The prompt
 Write in plain English what happens, not what the image looks like: the image
 already shows that. One prompt describes one clip.
@@ -36,3 +43,9 @@ time.
 - `steps`: 4 is what the speed LoRA is made for. 6 or 8 took up to 60% longer and
   looked the same in our tests.
 - `shift`: 5. Raising it to 8 changed nothing visible.
+- `cfg`: 1 with the speed LoRA. A checkpoint that is not distilled (its page says
+  20 to 40 steps) runs with `speed_lora` 0, more steps and `cfg` 3 to 6, and takes
+  far longer: `use_file` sets this from its page.
+- `nag`: 0. At cfg 1 the negative prompt does nothing; `nag` 11 makes it count
+  (needs KJNodes). Use it only when the person wants something kept out of the clip
+  ("no camera shake", "no text") and the prompt alone did not do it.

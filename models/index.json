@@ -353,6 +353,53 @@
       ]
     },
     {
+      "name": "ltx25",
+      "title": "LTX 2.5",
+      "description": "Video with sound (speech, music, effects) from an image, up to 10 seconds in one call.",
+      "status": "experimental",
+      "operations": [
+        "image_to_video"
+      ],
+      "library": [
+        "lora",
+        "model"
+      ],
+      "controls": [],
+      "vocabulary": null,
+      "requirements": {
+        "min_vram_gb": 32,
+        "container_disk_gb": 20,
+        "volume_gb": 60
+      },
+      "config": {
+        "schemaVersion": 1,
+        "nodes": [],
+        "models": [
+          {
+            "category": "diffusion_models",
+            "url": "https://huggingface.co/Lightricks/LTX-2.5/resolve/main/diffusion_models/ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors"
+          },
+          {
+            "category": "text_encoders",
+            "url": "https://huggingface.co/Lightricks/LTX-2.5/resolve/main/text_encoders/gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors"
+          },
+          {
+            "category": "vae",
+            "url": "https://huggingface.co/Lightricks/LTX-2.5/resolve/main/vae/ltx-2.5-video-vae-bf16.safetensors"
+          },
+          {
+            "category": "vae",
+            "url": "https://huggingface.co/Lightricks/LTX-2.5/resolve/main/vae/ltx-2.5-audio-vae-bf16.safetensors"
+          },
+          {
+            "category": "latent_upscale_models",
+            "url": "https://huggingface.co/Lightricks/LTX-2.5/resolve/main/latent_upscale_models/ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors"
+          }
+        ],
+        "workflows": []
+      }
+    },
+    {
       "name": "video",
       "title": "Video finishing",
       "description": "Makes a finished video smoother or larger, cuts a piece of it, and joins two.",
@@ -398,9 +445,11 @@
       "status": "tested",
       "operations": [
         "extend",
+        "extend_svi",
         "image_to_video"
       ],
       "library": [
+        "checkpoint",
         "lora",
         "model"
       ],
@@ -413,7 +462,12 @@
       },
       "config": {
         "schemaVersion": 1,
-        "nodes": [],
+        "nodes": [
+          {
+            "url": "https://github.com/kijai/ComfyUI-KJNodes",
+            "ref": "2a64f592a9b27166642527dd42f759bc73431286"
+          }
+        ],
         "models": [
           {
             "category": "diffusion_models",
@@ -438,6 +492,14 @@
           {
             "category": "loras",
             "url": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/loras/wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors"
+          },
+          {
+            "category": "loras",
+            "url": "https://huggingface.co/Kijai/WanVideo_comfy/resolve/main/LoRAs/Stable-Video-Infinity/v2.0/SVI_v2_PRO_Wan2.2-I2V-A14B_HIGH_lora_rank_128_fp16.safetensors"
+          },
+          {
+            "category": "loras",
+            "url": "https://huggingface.co/Kijai/WanVideo_comfy/resolve/main/LoRAs/Stable-Video-Infinity/v2.0/SVI_v2_PRO_Wan2.2-I2V-A14B_LOW_lora_rank_128_fp16.safetensors"
           }
         ],
         "workflows": []

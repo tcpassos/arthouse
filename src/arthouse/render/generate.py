@@ -142,10 +142,14 @@ def build_graph(pkg: ModelPackage, *, prompt: str, negative_prompt: str | None =
     try:
         for name, value in values.items():
             slots.apply(graph, slots.resolve(graph, name, op.slots[name]), value)
+        found = {}
         for name, value in resolved_params.items():
-            slots.apply(graph, slots.resolve(graph, f"params.{name}", op.params[name].slot), value)
+            where = slots.resolve(graph, f"params.{name}", op.params[name].slot)
+            slots.apply(graph, where, value)
+            found[name] = (where, value)
         for name, items in resolved_stacks.items():
             library.apply_stack(graph, stacks[name].insert, items)
+        library.apply_loaders(graph, found, [e for e in pkg.library.values() if e.loaders])
     except slots.SlotError as exc:  # unreachable for a loaded package; kept as a guard
         raise PackageError(str(exc)) from None
     return graph, {"size": size_name, "width": width, "height": height,

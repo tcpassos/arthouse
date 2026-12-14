@@ -957,6 +957,35 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       subir (o contêiner encerraria); uso fora do pod; achar o Python do
       ComfyUI fora do Linux.
 
+57. **Página do arquivo, outros formatos de checkpoint, SVI, NAG e LTX 2.5**
+    (14/12/2026, não lançado; nada disso rodou num pod).
+    - **Página do arquivo** (`pages.py`): lê a versão no Civitai e o card no Hugging
+      Face, guarda em `pages.json`. `install_file` recusa um arquivo cuja página diz
+      outro modelo base; `list_library` esconde LoRAs de outro modelo (pela página ou
+      pelas camadas, em `weights.py`); `use_file` sugere a receita da página (passos,
+      cfg, shift, sampler, scheduler, LoRA de velocidade) e, nos pacotes de imagem, só
+      guarda o que vier em `params`; `render` e `run_workflow` avisam das palavras de
+      ativação que faltam no prompt. O texto do autor é limpo (sem endereços, ASCII,
+      curto) e marcado como dado.
+    - **wan22 em outros formatos**: GGUF (troca o nó pelo `UnetLoaderGGUF` do
+      ComfyUI-GGUF pela extensão), checkpoint não destilado (`cfg`, `speed_lora` 0,
+      teto de 12 passos com o LoRA de velocidade ligado) e arquivo único "all-in-one"
+      (`checkpoint`, grafos `*_single.json`: um modelo, sem LoRA de velocidade, só os
+      LoRAs low-noise).
+    - **`wan22.extend_svi`** (KJNodes `WanImageToVideoSVIPro` com o par SVI 2.0 Pro):
+      âncora no primeiro quadro do vídeo, movimento nos últimos 5, clipe de 81
+      quadros juntado por cima dos 5 últimos. **`nag`** (`WanVideoNAG`) faz o negativo
+      valer em cfg 1; em 0 os nós saem do grafo (campo genérico `bypass`), e o pacote
+      não precisa do KJNodes. O `comfyforge.json` do wan22 passa a instalar o KJNodes e
+      os dois LoRAs do SVI (40,5 GB no total).
+    - **Pacote `ltx25`** (experimental): vídeo com som a partir de uma imagem, do
+      template da Comfy-Org convertido para API, sem o melhorador de prompt, com as
+      proporções da imagem a 0,9 MP. LoRA nas duas passadas (`shared` no insert). O
+      repositório da Lightricks é fechado: o `HF_TOKEN` precisa ser de uma conta que
+      aceitou os termos. `video.interpolate` agora leva o áudio junto.
+    - Revisado por dois agentes Fable (arquitetura e código) antes do commit; o que
+      eles apontaram foi corrigido, menos o que depende de render (abaixo).
+
 ## 6. O que falta
 
 ### Depende de decisão sua
@@ -1008,6 +1037,18 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
 
 Nada aqui trava o trabalho; são conferências para fazer juntas na próxima vez que um
 pod de teste subir.
+
+- **Item 57 inteiro, num pod com o ambiente `comfyui-chat`.** Página do Civitai ao
+  vivo (os nomes de modelo base e a extração da receita), um checkpoint de cada
+  formato (GGUF Q4_K_M, não destilado, all-in-one) em `image_to_video` e `extend`,
+  `extend_svi` três vezes seguidas (olhar a emenda: o primeiro quadro novo pode trazer
+  um fantasma da âncora; se trouxer, tirar esse quadro e sobrepor 4), `nag` 11 com um
+  negativo, e o `ltx25` (aceitar os termos da Lightricks antes, conferir que o mp4 sai
+  com som, tempo e VRAM, e o tamanho de volume). wan22 e ltx25 juntos passam de 80 GB:
+  não cabem no volume de 60 GB do template.
+- **Âncora do SVI**: hoje é o primeiro quadro do vídeo, que perde qualidade a cada
+  extensão (cada uma regrava o mp4). Uma entrada opcional com a imagem original seria
+  melhor; ficou para depois da primeira medida.
 
 - **Variações: decidido não fazer `count`.** Medido em 11/12/2026 num L40S: 4 `render`
   em sequência contra 4 enfileirados de uma vez dão 76 s contra 61 s no Anima e 159 s

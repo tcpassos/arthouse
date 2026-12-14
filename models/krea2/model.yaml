@@ -9,6 +9,11 @@ description: Photos, illustrations and designs from a plain description, with te
 status: tested          # tested | experimental
 negative: false         # the workflow zeroes the negative conditioning
 
+# What the pages of this model's files name as their base model: a LoRA whose page
+# names another one was made for another model (see src/arthouse/pages.py).
+base_models:
+  civitai: [Krea 2, Krea 2 Turbo]
+
 # What a machine needs to run this package, with its default model file. The disk
 # sizes cover the default comfyforge.json (18.6 GB of models) with room for a few
 # more files. Measured on an RTX A6000: a render peaks at 13.9 to 15.3 GB of VRAM.

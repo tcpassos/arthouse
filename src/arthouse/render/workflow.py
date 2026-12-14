@@ -20,7 +20,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from arthouse import video
-from arthouse.modelpkg import ModelPackage, Operation, PackageError, ParamSpec
+from arthouse.modelpkg import ModelPackage, Operation, PackageError, ParamSpec, targets
 from arthouse.render import library, slots
 from arthouse.render.client import (
     ComfyClient,
@@ -303,6 +303,22 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
                     f"second and {spec.like} ({other.id}) is {other.width}x{other.height} at "
                     f"{other.fps:g}. They must match: do this before making either one "
                     "larger or smoother.")
+    if pkg.form == "single":
+        for key, entry in stacks.items():
+            if key in values and isinstance(entry.insert.into, list):
+                keep = [item for item in values[key] if library.sides(item)[1]]
+                for item in values[key]:
+                    if item not in keep:
+                        notes.append(f"'{item['name']}' is a high-noise LoRA; the single-file "
+                                     "checkpoint in use takes only low-noise ones. Left out.")
+                values[key] = keep
+    for key, spec in specs.items():
+        cap = spec.cap
+        if (cap is not None and isinstance(values.get(key), (int, float))
+                and values[key] > cap.max and cap.param in values
+                and values[cap.param] != cap.value):
+            problems.append(f"{key}: {values[key]:g} is more than {cap.max:g} while "
+                            f"{cap.param} is not {cap.value}. " + (cap.help or ""))
     if kept:
         notes.append(f"continues with what made {source.id}: {', '.join(kept)}. "
                      "Pass a value to change it for this part.")
@@ -324,6 +340,7 @@ def build(pkg: ModelPackage, name: str, values: dict[str, Any],
     op = pkg.workflows()[name]
     specs = inputs_of(pkg, name)
     graph = pkg.graph(name)
+    partial = pkg.form == "single"
     placed: dict[str, tuple[Any, Any]] = {}
     for key, value in values.items():
         if key in _SLOT_INPUTS:
@@ -335,10 +352,21 @@ def build(pkg: ModelPackage, name: str, values: dict[str, Any],
         elif key in specs and specs[key].slot is not None:
             placed[f"params.{key}"] = (specs[key].slot, files.get(key, value))
     try:
+        found: dict[str, tuple[list[slots.Target], Any]] = {}
         for label, (spec, value) in placed.items():
-            slots.apply(graph, slots.resolve(graph, label, spec), value)
+            where = targets(graph, label, spec, partial=partial)
+            slots.apply(graph, where, value)
+            found[label.removeprefix("params.")] = (where, value)
         for key, entry in stacks_of(pkg).items():
-            library.apply_stack(graph, entry.insert, values.get(key) or [])
+            library.apply_stack(graph, entry.insert, values.get(key) or [], partial=partial)
+        library.apply_loaders(graph, found, [e for e in pkg.library.values() if e.loaders])
+        for key, spec in specs.items():
+            if spec.bypass is None or spec.slot is None:
+                continue
+            value = found[key][1] if key in found else spec.default
+            if value == spec.bypass.value:
+                where = targets(graph, key, spec.slot, partial=True)
+                _bypass(graph, [node for node, _ in where], spec.bypass.input)
     except slots.SlotError as exc:  # unreachable for a loaded package; kept as a guard
         raise PackageError(str(exc)) from None
     return graph
@@ -464,6 +492,18 @@ def _options(spec: Any) -> list[Any] | None:
         options = spec[1].get("options")
         return options if isinstance(options, list) else None
     return None
+
+
+def _bypass(graph: dict, nodes: list[str], through: str) -> None:
+    """Take `nodes` out of the graph: what read their first output reads what they
+    got on `through`."""
+    for node_id in nodes:
+        source = graph.pop(node_id)["inputs"][through]
+        for other in graph.values():
+            inputs = other.get("inputs") or {}
+            for key, value in inputs.items():
+                if slots.is_link(value) and value[0] == node_id and value[1] == 0:
+                    inputs[key] = list(source)
 
 
 def missing(pkg: ModelPackage, name: str, object_info: dict[str, Any],

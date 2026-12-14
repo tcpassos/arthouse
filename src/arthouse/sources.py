@@ -64,10 +64,29 @@ def _entry(data_dir: Path, folder: str, name: str, models_dir: Path | None) -> d
     return entry
 
 
-def record(data_dir: Path, folder: str, name: str, *, civitai_version: int, size: int) -> None:
-    """Remember that `folder/name` is the Civitai model version `civitai_version`."""
-    _write(data_dir, _key(folder, name),
-           {"civitai_version": int(civitai_version), "size": int(size)})
+def record(data_dir: Path, folder: str, name: str, *, civitai_version: int | None = None,
+           hf_repo: str | None = None, size: int) -> None:
+    """Remember where `folder/name` came from: the Civitai model version
+    `civitai_version`, or the Hugging Face repository `hf_repo`."""
+    entry: dict = {"size": int(size)}
+    if civitai_version is not None:
+        entry["civitai_version"] = int(civitai_version)
+    if hf_repo:
+        entry["hf_repo"] = hf_repo
+    _write(data_dir, _key(folder, name), entry)
+
+
+def page_key(data_dir: Path, folder: str, name: str, *,
+             models_dir: Path | None = None) -> str | None:
+    """The page `pages.read` knows this file by, or None when its origin is unknown."""
+    entry = _entry(data_dir, folder, name, models_dir)
+    if not entry:
+        return None
+    if isinstance(entry.get("civitai_version"), int):
+        return f"civitai:{entry['civitai_version']}"
+    if isinstance(entry.get("hf_repo"), str):
+        return f"huggingface:{entry['hf_repo']}"
+    return None
 
 
 def is_known(data_dir: Path, folder: str, name: str, *, models_dir: Path | None = None) -> bool:

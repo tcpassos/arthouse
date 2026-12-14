@@ -4,7 +4,9 @@ Only used when arthouse and ComfyUI see the same disk (`ARTHOUSE_COMFYUI_MODELS_
 Every rule lives here, not in the skill: the chat model may ignore a skill.
 
 - https only, and only from the hosts in `ALLOWED_HOSTS`;
-- only `.safetensors`, and the downloaded bytes must parse as a safetensors header;
+- only `.safetensors`, or `.gguf` for a kind whose package loads it, and the
+  downloaded bytes must parse as a header of that format (decided by the first bytes,
+  not the name);
 - a size cap, checked before any byte is written;
 - the header is read first, so a file of the wrong kind is refused without being
   downloaded;
@@ -20,6 +22,7 @@ hold the download.
 """
 from __future__ import annotations
 
+import io
 import json
 import os
 import queue
@@ -34,6 +37,8 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 import httpx
 
+from arthouse import weights
+
 #: Host → environment variable holding its token. Subdomains are not accepted as the
 #: starting point; a redirect to the host's storage is followed without the token.
 ALLOWED_HOSTS: dict[str, str] = {
@@ -45,6 +50,7 @@ ALLOWED_HOSTS: dict[str, str] = {
 #: the mature ones, so a link copied from there names that host.
 CIVITAI_HOSTS = frozenset({"civitai.com", "civitai.red"})
 EXTENSION = ".safetensors"
+GGUF = ".gguf"
 THREADS = 8
 #: Bytes asked for in one request. Small, so that no connection lives long: a host
 #: can slow an old connection to a trickle without closing it.
@@ -142,15 +148,18 @@ def civitai_version_of(url: str, host: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
-def sanitize_name(raw: str) -> str:
-    """A bare `.safetensors` file name with only safe characters. Raises InstallError."""
+def sanitize_name(raw: str, extensions: tuple[str, ...] = (EXTENSION,)) -> str:
+    """A bare model file name with only safe characters, ending in one of `extensions`.
+    Raises InstallError."""
     base = unquote(raw or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
-    if not base.lower().endswith(EXTENSION):
-        raise InstallError(f"only {EXTENSION} files can be installed (got '{base or raw}')")
-    stem = _SAFE_CHARS.sub("_", base[: -len(EXTENSION)]).strip("._-")
+    ext = next((e for e in extensions if base.lower().endswith(e)), None)
+    if ext is None:
+        raise InstallError(f"only {' or '.join(extensions)} files can be installed "
+                           f"(got '{base or raw}')")
+    stem = _SAFE_CHARS.sub("_", base[: -len(ext)]).strip("._-")
     if not stem:
         raise InstallError(f"'{raw}' does not give a usable file name")
-    return stem[:150] + EXTENSION
+    return stem[:150] + ext
 
 
 def _disposition_name(header: str | None) -> str | None:
@@ -299,10 +308,11 @@ def _fetch_range(client: httpx.Client, probe: _Probe, part: Path,
     return pos, "" if pos == end + 1 else "the connection closed early"
 
 
-def _peek_header(client: httpx.Client, probe: _Probe) -> dict | None:
-    """The safetensors header read from the host, before anything is downloaded.
+def _peek_header(client: httpx.Client, probe: _Probe, fmt: str = "safetensors") -> dict | None:
+    """The file's tensors, {name: {"shape": [...]}}, read from the host before anything
+    is downloaded.
 
-    None when it cannot be read this way (no byte ranges, or a very large header): the
+    None when they cannot be read this way (no byte ranges, or a very large header): the
     file is then checked after the download, as before.
     """
     if not probe.ranges:
@@ -313,10 +323,23 @@ def _peek_header(client: httpx.Client, probe: _Probe) -> dict | None:
         return r.content if r.status_code == 206 and len(r.content) == end - start + 1 else None
 
     try:
-        head = read(0, 7)
+        head = read(0, 15) if probe.size >= 16 else None
         if head is None:
             return None
-        (length,) = struct.unpack("<Q", head)
+        found = weights.kind_of(head)
+        if found != fmt:
+            raise InstallError(f"the file is not a {fmt} file")
+        if fmt == "gguf":
+            raw = read(0, min(probe.size, PEEK_HEADER) - 1)
+            if raw is None:
+                return None
+            try:
+                return _as_header(weights.gguf_shapes(io.BytesIO(raw)))
+            except weights.HeaderError as exc:
+                if "ends early" in str(exc):
+                    return None
+                raise InstallError(f"the file is not a usable GGUF file: {exc}") from None
+        (length,) = struct.unpack("<Q", head[:8])
         if length < 2 or 8 + length > probe.size:
             raise InstallError("the file is not a safetensors file")
         if length > PEEK_HEADER:
@@ -333,6 +356,31 @@ def _peek_header(client: httpx.Client, probe: _Probe) -> dict | None:
     if not isinstance(header, dict):
         raise InstallError("the file is not a safetensors file")
     return header
+
+
+def _as_header(shapes: dict[str, tuple[int, ...]]) -> dict:
+    return {name: {"shape": list(shape)} for name, shape in shapes.items()}
+
+
+def check_file(path: Path) -> dict:
+    """The tensors of a downloaded file, as a safetensors header holds them. Raises
+    InstallError when the file is neither format, or breaks a limit."""
+    with open(path, "rb") as f:
+        kind = weights.kind_of(f.read(16))
+    if kind == "gguf":
+        try:
+            with open(path, "rb") as f:
+                return _as_header(weights.gguf_shapes(f))
+        except weights.HeaderError as exc:
+            raise InstallError(f"the file is not a usable GGUF file: {exc}") from None
+    return check_safetensors(path)
+
+
+def reference_header(path: Path) -> dict:
+    """The tensors of an installed reference file, of either format."""
+    if path.suffix.lower() == GGUF:
+        return check_file(path)
+    return check_safetensors(path)
 
 
 def check_safetensors(path: Path) -> dict:
@@ -366,9 +414,14 @@ SAME_FAMILY = 0.9
 _PREFIXES = ("model.diffusion_model.", "diffusion_model.", "net.")
 
 
+#: Tensors a quantised file (scaled fp8, say) adds beside each weight: not layers.
+_QUANT_EXTRAS = (".scale_weight", ".weight_scale", ".scale_input", ".input_scale",
+                 ".comfy_quant", "scaled_fp8")
+
+
 def _shapes(header: dict) -> dict[str, tuple]:
-    shapes = {k: tuple(v.get("shape", ())) for k, v in header.items()
-              if k != "__metadata__" and isinstance(v, dict)}
+    shapes = {k: v for k, v in weights.shapes_of_header(header).items()
+              if not k.endswith(_QUANT_EXTRAS)}
     for prefix in _PREFIXES:
         inside = {k[len(prefix):]: v for k, v in shapes.items() if k.startswith(prefix)}
         if len(inside) * 2 >= len(shapes) and inside:
@@ -395,6 +448,16 @@ def check_same_family(candidate: dict, reference: dict, reference_name: str) -> 
             "guide are made for that model, so this file would not work with them.")
 
 
+def check_lora_fits(candidate: dict, model: dict, model_name: str) -> None:
+    """Raise InstallError when a LoRA's layers are not the model's: it was made for
+    another model, and would load without changing anything."""
+    if weights.lora_fits(weights.shapes_of_header(candidate),
+                         weights.shapes_of_header(model)) == "no":
+        raise InstallError(
+            f"this LoRA was not made for the model of this package: the layers it changes "
+            f"are not in '{model_name}'. It would load and do nothing.")
+
+
 def size_of(url: str, *, transport: httpx.BaseTransport | None = None) -> int:
     """How many bytes the file behind `url` has, asked of its host. Blocking."""
     url, host = check_url(url)
@@ -419,20 +482,23 @@ def _place(part: Path, dest: Path) -> None:
 
 
 def install(url: str, folder: Path, *, name: str | None, max_bytes: int,
-            reference: Path | None = None,
+            reference: Path | None = None, lora_of: Path | None = None,
+            extensions: tuple[str, ...] = (EXTENSION,),
             transport: httpx.BaseTransport | None = None) -> Installed:
     """Download `url` into `folder`. Blocking; run it in a thread.
 
     With `reference` (an installed file of the same kind, such as the package's default
-    model), the download must have that file's tensor layout, or it is discarded."""
+    model), the download must have that file's tensor layout, or it is discarded. With
+    `lora_of` (the package's model file), the download is a LoRA that must change that
+    model's layers. `extensions` are the formats the kind takes."""
     url, host = check_url(url)
     url = resolve_page_link(url, host)
     if name is not None:
-        name = sanitize_name(name)
+        name = sanitize_name(name, extensions)
     else:
         path_name = unquote(urlsplit(url).path).rsplit("/", 1)[-1]
-        if "." in path_name:     # a named file must be .safetensors; civitai ids have no dot
-            name = sanitize_name(path_name)
+        if "." in path_name:     # a named file must have its extension; civitai ids have no dot
+            name = sanitize_name(path_name, extensions)
     if name is not None and (folder / name).exists():
         raise InstallError(f"'{name}' already exists in {folder.name}; nothing was replaced")
 
@@ -442,28 +508,39 @@ def install(url: str, folder: Path, *, name: str | None, max_bytes: int,
         if name is None:
             if not probe.filename:
                 raise InstallError("the link does not name its file; pass `name`")
-            name = sanitize_name(probe.filename)
+            name = sanitize_name(probe.filename, extensions)
         if probe.size > max_bytes:
             raise InstallError(f"the file is {probe.size / 2**20:.0f} MB; the limit is "
                                f"{max_bytes / 2**20:.0f} MB for this kind of file")
-        if probe.size <= 8:
-            raise InstallError("the file is too small to be a safetensors file")
+        if probe.size <= 16:
+            raise InstallError("the file is too small to be a model file")
+        fmt = "gguf" if name.lower().endswith(GGUF) else "safetensors"
         dest = folder / name
         if dest.exists():
             raise InstallError(f"'{name}' already exists in {folder.name}; nothing was replaced")
-        family = (check_safetensors(reference)
+        family = (reference_header(reference)
                   if reference is not None and reference.is_file() else None)
+        model = (reference_header(lora_of)
+                 if lora_of is not None and lora_of.is_file() else None)
         # Read the header first: a file of the wrong kind costs a second, not a download.
-        ahead = _peek_header(client, probe)
+        ahead = _peek_header(client, probe, fmt)
         if ahead is not None and family is not None:
             check_same_family(ahead, family, reference.name)
+        if ahead is not None and model is not None:
+            check_lora_fits(ahead, model, lora_of.name)
         folder.mkdir(parents=True, exist_ok=True)
         part = folder / f".{name}.{uuid.uuid4().hex[:8]}.part"
         try:
             _fetch(client, probe, part)
-            header = check_safetensors(part)
+            header = check_file(part)
+            with open(part, "rb") as f:
+                said = weights.kind_of(f.read(16))
+            if (fmt == "gguf") != (said == "gguf"):
+                raise InstallError(f"the file is not a {fmt} file")
             if family is not None:
                 check_same_family(header, family, reference.name)
+            if model is not None:
+                check_lora_fits(header, model, lora_of.name)
             _place(part, dest)
         finally:
             part.unlink(missing_ok=True)
