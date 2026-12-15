@@ -616,7 +616,7 @@
       "video_cfg": 1,
       "audio_cfg": 1,
       "model": [
-        "384",
+        "420",
         0
       ],
       "positive": [
@@ -640,7 +640,7 @@
       "video_cfg": 1,
       "audio_cfg": 1,
       "model": [
-        "384",
+        "420",
         0
       ],
       "positive": [
@@ -699,6 +699,20 @@
         "351",
         0
       ]
+    }
+  },
+  "420": {
+    "inputs": {
+      "model": [
+        "384",
+        0
+      ],
+      "lora_name": "ltx-2.5-22b-distilled-lora-450-bf16.safetensors",
+      "strength_model": 0.0
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "speed"
     }
   }
 }

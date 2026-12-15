@@ -1105,6 +1105,22 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     para `v0.12.0`; imagem do chat 0.12.0 e template `ga9y5isj3z` atualizados. 451
     testes.
 
+64. **Fase LTX, parte de código** (15/12/2026, ainda sem pod). O `ltx25` ganha
+    `text_to_video` (template da Comfy-Org, proporção pelo `ResolutionSelector`),
+    `first_last` e `loop` (duas passadas com `LTXVAddGuide` no quadro 0 e no -1, força
+    0,7 e 1,0, como o workflow do UCHIJ; o loop tira o último quadro e corta o som junto,
+    sem crossfade) e `extend` (os últimos 17 quadros guiam o começo do clipe novo, como no
+    guia da Lightricks; o som novo entra depois de 17/24 s, sobre o som do vídeo posto
+    em cima de silêncio do mesmo tamanho, para vídeo mudo não deslocar o som; vídeo de
+    até 30 s e 1664 px). Troca de checkpoint: GGUF pelo
+    nó do city96 e `speed_lora` (padrão 0, fora do grafo) com a LoRA destilada para um
+    arquivo "dev"; o nome do arquivo ("dev", "undistilled") e a página ("bring your own
+    LoRA", "not distilled") ligam a LoRA só onde ela é desligada por padrão (o wan22
+    segue igual), e o nome agora completa o que a página não diz.
+    A LoRA (8,9 GB) não entra no `comfyforge.json`: o guia manda perguntar e usar
+    `install_file`. `megapixels` ancora no nó "picture size". Proposta e plano do pod:
+    `proposta-ltx-fase.md` na pasta do projeto. Nada disso rodou num ComfyUI.
+
 ## 6. O que falta
 
 ### Depende de decisão sua
@@ -1157,6 +1173,11 @@ pod de teste subir.
 
 - **Ainda não medido do item 57**: a forma única do `extend_svi` (com um all-in-one),
   o `ltx25` com LoRA e acima de 5 s, e o all-in-one com a receita da página dele.
+- **Item 64 inteiro** (pod só do LTX, ~150 GB): os quatro workflows novos, um GGUF,
+  um int8 do Civitai e o dev oficial com `speed_lora` 1. Antes, comparar o cabeçalho do
+  int8-convrot oficial com o de um bf16/fp8/GGUF: `check_same_family` pede 90% dos
+  tensores da referência, e daqui não deu para ler o arquivo oficial (repositório
+  fechado).
   wan22 e ltx25 juntos passam de 80 GB: não cabem no volume de 60 GB do template.
 - **Timeout no envio ao ComfyUI** (`/prompt`): pode deixar um trabalho na fila sem
   `generation_id` (item 58). Mandar o próprio `prompt_id` no envio e procurá-lo antes

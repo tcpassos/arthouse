@@ -19,6 +19,10 @@ FILE_NAME = "profiles.json"
 _STEPS = re.compile(r"(?<!\d)(\d{1,2})[\s_-]?steps?(?![a-z])", re.IGNORECASE)
 #: Words in a file name that say the speed-up is already part of the checkpoint.
 _MERGED = ("lightx2v", "lightning", "distill", "rapid", "merged")
+#: A file name that says the checkpoint is not distilled, for a package whose speed
+#: LoRA is off by default (ltx25): such a file wants it on.
+_NOT_DISTILLED = re.compile(r"(?<![a-z])(un|non[\s_-]?)distill|(?<![a-z])dev(?![a-z]{2})",
+                            re.IGNORECASE)
 
 
 def _all(data_dir: Path) -> dict[str, Any]:
@@ -58,6 +62,14 @@ def suggest(file: str, specs: dict[str, Any]) -> dict[str, Any]:
         count = int(match.group(1))
         if (steps.min is None or count >= steps.min) and (steps.max is None or count <= steps.max):
             found["steps"] = count
-    if "speed_lora" in specs and any(word in name.lower() for word in _MERGED):
-        found["speed_lora"] = 0.0
+    speed = specs.get("speed_lora")
+    if speed is not None:
+        low = name.lower()
+        merged = [word for word in _MERGED if word in low]
+        if speed.default == 0 and _NOT_DISTILLED.search(name) and merged in ([], ["distill"]):
+            # Where the LoRA is off by default (the package's own model is distilled),
+            # a dev file turns it on; "undistilled" is not a merged speed-up.
+            found["speed_lora"] = 1.0
+        elif merged:
+            found["speed_lora"] = 0.0
     return found

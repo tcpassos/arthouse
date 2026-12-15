@@ -417,10 +417,14 @@
     {
       "name": "ltx25",
       "title": "LTX 2.5",
-      "description": "Video with sound (speech, music, effects) from an image, up to 10 seconds in one call.",
+      "description": "Video with sound (speech, music, effects) from an image or a prompt, up to 10 seconds a call, between two images, in a loop or continued.",
       "status": "experimental",
       "operations": [
-        "image_to_video"
+        "extend",
+        "first_last",
+        "image_to_video",
+        "loop",
+        "text_to_video"
       ],
       "library": [
         "lora",
@@ -476,9 +480,15 @@
           "single": false,
           "folder": "diffusion_models",
           "extensions": [
-            ".safetensors"
+            ".safetensors",
+            ".gguf"
           ],
-          "loaders": {},
+          "loaders": {
+            ".gguf": {
+              "url": "https://github.com/city96/ComfyUI-GGUF",
+              "ref": "6ea2651e7df66d7585f6ffee804b20e92fb38b8a"
+            }
+          },
           "max_mb": 45000,
           "replaces": [
             "diffusion_models/ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors"

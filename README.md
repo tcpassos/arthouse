@@ -73,7 +73,7 @@ missing and what could carry it.
 | `anima` | Anima | Generate anime-style images from Danbooru tags, with LoRAs | tested | 8 GB |
 | `krea2` | Krea 2 | Generate photos, illustrations and designs from a plain description, with text in the image and style LoRAs | tested | 16 GB (12 GB with `krea2_turbo_nvfp4.safetensors`) |
 | `wan22` | Wan 2.2 | Video from an image, in clips of up to 5 seconds that can be continued clip by clip | tested | 24 GB (ComfyUI peaked near 17 GB on a 48 GB card) |
-| `ltx25` | LTX 2.5 | Video with sound (speech, music, effects) from an image, up to 10 seconds in one call | experimental | 32 GB (not measured) |
+| `ltx25` | LTX 2.5 | Video with sound (speech, music, effects) from an image or a prompt, up to 10 seconds a call; between two images, in a loop, or continued | experimental | 32 GB (not measured) |
 | `video` | Video tools | Smooths, upscales, cuts and joins videos, made here or uploaded | tested | 12 GB (ComfyUI peaked near 11 GB on a 48 GB card) |
 
 A package can name more than one file of its model (`variants` in `model.yaml`), each

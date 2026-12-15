@@ -365,6 +365,16 @@ _MERGED = re.compile(
     r"(speed|lightx2v|lightning|distill\w*|accelerat\w*|turbo)(-?up)?[\s-]*loras?)",
     re.IGNORECASE)
 
+#: Sentences that say a checkpoint is not distilled and wants the speed (distilled) LoRA.
+_NEEDS_LORA = re.compile(
+    r"(bring\s+your\s+own\s+(distill\w*\s+|speed\s+)?lora"
+    r"|(needs?|requires?|use)\s+(the\s+|a\s+)?(distill\w*|speed|lightx2v|lightning)[\s-]*lora"
+    r"|\b(not|un|non)[\s-]*distilled\b)",
+    re.IGNORECASE)
+#: "You do not need the distilled LoRA": a need denied.
+_NEGATED = re.compile(r"\b(no|not|don'?t|doesn'?t|never|without)\s+(\w+\s+){0,2}"
+                      r"(need|require|use)", re.IGNORECASE)
+
 
 #: Sentences whose numbers are not a recipe: how to install, or what not to do.
 _NOT_A_RECIPE = re.compile(
@@ -482,8 +492,14 @@ def _extract(sentences: list[str], specs: dict[str, Any]
             name = _choice(sentence, names, allowed)
             if name is not None:
                 found[key], took = name, True
-        if "speed_lora" in specs and "speed_lora" not in found and _MERGED.search(sentence):
-            found["speed_lora"], took = 0.0, True
+        if "speed_lora" in specs and "speed_lora" not in found:
+            # "No need for the distilled LoRA" says merged, though it names the LoRA.
+            if _MERGED.search(sentence):
+                found["speed_lora"], took = 0.0, True
+            elif (specs["speed_lora"].default == 0 and _NEEDS_LORA.search(sentence)
+                  and not _NEGATED.search(sentence)):
+                # Only where the LoRA is off by default (ltx25): a dev file wants it on.
+                found["speed_lora"], took = 1.0, True
         if took:
             used.append(sentence)
     return found, used, dropped

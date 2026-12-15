@@ -2451,8 +2451,9 @@ async def _use_recipe_file(pkg: ModelPackage, kind: str, entry: Any, name: str |
         if page is not None:
             excerpt = pages.summary(page, recipe)
             profile["params"] = dict(excerpt.pop("suggested", {}))
-        if not profile["params"]:
-            profile["params"] = profiles.suggest(name, recipe)
+        # The name fills what the page leaves out: a page that gives the sampler of a
+        # "dev" file still needs the speed LoRA its name asks for.
+        profile["params"] = {**profiles.suggest(name, recipe), **profile["params"]}
     unknown = sorted(set(params) - set(recipe))
     if unknown:
         problems.append(f"params has no value named {', '.join(unknown)}. The values: "
