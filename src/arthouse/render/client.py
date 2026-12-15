@@ -305,6 +305,14 @@ class ComfyClient:
             logger.debug("could not reopen ComfyUI's websocket", exc_info=True)
         await progress.report(prompt_id, throttle)
 
+    async def cancel(self, prompt_id: str) -> None:
+        """Take a prompt that has not started off ComfyUI's queue. Best effort: a prompt
+        already running is left to finish."""
+        try:
+            await self._request("POST", "/queue", json={"delete": [prompt_id]})
+        except ComfyError:
+            logger.debug("could not take %s off the queue", prompt_id, exc_info=True)
+
     async def download(self, image: dict[str, str]) -> bytes:
         """Fetch one image's bytes through /view."""
         response = await self._request("GET", "/view", timeout=60.0, params=image)
