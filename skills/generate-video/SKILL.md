@@ -83,6 +83,10 @@ package that `get_guide` says makes scenes can.
      that seam.
    - A finished video goes in as `{kind: "video", media}`.
    - Put what all shots share (look, light) in `style`, not in each prompt.
+   - The scene's `motion` is its pace: leave it out (natural, the draft default) unless
+     the user wants it quick ("fast"). `loras` go on every block; `size` 720 only when
+     the user asks for it. A block may set its own `motion`, `seed`, or `end_match:
+     "similar"` (ends near its end image, not on it).
    - `plan_scene` says what it changed (seconds out of range, an end image the model
      cannot take) in `changed`, and each block's `plan` says how it will be made;
      read them and fix the layout if it is not what you meant.
@@ -93,11 +97,10 @@ package that `get_guide` says makes scenes can.
 4. **Before you change or discuss a scene**, call `get_scene`: the user may have
    changed it. Change it with `scene_update`, with the `version` you read and all
    the blocks; keep the ids of the blocks you keep, so their clips stay.
-5. **Generating** goes block by block in the background. Never wait for it or call
-   `get_scene` in a loop; the editor shows progress. When it is done, `scene_update`
-   with `action: "join"` (or the editor's button) makes one video of the scene, also
-   in the background: later, `get_scene` gives it as `result.generation_id` (or
-   `join_error`). Play it like any other video.
+5. **Generating** goes block by block in the background, and the blocks are joined
+   into one video by themselves at the end. Never wait for it or call `get_scene` in
+   a loop; the editor shows progress. When the user comes back, `get_scene` says in
+   `next` what to do: play the video, or say what is still running or failed.
 
 ## What comes back
 - `"running"`: the clip is still being made. Call `get_generation` with that id.

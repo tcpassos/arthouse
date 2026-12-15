@@ -133,12 +133,16 @@ library:
 timeline:
   max_seconds: 5
   fps: 16
-  ops: {image: image_to_video, image_end: first_last, loop: loop, continue: extend_svi}
+  ops: {image: image_to_video, image_end: first_last, loop: loop, continue: extend_svi,
+        continue_fallback: extend}
   carries: svi
   blend_frames: 5
   size_param: resolution
   size_default: 480
   size_allowed: [480, 720]
+  # A draft at a natural pace (decided 15/12/2026): the fast recipe makes clips slow.
+  # Blocks whose operation has no `motion` (first_last, loop) run at their own pace.
+  motion_default: natural
 
 operations:
   # Pace (15/12/2026, 480, one image, three seeds): the same prompt with "slowly" and
