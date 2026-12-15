@@ -59,6 +59,10 @@ class PluginSettings:
     #: The config.json ComfyUI's files were installed from, for the files it names in
     #: place of a package's own (see arthouse.roles). Unset, there are none.
     comfyui_config: Path | None = None
+    #: Open WebUI's own address, from arthouse (the chat image: http://127.0.0.1:3000).
+    #: When set, `import_image` can take an image attached in the chat a request comes
+    #: from (see arthouse.attachments). Unset, it cannot.
+    openwebui_url: str = ""
 
     @property
     def images_dir(self) -> Path:
@@ -86,4 +90,5 @@ def load_settings() -> PluginSettings:
         install_max_mb=int(os.environ.get("ARTHOUSE_INSTALL_MAX_MB", "8192")),
         comfyui_restart=os.environ.get("ARTHOUSE_COMFYUI_RESTART", "").strip(),
         comfyui_config=_optional_path("ARTHOUSE_COMFYUI_CONFIG"),
+        openwebui_url=os.environ.get("ARTHOUSE_OPENWEBUI_URL", "").strip().rstrip("/"),
     )
