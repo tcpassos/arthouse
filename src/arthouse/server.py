@@ -1430,32 +1430,51 @@ async def _package_report(pkg: ModelPackage, installed: set[str] | None) -> dict
     return detail
 
 
-#: Where each detector of `edit(..., area=...)` comes from, for a ComfyUI that lacks it.
-_AREA_SOURCES = {
-    "sam3": {"file": f"{areas_mod.SAM3_FOLDER}/{areas_mod.SAM3_FILE}", "url": areas_mod.SAM3_URL,
-             "nodes": "SAM3_Detect comes with ComfyUI itself (0.4 or later): update it"},
-    "face": {"file": f"ultralytics/bbox/{areas_mod.FACE_MODEL}",
-             "url": f"https://huggingface.co/Bingsu/adetailer/resolve/main/{areas_mod.FACE_MODEL}",
-             "nodes": "ComfyUI-Impact-Pack and ComfyUI-Impact-Subpack"},
-    "nsfw": {"file": f"ultralytics/segm/{areas_mod.NSFW_MODEL}",
-             "url": "https://civitai.com/models/1313556 (version v5.0-variant1, a zip with the .pt)",
-             "nodes": "ComfyUI-Impact-Pack and ComfyUI-Impact-Subpack"},
-}
+#: The add-on that brings every detector of `edit(..., area=...)` (models/addons/areas.json).
+AREAS_ADDON = "areas"
 
 
 def _area_report(info: dict[str, Any]) -> dict[str, Any]:
-    """Which parts `edit` with `area` can find here. Never decides `ready`."""
+    """Which parts `edit` with `area` can find here, and how to add the detectors that
+    are missing. Never decides `ready`."""
     ready, lacking = areas_mod.readiness(info)
-    report: dict[str, Any] = {}
-    for name in ("sam3", "face", "nsfw"):
-        if name in ready:
-            report[name] = "ready"
-        else:
-            report[name] = {"missing": lacking.get(name, []), **_AREA_SOURCES[name]}
-    report["note"] = ("`sam3` finds any part by name (eye, hand, shirt). `face` and `nsfw` "
-                      "are optional detectors that the person installs in ComfyUI; their "
-                      "nodes are GPL and run ultralytics (AGPL). Without `sam3` every area "
-                      "has to be painted with `mark_area`.")
+    report: dict[str, Any] = {name: "ready" if name in ready
+                              else {"missing": lacking.get(name, [])}
+                              for name in ("sam3", "face", "nsfw")}
+    report["note"] = ("`sam3` finds any part by name (eye, hand, shirt); `face` finds faces "
+                      "better in groups; `nsfw` is the only one for nudity. Without `sam3` "
+                      "every area has to be painted with `mark_area`.")
+    if len(ready) == 3:
+        return report
+    running = jobs.get(f"addon:{AREAS_ADDON}")
+    addon = _addons().get(AREAS_ADDON, {})
+    if "node SAM3_Detect" in lacking.get("sam3", []):
+        report["update_comfyui"] = ("SAM3_Detect comes with ComfyUI itself (0.4 or later): this "
+                                    "ComfyUI is older and has to be updated for `sam3`.")
+    busy = [j for j in jobs.reports() if j.get("status") == "running"]
+    if busy:
+        report["to_install"] = ("An install is running now (`installing`): wait for it to end "
+                                "before offering the detectors. If it brings them, "
+                                "`check_environment` shows them ready after.")
+    elif _install_unavailable() is None:
+        report["to_install"] = (f'Offer the person install_package(package="{AREAS_ADDON}"): '
+                                "it adds every detector at once, and its first answer lists "
+                                "the size and the licenses to tell them. If it answers "
+                                "\"nothing to install\", the files are there and ComfyUI has "
+                                "not loaded the nodes: it needs a restart.")
+        if running is not None and running.status != "running":
+            report["last_install"] = running.report()
+    else:
+        report["to_install"] = (
+            "arthouse cannot install them on this ComfyUI. On a comfyforge pod: a config "
+            "saved again with Anima or Krea 2 brings SAM 3, the face detector and their "
+            "nodes; restart the pod after. Otherwise the person installs, in ComfyUI: "
+            + "; ".join(f"{m.get('category')}/{m.get('extract') or m['url'].split('?')[0].rsplit('/', 1)[-1]}"
+                        f" from {m['url']}" + (" (inside the zip)" if m.get("extract") else "")
+                        for m in addon.get("models", []))
+            + "; and the custom nodes "
+            + ", ".join(n["url"] for n in addon.get("nodes", []))
+            + f". {addon.get('license', '')}")
     return report
 
 
@@ -2290,20 +2309,58 @@ def _custom_nodes_dir() -> Path | None:
     return folder if folder is not None and folder.is_dir() else None
 
 
-def _missing_models(pkg: ModelPackage) -> list[dict[str, Any]]:
-    """The model files of the package's list that are not on ComfyUI's disk."""
+#: Add-ons: what several packages can use and a person may install on its own
+#: (`install_package`), each a comfyforge-style list in models/addons/<name>.json.
+ADDONS_DIR = "addons"
+
+
+def _addons() -> dict[str, dict]:
+    """The add-ons arthouse ships, by name."""
+    folder = settings().models_dir / ADDONS_DIR
+    found: dict[str, dict] = {}
+    for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        try:
+            config = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            logger.error("add-on '%s' left out: not valid JSON", path.name)
+            continue
+        if path.stem in packages():
+            logger.error("add-on '%s' left out: a package has that name", path.stem)
+        elif isinstance(config, dict):
+            found[path.stem] = config
+    return found
+
+
+def _missing_models(config: dict) -> list[dict[str, Any]]:
+    """The model files of a package's (or add-on's) list that are not on ComfyUI's disk.
+
+    An entry with `sha256` is installed only if its bytes match (`install_pinned`), and
+    may be a `.pt`; with `extract` it is a zip, and that file inside it is the one kept."""
     root = settings().comfyui_models_dir
     lacking: list[dict[str, Any]] = []
-    for model in _package_config(pkg).get("models", []):
+    for model in config.get("models", []):
         if not isinstance(model, dict) or not isinstance(model.get("url"), str):
             continue
         folder = str(model.get("category") or "")
-        raw = model.get("filename") or unquote(urlsplit(model["url"]).path).rsplit("/", 1)[-1]
+        pinned = "sha256" in model
+        raw = (model.get("extract") or model.get("filename")
+               or unquote(urlsplit(model["url"]).path).rsplit("/", 1)[-1])
         item: dict[str, Any] = {"file": raw, "folder": folder, "url": model["url"]}
+        if model.get("optional") is True:
+            item["optional"] = True
         try:
-            if not re.fullmatch(r"[A-Za-z0-9_-]+", folder):
+            if not re.fullmatch(r"[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)?", folder):
                 raise install_mod.InstallError(f"'{folder}' is not a model folder")
-            item["file"] = install_mod.sanitize_name(raw)
+            if pinned:
+                item["file"] = install_mod.sanitize_name(raw, install_mod.PINNED_EXTENSIONS)
+                item["sha256"] = install_mod.check_sha256(model["sha256"])
+                if model.get("extract"):
+                    item["extract"] = str(model["extract"])
+                    item["extract_sha256"] = install_mod.check_sha256(model.get("extract_sha256"))
+            elif model.get("extract"):
+                raise install_mod.InstallError("a file inside a zip needs the zip's sha256")
+            else:
+                item["file"] = install_mod.sanitize_name(raw)
         except install_mod.InstallError as exc:
             item["cannot"] = str(exc)
         if "cannot" in item or not (root / folder / item["file"]).exists():
@@ -2311,11 +2368,12 @@ def _missing_models(pkg: ModelPackage) -> list[dict[str, Any]]:
     return lacking
 
 
-def _missing_nodes(pkg: ModelPackage) -> list[dict[str, Any]]:
-    """The custom nodes of the package's list that are not in ComfyUI's custom_nodes."""
+def _missing_nodes(config: dict) -> list[dict[str, Any]]:
+    """The custom nodes of a package's (or add-on's) list that are not in ComfyUI's
+    custom_nodes."""
     root = _custom_nodes_dir()
     lacking: list[dict[str, Any]] = []
-    for node in _package_config(pkg).get("nodes", []):
+    for node in config.get("nodes", []):
         node = {"url": node} if isinstance(node, str) else node
         if not isinstance(node, dict) or not isinstance(node.get("url"), str):
             continue
@@ -2355,9 +2413,16 @@ def _install_work(models: list[dict[str, Any]], wanted: list[dict[str, Any]],
     def work(job: jobs.Job) -> None:
         for model in models:
             job.step(f"downloading {model['file']} ({model['size_mb']} MB)")
+            folder = cfg.comfyui_models_dir / model["folder"]
             try:
-                done = install_mod.install(model["url"], cfg.comfyui_models_dir / model["folder"],
-                                           name=model["file"], max_bytes=sys.maxsize)
+                if "sha256" in model:
+                    done = install_mod.install_pinned(
+                        model["url"], folder, name=model["file"], sha256=model["sha256"],
+                        extract=model.get("extract"),
+                        extract_sha256=model.get("extract_sha256"))
+                else:
+                    done = install_mod.install(model["url"], folder, name=model["file"],
+                                               max_bytes=sys.maxsize)
             except Exception as exc:  # one file that fails does not stop the others
                 if not isinstance(exc, install_mod.InstallError):
                     logger.exception("package file failed")
@@ -2390,7 +2455,8 @@ INSTALL_HEADROOM = 2 << 30
 
 
 async def _install(key: str, title: str, models: list[dict[str, Any]],
-                   wanted: list[dict[str, Any]], confirm: bool) -> str:
+                   wanted: list[dict[str, Any]], confirm: bool,
+                   license: str | None = None) -> str:
     """Describe an install, or start it as a job once the person agreed."""
     def answer(body: dict[str, Any]) -> str:
         return json.dumps(body, ensure_ascii=False, indent=2)
@@ -2422,6 +2488,9 @@ async def _install(key: str, title: str, models: list[dict[str, Any]],
             model["cannot"] = str(exc)
         except Exception as exc:  # network errors and the like
             model["cannot"] = f"the host could not be asked ({type(exc).__name__})"
+    # An optional file that cannot be had does not hold back the rest: it is skipped.
+    skipped = [m for m in models if "cannot" in m and m.get("optional")]
+    models = [m for m in models if m not in skipped]
     refused = [item for item in models + wanted if "cannot" in item]
     need = sum(model.get("size_mb", 0) for model in models) * 2**20
     free = shutil.disk_usage(settings().comfyui_models_dir).free
@@ -2429,6 +2498,10 @@ async def _install(key: str, title: str, models: list[dict[str, Any]],
                        for m in models],
             "custom_nodes": wanted,
             "download_mb": round(need / 2**20), "free_mb": round(free / 2**20)}
+    if skipped:
+        body["skipped"] = [{k: m[k] for k in ("file", "folder", "cannot")} for m in skipped]
+    if license:
+        body["license"] = license
     if wanted:
         body["restart"] = nodes_mod.restart_way(settings().comfyui_restart, await _has_manager())
     if refused:
@@ -2439,8 +2512,8 @@ async def _install(key: str, title: str, models: list[dict[str, Any]],
                        "for it. Nothing was downloaded."})
     if not confirm:
         return answer({"status": "not started", **body, "next": "Tell the person what this "
-                       "installs (the size, and each custom node by its link: a custom node "
-                       "is code that will run in their ComfyUI). Only after they agree, "
+                       "installs (the size, each custom node by its link: a custom node "
+                       "is code that will run in their ComfyUI, and `license` when there is one). Only after they agree, "
                        "call again with confirm=true."})
     job = jobs.start(key, title, _install_work(models, wanted,
                                                await _comfy_python() if wanted else None))
@@ -2464,18 +2537,30 @@ async def install_package(package: str, confirm: bool = False) -> str:
     arthouse and ComfyUI on the same disk.
 
     Args:
-        package: A package name from `get_guide` or `check_environment`, such as `wan22`.
+        package: A package name from `get_guide` or `check_environment`, such as `wan22`,
+            or an add-on: `areas` (the detectors `edit` uses to find a part by name).
         confirm: True only after the person agreed to what the first call listed.
     """
     reason = _install_unavailable()
     if reason:
         return _not_applicable(reason)
+    addon = _addons().get(package)
+    if addon is not None:
+        return await _install(f"addon:{package}", f"add-on {package}", _missing_models(addon),
+                              _missing_nodes(addon), confirm, license=addon.get("license"))
     pkg = packages().get(package)
     if pkg is None:
+        known = sorted([*packages(), *_addons()])
         return _fail(ValueError(f"unknown package '{package}'. arthouse knows: "
-                                f"{', '.join(sorted(packages()))}"))[0]
-    return await _install(f"package:{pkg.name}", f"package {pkg.name}",
-                          _missing_models(pkg), _missing_nodes(pkg), confirm)
+                                f"{', '.join(known)}"))[0]
+    config = _package_config(pkg)
+    models, wanted = _missing_models(config), _missing_nodes(config)
+    detectors = _addons().get(AREAS_ADDON, {})
+    brings = ({m.get("url") for m in detectors.get("models", [])}
+              | {n.get("url") for n in detectors.get("nodes", []) if isinstance(n, dict)})
+    shared = any(item["url"] in brings for item in models + wanted)
+    return await _install(f"package:{pkg.name}", f"package {pkg.name}", models, wanted,
+                          confirm, license=detectors.get("license") if shared else None)
 
 
 @mcp.tool()

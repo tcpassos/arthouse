@@ -13,7 +13,10 @@ Every rule lives here, not in the skill: the chat model may ignore a skill.
 - a sanitized file name, written straight into the kind's folder, never a path;
 - an existing file is never replaced;
 - tokens come from HF_TOKEN / CIVITAI_TOKEN in the environment, and are sent only to
-  the host they belong to, never to the storage a link redirects to.
+  the host they belong to, never to the storage a link redirects to;
+- a `.pt` file (a pickle, which runs code when it loads) only from a package's own list
+  that pins its sha256 (`install_pinned`), never from a link given in chat; a zip only
+  that way too, and only the one file the list names is taken out of it.
 
 The file is fetched in small pieces over parallel connections into a `.part` file
 next to the target, then linked into place. A connection that breaks or turns slow is
@@ -22,6 +25,7 @@ hold the download.
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -31,6 +35,8 @@ import struct
 import threading
 import time
 import uuid
+import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -51,6 +57,12 @@ ALLOWED_HOSTS: dict[str, str] = {
 CIVITAI_HOSTS = frozenset({"civitai.com", "civitai.red"})
 EXTENSION = ".safetensors"
 GGUF = ".gguf"
+#: Formats a package's list may also bring, only with their sha256 pinned (`install_pinned`):
+#: a pickle runs code when ComfyUI loads it, so only the exact file listed is accepted.
+PINNED_EXTENSIONS = (EXTENSION, ".pt")
+#: The largest file taken out of a zip: the detectors in one are tens of MB.
+MAX_EXTRACTED = 1 << 30
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 THREADS = 8
 #: Bytes asked for in one request. Small, so that no connection lives long: a host
 #: can slow an old connection to a trickle without closing it.
@@ -545,4 +557,105 @@ def install(url: str, folder: Path, *, name: str | None, max_bytes: int,
         finally:
             part.unlink(missing_ok=True)
     return Installed(name=name, path=dest, size=probe.size,
+                     civitai_version=civitai_version_of(url, host))
+
+
+def _sha256_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def check_sha256(value: object) -> str:
+    """A sha256 as 64 lower-case hex digits. Raises InstallError otherwise."""
+    if not isinstance(value, str) or not _SHA256.match(value.strip().lower()):
+        raise InstallError("the package's list gives no valid sha256 for this file")
+    return value.strip().lower()
+
+
+def _extract(archive: Path, member: str, out: Path, sha256: str) -> None:
+    """Write the zip's file `member` (a bare name at its top) to `out`, and check it."""
+    try:
+        with zipfile.ZipFile(archive) as zf:
+            try:
+                info = zf.getinfo(member)
+            except KeyError:
+                raise InstallError(f"the zip has no file '{member}'") from None
+            if info.is_dir() or info.file_size > MAX_EXTRACTED:
+                raise InstallError(f"'{member}' in the zip is not a file arthouse takes")
+            digest = hashlib.sha256()
+            with zf.open(info) as src, open(out, "wb") as dst:
+                written = 0
+                for block in iter(lambda: src.read(1 << 20), b""):
+                    written += len(block)
+                    if written > MAX_EXTRACTED:
+                        raise InstallError(f"'{member}' in the zip is too large")
+                    digest.update(block)
+                    dst.write(block)
+    except zipfile.BadZipFile:
+        raise InstallError("the download is not a zip file") from None
+    except (RuntimeError, NotImplementedError, zlib.error, EOFError) as exc:
+        # An encrypted file, a compression zipfile cannot read, a damaged stream.
+        raise InstallError(f"'{member}' could not be taken out of the zip "
+                           f"({type(exc).__name__})") from None
+    if digest.hexdigest() != sha256:
+        raise InstallError(f"'{member}' in the zip is not the file the package lists (its "
+                           "sha256 differs); it was not installed")
+
+
+#: The largest file `install_pinned` downloads: SAM 3.1 is 1.75 GB.
+MAX_PINNED = 4 << 30
+
+
+def install_pinned(url: str, folder: Path, *, name: str, sha256: str,
+                   extract: str | None = None, extract_sha256: str | None = None,
+                   max_bytes: int = MAX_PINNED,
+                   transport: httpx.BaseTransport | None = None) -> Installed:
+    """Download a file a package's own list names, and keep it only if its sha256 is the
+    one listed. Blocking; run it in a thread.
+
+    With `extract`, the download is a zip (checked against `sha256`) and only its file
+    `extract` is kept, as `name`, checked against `extract_sha256`. Only for a package's
+    list: this is the one way a `.pt` file is installed."""
+    sha256 = check_sha256(sha256)
+    if extract is not None:
+        extract_sha256 = check_sha256(extract_sha256)
+        if not extract or "/" in extract or "\\" in extract or extract.startswith("."):
+            raise InstallError(f"'{extract}' is not a file at the top of the zip")
+    url, host = check_url(url)
+    url = resolve_page_link(url, host)
+    name = sanitize_name(name, PINNED_EXTENSIONS)
+    dest = folder / name
+    if dest.exists():
+        raise InstallError(f"'{name}' already exists in {folder.name}; nothing was replaced")
+    with httpx.Client(transport=transport, follow_redirects=False,
+                      timeout=httpx.Timeout(30.0, connect=20.0)) as client:
+        probe = _probe(client, url, host)
+        if probe.size <= 16:
+            raise InstallError("the file is too small to be a model file")
+        if probe.size > max_bytes:
+            raise InstallError(f"the file is {probe.size / 2**20:.0f} MB, more than the "
+                               f"{max_bytes / 2**20:.0f} MB a listed file may have")
+        folder.mkdir(parents=True, exist_ok=True)
+        tag = uuid.uuid4().hex[:8]
+        part = folder / f".{name}.{tag}.part"
+        unzipped = folder / f".{name}.{tag}.out.part"
+        try:
+            _fetch(client, probe, part)
+            if _sha256_of(part) != sha256:
+                raise InstallError("the download is not the file the package lists (its "
+                                   "sha256 differs); it was not installed")
+            final = part
+            if extract is not None:
+                _extract(part, extract, unzipped, extract_sha256)
+                final = unzipped
+            if name.lower().endswith(EXTENSION):
+                check_safetensors(final)
+            _place(final, dest)
+        finally:
+            part.unlink(missing_ok=True)
+            unzipped.unlink(missing_ok=True)
+    return Installed(name=name, path=dest, size=dest.stat().st_size,
                      civitai_version=civitai_version_of(url, host))

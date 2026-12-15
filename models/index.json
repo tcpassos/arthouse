@@ -48,6 +48,14 @@
             "url": "https://huggingface.co/0ppxnhximxr/snapref-v2s",
             "ref": "9b67a84c1cc405553b490f2b9ef1398aed7fc237",
             "subdir": "comfyui/snapref"
+          },
+          {
+            "url": "https://github.com/ltdrdata/ComfyUI-Impact-Pack",
+            "ref": "659af138e7f9f1e4917c82530975d075cf40f92f"
+          },
+          {
+            "url": "https://github.com/ltdrdata/ComfyUI-Impact-Subpack",
+            "ref": "b4bf952cde06df01eb3deff27d6dc6a9fc9d464a"
           }
         ],
         "models": [
@@ -95,6 +103,17 @@
           {
             "category": "background_removal",
             "url": "https://huggingface.co/Comfy-Org/BiRefNet/resolve/main/background_removal/birefnet.safetensors"
+          },
+          {
+            "category": "checkpoints",
+            "url": "https://huggingface.co/Comfy-Org/sam3.1/resolve/main/checkpoints/sam3.1_multiplex_fp16.safetensors",
+            "optional": true
+          },
+          {
+            "category": "ultralytics/bbox",
+            "url": "https://huggingface.co/Bingsu/adetailer/resolve/53cc19de382014514d9d4038601d261a7faa9b7b/face_yolov9c.pt",
+            "sha256": "d02fe493c31e1bbc6450f4dc6f1db86a02a59322ff1f6d318da0661d72ddd084",
+            "optional": true
           }
         ],
         "workflows": []
@@ -175,6 +194,14 @@
           {
             "url": "https://github.com/lbouaraba/comfyui-krea2edit",
             "ref": "13ef60f20828949becada815d3cbc371eb5ccaab"
+          },
+          {
+            "url": "https://github.com/ltdrdata/ComfyUI-Impact-Pack",
+            "ref": "659af138e7f9f1e4917c82530975d075cf40f92f"
+          },
+          {
+            "url": "https://github.com/ltdrdata/ComfyUI-Impact-Subpack",
+            "ref": "b4bf952cde06df01eb3deff27d6dc6a9fc9d464a"
           }
         ],
         "models": [
@@ -221,6 +248,17 @@
           {
             "category": "background_removal",
             "url": "https://huggingface.co/Comfy-Org/BiRefNet/resolve/main/background_removal/birefnet.safetensors"
+          },
+          {
+            "category": "checkpoints",
+            "url": "https://huggingface.co/Comfy-Org/sam3.1/resolve/main/checkpoints/sam3.1_multiplex_fp16.safetensors",
+            "optional": true
+          },
+          {
+            "category": "ultralytics/bbox",
+            "url": "https://huggingface.co/Bingsu/adetailer/resolve/53cc19de382014514d9d4038601d261a7faa9b7b/face_yolov9c.pt",
+            "sha256": "d02fe493c31e1bbc6450f4dc6f1db86a02a59322ff1f6d318da0661d72ddd084",
+            "optional": true
           }
         ],
         "workflows": []
@@ -283,6 +321,14 @@
               {
                 "url": "https://github.com/lbouaraba/comfyui-krea2edit",
                 "ref": "13ef60f20828949becada815d3cbc371eb5ccaab"
+              },
+              {
+                "url": "https://github.com/ltdrdata/ComfyUI-Impact-Pack",
+                "ref": "659af138e7f9f1e4917c82530975d075cf40f92f"
+              },
+              {
+                "url": "https://github.com/ltdrdata/ComfyUI-Impact-Subpack",
+                "ref": "b4bf952cde06df01eb3deff27d6dc6a9fc9d464a"
               }
             ],
             "models": [
@@ -329,6 +375,17 @@
               {
                 "category": "background_removal",
                 "url": "https://huggingface.co/Comfy-Org/BiRefNet/resolve/main/background_removal/birefnet.safetensors"
+              },
+              {
+                "category": "checkpoints",
+                "url": "https://huggingface.co/Comfy-Org/sam3.1/resolve/main/checkpoints/sam3.1_multiplex_fp16.safetensors",
+                "optional": true
+              },
+              {
+                "category": "ultralytics/bbox",
+                "url": "https://huggingface.co/Bingsu/adetailer/resolve/53cc19de382014514d9d4038601d261a7faa9b7b/face_yolov9c.pt",
+                "sha256": "d02fe493c31e1bbc6450f4dc6f1db86a02a59322ff1f6d318da0661d72ddd084",
+                "optional": true
               }
             ],
             "workflows": []
@@ -361,6 +418,14 @@
               {
                 "url": "https://github.com/lbouaraba/comfyui-krea2edit",
                 "ref": "13ef60f20828949becada815d3cbc371eb5ccaab"
+              },
+              {
+                "url": "https://github.com/ltdrdata/ComfyUI-Impact-Pack",
+                "ref": "659af138e7f9f1e4917c82530975d075cf40f92f"
+              },
+              {
+                "url": "https://github.com/ltdrdata/ComfyUI-Impact-Subpack",
+                "ref": "b4bf952cde06df01eb3deff27d6dc6a9fc9d464a"
               }
             ],
             "models": [
@@ -407,6 +472,17 @@
               {
                 "category": "background_removal",
                 "url": "https://huggingface.co/Comfy-Org/BiRefNet/resolve/main/background_removal/birefnet.safetensors"
+              },
+              {
+                "category": "checkpoints",
+                "url": "https://huggingface.co/Comfy-Org/sam3.1/resolve/main/checkpoints/sam3.1_multiplex_fp16.safetensors",
+                "optional": true
+              },
+              {
+                "category": "ultralytics/bbox",
+                "url": "https://huggingface.co/Bingsu/adetailer/resolve/53cc19de382014514d9d4038601d261a7faa9b7b/face_yolov9c.pt",
+                "sha256": "d02fe493c31e1bbc6450f4dc6f1db86a02a59322ff1f6d318da0661d72ddd084",
+                "optional": true
               }
             ],
             "workflows": []
