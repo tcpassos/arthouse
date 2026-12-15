@@ -35,6 +35,7 @@ from mcp.types import CallToolResult, ImageContent, TextContent
 
 from arthouse import (
     attachments,
+    boards,
     canvas,
     choices,
     connection,
@@ -472,7 +473,7 @@ def _report(gen: Generation, *, with_inputs: bool = False, compare: bool = False
         summary["notes"] = gen.notes
     if gen.sides:
         summary["sides"] = gen.sides
-    if gen.operation in (SKETCH, IMPORT):
+    if gen.operation in (SKETCH, IMPORT, BOARD):
         summary["operation"] = gen.operation
     if with_inputs:
         summary["scene"] = gen.scene
@@ -487,6 +488,8 @@ def _report(gen: Generation, *, with_inputs: bool = False, compare: bool = False
         url = _image_url(gen.images[0])
         if gen.operation == IMPORT:
             summary["next"] = _IMPORT_NEXT if gen.model else _IMPORT_VIDEO_NEXT
+        elif gen.operation == BOARD:
+            summary["next"] = _BOARD_NEXT + (" " + _SHOW_NEXT if show and not url else "")
         elif compare and gen.source_id and gen.status == "done":
             summary["next"] = _COMPARE_NEXT
         elif show and not url and gen.status == "done" and gen.operation != SKETCH:
@@ -860,6 +863,8 @@ async def _follow(client: ComfyClient, pkg: ModelPackage, asked: dict[str, Any],
     """Upload the image a render is to follow. Returns the size name to render at and
     what `gen_mod.start` needs to put the control in the graph and record it."""
     source = _done_generation(asked["generation_id"])
+    if source.operation == BOARD:
+        raise RenderInputError(_BOARD_REFUSED)
     drawing = source.operation == SKETCH
     asked = control_mod.settle(asked, pkg.controls, drawing=drawing)
     spec = pkg.controls[asked["kind"]]
@@ -3224,6 +3229,71 @@ def show_images(generation_ids: list[str], labels: list[str] | None = None,
     return CallToolResult(content=[TextContent(type="text", text=text)], meta=meta)
 
 
+#: The `operation` of a board: several finished images laid out in one picture.
+BOARD = "board"
+_BOARD_REFUSED = ("this is a board of several images: use one of the images it was made "
+                  "from (its `notes` list them)")
+_BOARD_NEXT = ("This is a board of the images listed in `notes`, for the person to "
+               "download or post. It is a finished picture, not a scene: change or follow "
+               "the images it was made from, then make the board again.")
+
+
+@mcp.tool(structured_output=False)
+def make_board(generation_ids: list[str], labels: list[str] | None = None,
+               columns: int | None = None, ctx: Context | None = None) -> CallToolResult:
+    """Lay out two to 24 finished images in one picture, in rows, numbered in order, for
+    a series of scenes (a story, a storyboard, one character in several places) that the
+    person wants as a single image to download or post. Not for choosing between images:
+    `compare_images` and `show_images` show them in the chat.
+
+    Args:
+        generation_ids: The images, in the order they should read.
+        labels: One short caption per image, in the person's language, or none (the
+            numbers alone).
+        columns: Images per row. Omit it: up to four go in one row, more in rows as even
+            as they can be.
+
+    Returns a new `generation_id` with a preview, like a render.
+    """
+    if labels is not None and len(labels) != len(generation_ids or []):
+        return _error_result("give one label per image, or none")
+    if len(set(generation_ids or [])) != len(generation_ids or []):
+        return _error_result("each image may be on the board once: the ids repeat")
+    ids = list(generation_ids or [])
+    cfg = settings()
+    gens: list[Generation] = []
+    for gen_id in ids:
+        try:
+            gen = _done_generation(gen_id)
+        except canvas.MaskError as exc:
+            return _error_result(str(exc))
+        if gen.operation == SKETCH:
+            return _error_result(f"generation '{gen.id}' is a drawing, not a finished image")
+        if gen.operation == BOARD:
+            return _error_result(f"generation '{gen.id}' is a board: use the images it was made from")
+        gens.append(gen)
+    try:
+        board = boards.compose([gen.images[0] for gen in gens], labels, columns)
+    except boards.BoardError as exc:
+        return _error_result(str(exc))
+    gen_id = gen_mod.new_generation_id()
+    cfg.images_dir.mkdir(parents=True, exist_ok=True)
+    path = cfg.images_dir / f"{gen_id}.png"
+    board.save(path, format="PNG")
+    models = {gen.model for gen in gens}
+    gen = Generation(
+        id=gen_id, model=models.pop() if len(models) == 1 else "", operation=BOARD,
+        status="done", prompt_id="", prompt="", seed=0, size=f"{board.width}x{board.height}",
+        width=board.width, height=board.height, images=[str(path)],
+        notes=[f"made from: {', '.join(gen.id for gen in gens)}"])
+    gen_mod.save_generation(cfg.generations_dir, gen)
+    summary, *preview = _report(gen, show=_shows_pages(ctx))
+    return CallToolResult(content=[
+        TextContent(type="text", text=summary),
+        *(ImageContent(type="image", mimeType="image/jpeg",
+                       data=base64.b64encode(image.data).decode("ascii")) for image in preview)])
+
+
 # ----- Changing an earlier image ------------------------------------------------
 # `mark_area` opens a page inside the conversation where the user paints the area
 # to change. The page calls `canvas_image` and `save_mask` itself; a chat program
@@ -3276,6 +3346,8 @@ def _done_generation(generation_id: str, *, editable: bool = False) -> Generatio
                 if generation_id in _open_imports else ""))
     if editable and gen.operation == SKETCH:
         raise canvas.MaskError("this is a drawing: follow it with `render` and `control`")
+    if editable and gen.operation == BOARD:
+        raise canvas.MaskError(_BOARD_REFUSED)
     if editable and gen.operation == modelpkg.CUTOUT:
         raise canvas.MaskError(
             f"this is a cut-out, which is the last step: change the image it was cut "
