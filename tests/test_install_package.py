@@ -427,3 +427,11 @@ def test_the_nsfw_detector_never_holds_back_the_other_detectors():
     addon = json.loads((MODELS_DIR / "addons" / "areas.json").read_text())
     zipped = [m for m in addon["models"] if "extract" in m]
     assert zipped and all(m.get("optional") is True for m in zipped)
+
+
+async def test_only_skipped_files_left_is_nothing_to_install(comfy, monkeypatch):
+    config = {"models": [{"category": "ultralytics/bbox", "url": HF, "optional": True}]}
+    monkeypatch.setattr(server, "_package_config", lambda pkg: config)
+    report = json.loads(await server.install_package("video", confirm=True))
+    assert report["status"] == "nothing to install" and report["skipped"][0]["file"] == "face.pt"
+    assert jobs.get("package:video") is None

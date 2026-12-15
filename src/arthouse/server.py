@@ -2491,6 +2491,13 @@ async def _install(key: str, title: str, models: list[dict[str, Any]],
     # An optional file that cannot be had does not hold back the rest: it is skipped.
     skipped = [m for m in models if "cannot" in m and m.get("optional")]
     models = [m for m in models if m not in skipped]
+    if skipped and not models and not wanted:
+        return answer({"status": "nothing to install",
+                       "skipped": [{k: m[k] for k in ("file", "folder", "cannot")}
+                                   for m in skipped],
+                       "note": "Everything else is on ComfyUI's disk. The files under "
+                       "`skipped` are optional and cannot be had here: tell the person why "
+                       "and stop."})
     refused = [item for item in models + wanted if "cannot" in item]
     need = sum(model.get("size_mb", 0) for model in models) * 2**20
     free = shutil.disk_usage(settings().comfyui_models_dir).free
