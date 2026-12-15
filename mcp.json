@@ -2,11 +2,11 @@
   "mcpServers": {
     "arthouse": {
       "command": "uv",
-      "args": ["run", "--project", "${CURSOR_PLUGIN_ROOT}", "python", "-m", "arthouse.server"]
+      "args": ["run", "--frozen", "--project", "${CURSOR_PLUGIN_ROOT}", "python", "-m", "arthouse.server"]
     },
     "danbooru": {
       "command": "uvx",
-      "args": ["--from", "git+https://github.com/tcpassos/mcp-danbooru-characters@master", "mcp-danbooru"]
+      "args": ["--from", "https://github.com/tcpassos/mcp-danbooru-characters/archive/refs/heads/master.tar.gz", "mcp-danbooru"]
     },
     "civitai": {
       "command": "node",
