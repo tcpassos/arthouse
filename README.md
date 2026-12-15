@@ -74,7 +74,7 @@ missing and what could carry it.
 | `anima` | Anima | Generate anime-style images from Danbooru tags, with LoRAs | tested | 8 GB |
 | `krea2` | Krea 2 | Generate photos, illustrations and designs from a plain description, with text in the image and style LoRAs | tested | 16 GB (12 GB with `krea2_turbo_nvfp4.safetensors`) |
 | `wan22` | Wan 2.2 | Video from an image, in clips of up to 5 seconds that can be continued clip by clip | tested | 24 GB (ComfyUI peaked near 17 GB on a 48 GB card) |
-| `ltx25` | LTX 2.5 | Video with sound (speech, music, effects) from an image or a prompt, up to 10 seconds a call; between two images, in a loop, or continued | tested | 32 GB (ComfyUI peaked near 24 GB on a 48 GB card) |
+| `ltx25` | LTX 2.5 | Video with sound (speech, music, effects) from an image or a prompt, up to 10 seconds a call; between two images, in a loop, or continued | tested | 28 GB (ComfyUI peaked near 24 GB on a 48 GB card) |
 | `video` | Video tools | Smooths, upscales, cuts and joins videos, made here or uploaded | tested | 12 GB (ComfyUI peaked near 11 GB on a 48 GB card) |
 
 A package can name more than one file of its model (`variants` in `model.yaml`), each
@@ -91,11 +91,68 @@ package is used. With more than one, `get_guide` lists them, and the agent passe
 for. With none, `check_environment` lists the files each package needs. Naming a
 `package` also works before a ComfyUI exists, to read what a machine needs.
 
-The table mirrors each package's
+The table above mirrors each package's
 `model.yaml` (`title`, `description`, `status`, `operations`, `requirements`); a test
 fails when a package is missing from it. `models/index.json` is the same list for
 tools (comfyforge reads it); regenerate it with `python -m arthouse.catalog` after
 changing a package.
+
+### What each package can do
+
+A checklist of features against packages, to see at a glance what is there and what is
+missing. A dash is a gap: something the package could have and does not yet. An empty
+cell is a feature that does not apply to that package. It is kept by hand: when a
+package gains an operation, a control or a param, update the table.
+
+**Images**
+
+| Feature | `anima` | `krea2` |
+|---|---|---|
+| Text to image | ✓ | ✓ |
+| Inpaint (mask) | ✓ | ✓ |
+| Redraw | ✓ | ✓ |
+| Edit by instruction | ✓ | ✓ |
+| Expand (outpaint) | ✓ | ✓ |
+| Cut out the subject (transparent background) | ✓ | ✓ |
+| Upscale | ✓ | ✓ |
+| Control by lines | ✓ | ✓ |
+| Control by depth | ✓ | ✓ |
+| Control by pose | ✓ | ✓ |
+| Two controls in one render | ✓ | — |
+| Character from a reference | ✓ | ✓ |
+| Style from a reference | ✓ | ✓ |
+| LoRAs | ✓ | ✓ |
+| Another version of the model (`use_file`) | ✓ | ✓ |
+| Text inside the image | — | ✓ |
+| Negative prompt | ✓ | — |
+| Several variations in one call | — | — |
+| Redo faces automatically | — | — |
+| A prompt for each region | — | — |
+
+**Video**
+
+| Feature | `wan22` | `ltx25` | `video` |
+|---|---|---|---|
+| Text to video | — | ✓ | |
+| Image to video | ✓ | ✓ | |
+| Between two images | ✓ | ✓ | |
+| Loop | ✓ | ✓ | |
+| Extend | ✓ | ✓ | |
+| Extend without drift (SVI) | ✓ | — | |
+| Sound | — | ✓ | |
+| Natural pace, about 3 times as long (not in loop or between two images) | ✓ | — | |
+| Negative prompt (off by default: needs `nag` or a checkpoint that is not distilled) | ✓ | — | |
+| LoRAs | ✓ | ✓ | |
+| Another version of the model, GGUF included (`use_file`) | ✓ | ✓ | |
+| A checkpoint that is not distilled (`speed_lora` set for it) | ✓ | ✓ | |
+| Single-file checkpoint | ✓ | — | |
+| Interpolate frames | | | ✓ |
+| Upscale | | | ✓ |
+| Trim | | | ✓ |
+| Join | | | ✓ |
+
+[Image capabilities arthouse does not have yet](docs/capability-gaps.md) says what could
+fill the image gaps.
 
 ## Tools
 
