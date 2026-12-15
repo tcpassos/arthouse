@@ -27,6 +27,7 @@ import mcp_canvas
 import mcp_media
 from mcp.server.apps import client_supports_apps
 from mcp.server.mcpserver import Context, Image, MCPServer
+from mcp.server.mcpserver.exceptions import ResourceError
 from mcp.types import CallToolResult, ImageContent, TextContent
 
 from arthouse import (
@@ -439,13 +440,15 @@ def _on_checks(img: Any) -> Any:
     return back
 
 
-def _report(gen: Generation, *, with_inputs: bool = False, compare: bool = False) -> list[Any]:
+def _report(gen: Generation, *, with_inputs: bool = False, compare: bool = False,
+            show: bool = False) -> list[Any]:
     """Tool result for a generation: a JSON summary, plus a preview once it is done.
 
     `with_inputs` adds the prompt, negative prompt and scene sheet, for a caller that
     is picking a generation back up rather than one that just sent them. `compare`,
     for a chat that shows pages, sends a finished edit to `compare_images` beside the
-    image it started from.
+    image it started from. `show`, for a chat that shows pages, sends any other
+    finished image to `show_images` when the chat has no address to load it from.
 
     The tools returning this opt out of structured output: the SDK can turn a mixed
     text + Image list into content blocks, but cannot serialize an Image into a schema."""
@@ -478,12 +481,14 @@ def _report(gen: Generation, *, with_inputs: bool = False, compare: bool = False
     elif gen.status == "failed":
         summary["error"] = gen.error
     else:
+        url = _image_url(gen.images[0])
         if gen.operation == IMPORT:
             summary["next"] = _IMPORT_NEXT if gen.model else _IMPORT_VIDEO_NEXT
         elif compare and gen.source_id and gen.status == "done":
             summary["next"] = _COMPARE_NEXT
+        elif show and not url and gen.status == "done" and gen.operation != SKETCH:
+            summary["next"] = _SHOW_NEXT
         summary["image_path"] = gen.images[0]
-        url = _image_url(gen.images[0])
         if url:
             summary["image_url"] = url
         if len(gen.images) > 1:
@@ -495,6 +500,11 @@ def _report(gen: Generation, *, with_inputs: bool = False, compare: bool = False
             result.append(preview)
     return result
 
+
+_SHOW_NEXT = (
+    "Call show_images with [generation_id]: the chat cannot open a file path, and this "
+    "shows the image in the chat. Do not put the path in a markdown image; give it in "
+    "one line as where the file is.")
 
 _COMPARE_NEXT = (
     "Call compare_images with [source_generation_id, generation_id]: the chat shows the "
@@ -813,7 +823,7 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
                                    timeout=cfg.render_wait, **_tagging(pkg))
     except (ComfyError, PackageError, RenderInputError, ValueError, OSError) as exc:
         return _fail(exc)
-    return _report(gen)
+    return _report(gen, show=_shows_pages(ctx))
 
 
 async def _follow_all(client: ComfyClient, pkg: ModelPackage, asked: list[dict[str, Any]],
@@ -1144,7 +1154,8 @@ async def get_generation(generation_id: str, ctx: Context | None = None) -> list
                                    **_tagging(packages().get(gen.model)))
     except ComfyError as exc:
         return _fail(exc)
-    return _report(gen, with_inputs=True, compare=collecting and _shows_pages(ctx))
+    pages = collecting and _shows_pages(ctx)
+    return _report(gen, with_inputs=True, compare=pages, show=pages)
 
 
 #: Longest a single `check_environment` call waits for ComfyUI to come up. Kept under
@@ -2758,17 +2769,19 @@ async def connect(url: str | None = None) -> str:
     return json.dumps(report, ensure_ascii=False, indent=2)
 
 
-# ----- Watching a video, comparing images ------------------------------------------
-# `play_video` opens a player inside the conversation, and `compare_images` the same page
-# with two to four images side by side (mcp-media). The browser loads them from
-# arthouse's own address, which the page's resource names at startup.
+# ----- Watching a video, comparing and showing images ---------------------------------
+# `play_video` opens a player inside the conversation, `compare_images` the same page
+# with two to four images side by side, and `show_images` with one image large or a
+# grid (mcp-media). The browser loads them from arthouse's own address, which the page's
+# resource names at startup; with none (arthouse on the user's computer), images come
+# as bytes the page reads from `arthouse://image/...`.
 
 PLAYER_URI = "ui://arthouse/player"
 
 
-@mcp.resource(PLAYER_URI, name="player", title="Video player and image comparison",
-              description="A page that plays a finished video, or compares finished "
-                          "images, in the conversation.",
+@mcp.resource(PLAYER_URI, name="player", title="Video player, image comparison and gallery",
+              description="A page that plays a finished video, compares finished "
+                          "images, or shows them, in the conversation.",
               mime_type=mcp_media.RESOURCE_MIME)
 def player_page() -> str:
     return mcp_media.page()
@@ -2907,12 +2920,12 @@ def compare_images(generation_ids: list[str], labels: list[str] | None = None,
     def told(text: str, *, error: bool = False) -> CallToolResult:
         return CallToolResult(is_error=error, content=[TextContent(type="text", text=text)])
 
-    ids = list(dict.fromkeys(generation_ids or []))
+    if labels is not None and len(labels) != len(generation_ids or []):
+        return told("give one label per image, or none", error=True)
+    ids, labels = _unique(generation_ids or [], labels)
     if not mcp_media.COMPARE_MIN <= len(ids) <= mcp_media.COMPARE_MAX:
         return told(f"give {mcp_media.COMPARE_MIN} to {mcp_media.COMPARE_MAX} different "
                     "generation_ids", error=True)
-    if labels is not None and len(labels) != len(ids):
-        return told("give one label per image, or none", error=True)
     cfg = settings()
     gens: list[Generation] = []
     for gen_id in ids:
@@ -2935,43 +2948,208 @@ def compare_images(generation_ids: list[str], labels: list[str] | None = None,
         gens.append(gen)
     names = [str(label).strip()[:60] or fallback for label, fallback in
              zip(labels, _compare_labels(gens))] if labels else _compare_labels(gens)
-    urls = [_image_url(gen.images[0]) for gen in gens]
-    numbered = {str(n): {"generation_id": gen.id, **({"label": name} if name else {})}
-                for n, (gen, name) in enumerate(zip(gens, names), 1)}
-    if not all(urls):
-        for n, gen in enumerate(gens, 1):
-            numbered[str(n)]["image_path"] = gen.images[0]
-        return told(json.dumps({
-            "status": "no page", "images": numbered,
-            "next": "The chat cannot load these images (arthouse has no public address "
-                    "for them), so it cannot show them side by side. Give the person the "
-                    "paths, numbered, say in a line how they differ from what you saw, "
-                    "and ask which to keep."}, ensure_ascii=False))
     if ctx is not None and not _shows_pages(ctx):
-        for n, url in enumerate(urls, 1):
-            numbered[str(n)]["image_url"] = url
         return told(json.dumps({
-            "status": "no page", "images": numbered,
-            "next": "This chat shows no pages. Give the person the links, numbered, and "
-                    "ask which to keep."}, ensure_ascii=False))
-    pictures = []
-    for gen, name, url in zip(gens, names, urls):
-        size = _picture_size(gen)
-        pictures.append(mcp_media.compare_image(
-            url, name, meta=f"{size[0]} × {size[1]}" if size else None,
-            width=size[0] if size else None, height=size[1] if size else None,
-            filename=Path(gen.images[0]).name))
+            "status": "no page", "images": _numbered(gens, names, links=True),
+            "next": "This chat shows no pages. Give the person the links or paths, numbered, "
+                    "say in a line how they differ from what you saw, and ask which to "
+                    "keep."}, ensure_ascii=False))
+    pictures = [_media_image(gen, name) for gen, name in zip(gens, names)]
     models = {gen.model for gen in gens}
     pkg = packages().get(next(iter(models))) if len(models) == 1 else None
     subtitle = (pkg.title if pkg and pkg.title else next(iter(models))) if len(models) == 1 else None
     config = mcp_media.compare_config(pictures, title=(title or "").strip()[:200] or None,
                                       subtitle=subtitle)
+    numbered = _numbered(gens, names, links=False)
+    by_path = any("image_path" in entry for entry in numbered.values())
     text, meta = mcp_media.tool_result(
         config, status="comparing", images=numbered,
-        next="The images are on screen side by side, numbered as above. Say so in a "
-             "sentence and ask which to keep: the person answers with a number. Do not "
-             "paste links. Then go on from the generation_id of the one they choose. If "
-             "the person says the images do not load, call compare_images again.")
+        next="The images are on screen side by side, numbered as above (these numbers, "
+             "not those of an earlier page). Say so in a sentence and ask which to keep: "
+             "the person answers with a number. Do not paste links. Then go on from the "
+             "generation_id of the one they choose. " +
+             ("Give the paths above too, numbered, in one short line each, as where the "
+              "files are: some chats do not show the page." if by_path
+              else "If the person says the images do not load, call compare_images again."))
+    return CallToolResult(content=[TextContent(type="text", text=text)], meta=meta)
+
+
+def _unique(ids: list[str], labels: list[str] | None) -> tuple[list[str], list[str] | None]:
+    """The ids once each, in order, with the label given with each one's first time."""
+    kept: dict[str, str | None] = {}
+    for n, gen_id in enumerate(ids):
+        kept.setdefault(gen_id, labels[n] if labels else None)
+    return list(kept), list(kept.values()) if labels else None  # type: ignore[return-value]
+
+
+def _numbered(gens: list[Generation], names: list[str | None], *,
+              links: bool) -> dict[str, dict[str, Any]]:
+    """What the model is told of each number on the page: the generation, its label,
+    and the path when the chat has no link to load it from (where a page may not
+    appear: the person is then given the path). The link only with `links`: on a page
+    shown by link, the model is not to paste it."""
+    numbered: dict[str, dict[str, Any]] = {}
+    for n, (gen, name) in enumerate(zip(gens, names), 1):
+        entry: dict[str, Any] = {"generation_id": gen.id}
+        if name:
+            entry["label"] = name
+        url = _image_url(gen.images[0])
+        if url and links:
+            entry["image_url"] = url
+        elif not url:
+            entry["image_path"] = gen.images[0]
+        numbered[str(n)] = entry
+    return numbered
+
+
+def _media_image(gen: Generation, label: str | None) -> dict[str, Any]:
+    """An image for the media page: by its link, or, where arthouse has no public address
+    (on the user's computer), as bytes the page reads from `arthouse://image/...`. A small
+    copy goes along either way: a grid of pictures shows that, not the files."""
+    size = _picture_size(gen)
+    thumb = _thumb(gen.images[0])
+    url = _image_url(gen.images[0])
+    return mcp_media.compare_image(
+        url, label, resource=None if url else IMAGE_URI.format(generation_id=gen.id),
+        thumb=thumb, meta=f"{size[0]} × {size[1]}" if size else None,
+        width=size[0] if size else None, height=size[1] if size else None,
+        filename=Path(gen.images[0]).name)
+
+
+#: The long side of the small copy of an image that travels with a comparison or a gallery.
+THUMB_SIDE = 320
+
+
+def _thumb(path: str) -> str | None:
+    """A small WebP of a saved image, as a `data:` URL: kept with transparency, which
+    WebP holds. None when it cannot be made: the page then loads the image itself."""
+    try:
+        from PIL import Image as PILImage
+
+        with PILImage.open(path) as img:
+            img.thumbnail((THUMB_SIDE, THUMB_SIDE))
+            img = img.convert("RGBA" if img.mode in ("RGBA", "LA", "PA") or "transparency" in img.info else "RGB")
+            for quality in (78, 60, 40):
+                buffer = io.BytesIO()
+                img.save(buffer, format="WEBP", quality=quality, method=4)
+                try:
+                    return mcp_media.data_url(buffer.getvalue(), "image/webp")
+                except ValueError:  # too large for a thumb: try smaller
+                    continue
+    except Exception:  # a thumbnail is a convenience
+        logger.exception("could not build a thumbnail for %s", path)
+    return None
+
+
+#: A finished image as bytes, for the media page where arthouse has no public address.
+IMAGE_URI = "arthouse://image/{generation_id}"
+#: The largest image file sent so: the page shows at most about this much.
+IMAGE_MOST_BYTES = 16 * 2**20
+
+
+@mcp.resource(IMAGE_URI, name="image", title="A finished image", mime_type="image/png",
+              description="For the media page, not for the assistant: the file of a "
+                          "finished image, where arthouse has no public address.")
+def image_bytes(generation_id: str) -> bytes:
+    try:
+        gen = _done_generation(generation_id)
+    except canvas.MaskError as exc:
+        raise ResourceError(str(exc)) from None
+    root = settings().images_dir.resolve()
+    path = Path(gen.images[0]).resolve()
+    if not path.is_relative_to(root) or not path.is_file():
+        raise ResourceError("the image is not in arthouse's images folder")
+    if path.stat().st_size > IMAGE_MOST_BYTES:
+        raise ResourceError("the image is too large to show in the chat; open the file")
+    from PIL import Image as PILImage
+
+    try:
+        with PILImage.open(path) as img:  # reads the header only
+            if img.format == "PNG":
+                return path.read_bytes()
+            # The resource says PNG: another kind of file is turned into one.
+            if img.width * img.height > 64_000_000:
+                raise ResourceError("the image is too large to show in the chat; open the file")
+            buffer = io.BytesIO()
+            img.convert("RGBA" if "A" in img.getbands() else "RGB").save(buffer, format="PNG")
+    except ResourceError:
+        raise
+    except Exception as exc:  # any picture Pillow cannot turn into a PNG
+        raise ResourceError(f"the image could not be read: {exc}") from None
+    if buffer.tell() > IMAGE_MOST_BYTES:
+        raise ResourceError("the image is too large to show in the chat; open the file")
+    return buffer.getvalue()
+
+
+@mcp.tool(meta={"ui": {"resourceUri": PLAYER_URI}, "ui/resourceUri": PLAYER_URI},
+          structured_output=False)
+def show_images(generation_ids: list[str], labels: list[str] | None = None,
+                title: str | None = None, ctx: Context | None = None) -> CallToolResult:
+    """Show finished images in the chat: one large, or up to 24 as a grid, numbered,
+    where the user opens any of them large and can compare a few side by side. Use it
+    when a result's `next` says to, and to show several images just to look at them
+    ("show me what I made today"), or five or more to choose from. To choose between two
+    to four, or to see a change beside its original, use compare_images instead.
+    `labels`, one per image, are short and in the user's language; `title` says what
+    they are."""
+    def told(text: str, *, error: bool = False) -> CallToolResult:
+        return CallToolResult(is_error=error, content=[TextContent(type="text", text=text)])
+
+    if labels is not None and len(labels) != len(generation_ids or []):
+        return told("give one label per image, or none", error=True)
+    ids, labels = _unique(generation_ids or [], labels)
+    if not ids:
+        return told("give at least one generation_id", error=True)
+    cut = len(ids) > mcp_media.GALLERY_MAX
+    ids, labels = ids[:mcp_media.GALLERY_MAX], labels[:mcp_media.GALLERY_MAX] if labels else None
+    cfg = settings()
+    gens: list[Generation] = []
+    for gen_id in ids:
+        try:
+            gen = gen_mod.load_generation(cfg.generations_dir, canvas.safe_id(gen_id))
+        except canvas.MaskError:
+            gen = None
+        if gen is None:
+            return told(f"no generation '{gen_id}'", error=True)
+        if gen.workflow or workflow_mod.kind_of(gen) != "image":
+            return told(f"generation '{gen.id}' is a video, not an image: use play_video", error=True)
+        if gen.status == "running":
+            return told(json.dumps({
+                "status": "running", "generation_id": gen.id,
+                "next": "This image is not ready yet. Call get_generation with this "
+                        "generation_id to collect it, then show_images."}))
+        if gen.status != "done" or not gen.images:
+            return told(f"generation '{gen.id}' has no image: it failed", error=True)
+        gens.append(gen)
+    names = [str(label).strip()[:60] or None for label in labels] if labels else \
+        [None] * len(gens) if len(gens) == 1 else _compare_labels(gens)
+    if ctx is not None and not _shows_pages(ctx):
+        return told(json.dumps({
+            "status": "no page", "images": _numbered(gens, names, links=True),
+            "next": "This chat shows no pages. Give the person the links or paths, numbered."},
+            ensure_ascii=False))
+    pictures = [_media_image(gen, name) for gen, name in zip(gens, names)]
+    models = {gen.model for gen in gens}
+    pkg = packages().get(next(iter(models))) if len(models) == 1 else None
+    subtitle = (pkg.title if pkg and pkg.title else next(iter(models))) if len(models) == 1 \
+        and len(gens) == 1 else None
+    config = mcp_media.gallery_config(pictures, title=(title or "").strip()[:200] or None,
+                                      subtitle=subtitle)
+    one = len(gens) == 1
+    numbered = _numbered(gens, names, links=False)
+    by_path = any("image_path" in entry for entry in numbered.values())
+    text, meta = mcp_media.tool_result(
+        config, status="showing", images=numbered,
+        **({"left_out": "Only the first 24 are shown."} if cut else {}),
+        next=("The image is on screen. " if one else
+              "The images are on screen, numbered as above; the person can open any of "
+              "them and compare a few right there, so do not call compare_images for "
+              "that. ") +
+             "Say so in a sentence; do not paste links or put the image in markdown. " +
+             (("Give the " + ("path above in one line" if one else
+                              "paths above too, numbered, in one short line each") +
+               ", as where the files are: some chats do not show the page.") if by_path else
+              "If the person says it does not load, call show_images again."))
     return CallToolResult(content=[TextContent(type="text", text=text)], meta=meta)
 
 
@@ -3572,18 +3750,19 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
         # An import kept for video (model "") is edited with the image model there is.
         pkg, _ = await active_package(merged, package=source.model or None)
         if operation == modelpkg.CUTOUT:
-            return _report(await _cutout(pkg, source, strength), compare=_shows_pages(ctx))
+            return _report(await _cutout(pkg, source, strength), compare=_shows_pages(ctx),
+                           show=_shows_pages(ctx))
         if source.operation == IMPORT and not (prompt or "").strip():
             raise RenderInputError(
                 "this image was brought in and has no prompt: pass `prompt` with a full "
                 "description of it as it should be, written the way get_guide says")
         if operation == modelpkg.INSTRUCT:
-            return _report(compare=_shows_pages(ctx), gen=await _instruct(pkg, source, instruction, prompt, seed, strength,
+            return _report(compare=_shows_pages(ctx), show=_shows_pages(ctx), gen=await _instruct(pkg, source, instruction, prompt, seed, strength,
                                            merged))
         if instruction is not None:
             raise RenderInputError(f"'instruction' is for the operation '{modelpkg.INSTRUCT}'")
         if operation == modelpkg.EXPAND:
-            return _report(compare=_shows_pages(ctx), gen=await _expand(pkg, source, sides, prompt, negative_prompt, seed,
+            return _report(compare=_shows_pages(ctx), show=_shows_pages(ctx), gen=await _expand(pkg, source, sides, prompt, negative_prompt, seed,
                                          strength, merged))
         if sides is not None:
             raise RenderInputError(f"'sides' is for the operation '{modelpkg.EXPAND}'")
@@ -3619,7 +3798,7 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
                                    timeout=cfg.render_wait, **_tagging(pkg))
     except (ComfyError, PackageError, RenderInputError, canvas.MaskError, ValueError, OSError) as exc:
         return _fail(exc)
-    return _report(gen, compare=_shows_pages(ctx))
+    return _report(gen, compare=_shows_pages(ctx), show=_shows_pages(ctx))
 
 
 def _let_the_page_send(public_url: str) -> None:
@@ -3633,8 +3812,9 @@ def _let_the_page_send(public_url: str) -> None:
 
 
 def _let_the_player_load(public_url: str) -> None:
-    """Declare, on the player's resource, the one host it may load a video from:
-    arthouse's own public address. Without one, the player is never opened."""
+    """Declare, on the player's resource, the one host it may load a video or an image
+    from: arthouse's own public address. Without one, no video plays, and images reach
+    the page as bytes (`arthouse://image/...`), which need no host."""
     if public_url:
         mcp._resource_manager._resources[PLAYER_URI].meta = mcp_media.resource_meta([public_url])
 
