@@ -34,11 +34,12 @@ base_models:
   huggingface: [Lightricks/LTX-2.5]
 
 # Measured on a 48 GB card: ComfyUI peaks at 21-23 GB for 5 seconds (0.5-1.5 MP),
-# 24 GB for 10 seconds and 23.4 GB with the GGUF Q8; 32 GB leaves room, a 24 GB card
+# 24 GB for 10 seconds and 23.4 GB with the GGUF Q8; 28 GB leaves room and, with the
+# chat's LLM (about 20 GB), still fits a 48 GB card, where it was measured. A 24 GB card
 # is not measured. The five files take 39.7 GB; the volume keeps room for the 8.9 GB
 # distilled LoRA and another 22 GB checkpoint (150 GB on the test pod).
 requirements:
-  min_vram_gb: 32
+  min_vram_gb: 28
   container_disk_gb: 20
   volume_gb: 80
   comfyforge_config: comfyforge.json

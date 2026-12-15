@@ -22,7 +22,10 @@ told from still frames.
 ## The loop
 1. **Start from an image.** Use the image the user means: one made in this
    conversation, or one they bring with `import_image`. When there is none, make it
-   first with the generate-image skill. Its framing becomes the video's.
+   first with the generate-image skill. Its framing becomes the video's. The one
+   exception: a package whose guide lists `text_to_video` (LTX 2.5) makes a clip from
+   the prompt alone; use it when the person asks for a video without a picture, or
+   when no image model is installed.
 2. **One prompt per clip.** Say what happens in the next few seconds: what moves,
    how, and what the camera does. Do not describe what the image already shows.
 3. **Run it** with `run_workflow`: the workflow's name, and everything it takes

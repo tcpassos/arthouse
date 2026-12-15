@@ -1,6 +1,6 @@
 # arthouse — passagem de bastão
 
-Estado em 14 de dezembro de 2026 (versão 0.12.0). Este arquivo resume o projeto, o que foi feito, o que
+Estado em 15 de dezembro de 2026 (versão 0.13.0). Este arquivo resume o projeto, o que foi feito, o que
 falta e o que é preciso para continuar em outra máquina ou em outra sessão.
 
 ## 1. O que é
@@ -43,10 +43,10 @@ a fonte das regras de pose e de roupa.
 
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
-| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.12.0`; o motor |
+| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.13.0`; o motor |
 | mcp-danbooru-characters | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru-characters | `master`; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
-| comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge (privado) | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.12.0`) |
+| comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge (privado) | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.13.0`) |
 | comfyui-docker | `C:\dev\comfyui-docker` | github.com/tcpassos/comfyui-docker | `master`; a imagem base e, em `chat/`, a imagem do chat |
 | mcp-canvas | `C:\dev\mcp-canvas` | github.com/tcpassos/mcp-canvas | a página de pintar e desenhar no chat; o arthouse a fixa por commit no `pyproject.toml` |
 | mcp-media | `C:\dev\mcp-media` | github.com/tcpassos/mcp-media | `main`; o player de vídeo no chat (`play_video`); o arthouse o fixa por commit no `pyproject.toml` |
@@ -59,7 +59,7 @@ comfyforge e o template do chat no Runpod.
 ### Estrutura do arthouse
 
 ```
-.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.12.0)
+.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.13.0)
 .mcp.json                                      registra o arthouse, o mcp-danbooru, o civitai e o huggingface
 skills/generate-image/SKILL.md                 ciclo: pedido, ficha da cena, prompt, render, correção
 skills/generate-video/SKILL.md                 vídeo a partir de uma imagem, clipe por clipe
@@ -165,10 +165,11 @@ As imagens geradas pelo plugin instalado ficam em
 - **Templates públicos do Runpod**: `9q2fj7ovm4` ("ComfyUI One-Click Deploy", imagem
   `tcpassos/comfyui-cloud:cu130`, volume de 50 GB) e `ga9y5isj3z` ("ComfyUI One-Click
   Deploy with Chat", imagem `tcpassos/comfyui-cloud-chat:0.12.0`, portas 8080 e 8188,
-  `ARTHOUSE_REF=v0.12.0`, `CONFIG_URL` no config do Anima da mesma tag, sem
+  `ARTHOUSE_REF=v0.13.0`, `CONFIG_URL` no config do Anima da mesma tag, sem
   `ARTHOUSE_MODEL`, disco do contêiner de 40 GB e volume de 60 GB). O volume fica em
-  60 GB por decisão do Tiago de 13/12; o texto do template avisa que vídeo (`wan22`, mais
-  40 GB) pede um pod com 110 GB. Regravado para a 0.12.0 no lançamento (item 63), sem
+  60 GB por decisão do Tiago de 13/12; o texto do template avisa que vídeo (`wan22` ou `ltx25`,
+  cerca de 40 GB cada) pede um pod com 110 GB, e os dois juntos cerca de 150 GB.
+  Regravado para a 0.13.0 no lançamento (item 66; a imagem segue a 0.12.0), sem
   `COMFYUI_TOKEN` nem senha no env. O texto do template está em
   `chat/TEMPLATE_README.md` do `comfyui-docker`; o template inteiro pode ser regravado
   pela API GraphQL do Runpod (`saveTemplate`).
@@ -1131,6 +1132,14 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     escrita no guia. `ltx25` passa a `tested`, volume 80 GB. `import_image` num pod só
     com vídeo pedia `package`; agora guarda a imagem para o vídeo, como sem pacote de
     imagem. Vídeos e tabela: `video/testes-ltx/` na pasta do projeto.
+66. **Versão 0.13.0** (15/12/2026). Fase LTX (itens 64 e 65): o `ltx25` sai de
+    experimental para `tested`, com `text_to_video`, `first_last`, `loop` e `extend`
+    além do `image_to_video`, troca de checkpoint (GGUF, dev com `speed_lora`) e volume
+    de 80 GB; `min_vram_gb` 28 (pico medido 24 GB), para o site indicar placa de 48 GB
+    com o LLM do chat. A skill `generate-video` usa `text_to_video` quando não há imagem
+    pedida ou modelo de imagem. `import_image` funciona num ComfyUI só com vídeo. `ARTHOUSE_REF` do site,
+    `DEFAULT_REF` do plugin e o template do chat vão para `v0.13.0`; a imagem do chat
+    continua a 0.12.0 (nada nela mudou). 474 testes.
 
 ## 6. O que falta
 
@@ -1188,7 +1197,7 @@ pod de teste subir.
   int8-convrot oficial com o de um bf16/fp8/GGUF: `check_same_family` pede 90% dos
   tensores da referência, e daqui não deu para ler o arquivo oficial (repositório
   fechado).
-  wan22 e ltx25 juntos passam de 80 GB: não cabem no volume de 60 GB do template.
+  wan22 e ltx25 juntos pedem cerca de 150 GB de volume (o template tem 60 GB).
 - **Timeout no envio ao ComfyUI** (`/prompt`): pode deixar um trabalho na fila sem
   `generation_id` (item 58). Mandar o próprio `prompt_id` no envio e procurá-lo antes
   de falhar, depois de conferir que o ComfyUI aceita um `prompt_id` do cliente.
