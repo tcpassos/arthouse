@@ -28,7 +28,8 @@
       "url": "https://civitai.com/api/download/models/2350456?fileId=2240838",
       "sha256": "72d3f92565186b3c0c4fa7dfb7dbd8d3fd2e8f968d270c0b266da66c84d53f45",
       "extract": "ntd11_anime_nsfw_segm_v5-variant1.pt",
-      "extract_sha256": "d04eec2d5b657410c90bc06895634a4d9a67f8fc710852fdc67086f30e0cc900"
+      "extract_sha256": "d04eec2d5b657410c90bc06895634a4d9a67f8fc710852fdc67086f30e0cc900",
+      "optional": true
     }
   ],
   "workflows": []

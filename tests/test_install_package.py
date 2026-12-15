@@ -421,3 +421,9 @@ async def test_install_file_never_takes_a_pt(comfy):
         told = await server.install_file(url, kind="lora", package="anima")
         assert "only .safetensors" in told, told
     assert not list((comfy / "models").rglob("*.pt"))
+
+
+def test_the_nsfw_detector_never_holds_back_the_other_detectors():
+    addon = json.loads((MODELS_DIR / "addons" / "areas.json").read_text())
+    zipped = [m for m in addon["models"] if "extract" in m]
+    assert zipped and all(m.get("optional") is True for m in zipped)
