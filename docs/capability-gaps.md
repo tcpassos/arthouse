@@ -192,9 +192,9 @@ Not measured: two references at once, and more than one seed for most rows.
 a drawing from `sketch`. A photo attached in the chat cannot be edited or followed.
 Everything else on this page gets more useful once this exists.
 
-**Status.** Written as one tool, `import_image`: with `url` it brings in an image that
-is online (design D below, with the guards); without it, a page lets the user give a
-file (design A; the page is mcp-canvas's `picture` mode). Both end in the same core.
+**Status.** First written as one tool, `import_image`: with `url` it brings in an image
+that is online (design D below, with the guards); without it, a page lets the user give
+a file (design A; the page is mcp-canvas's `picture` mode, now the tool `ask_for_image`). Both end in the same core.
 What A needed beyond this table: the page's frame may connect only to hosts arthouse
 declares, so arthouse declares its public address on the page's resource; the picture
 goes to `POST /images/<id>.png?key=`, the one prefix that reaches arthouse from the
@@ -214,8 +214,10 @@ session and two headers Open WebUI fills in for the conversation (`{{CHAT_ID}}`,
 that session (`arthouse.attachments`). `import_image(path=...)` reads a file on the
 user's computer when arthouse runs there (stdio), only from their Pictures, Downloads
 and Desktop folders, the project folder and `ARTHOUSE_IMPORT_DIRS`; network paths are
-refused before anything is opened. Claude Desktop hands neither the attachment nor a
-path to MCP servers, so there the page stays the way in.
+refused before anything is opened. The page moved to a tool of its own,
+`ask_for_image`, because a chat shows the page of every call to a tool that declares
+one. Claude Desktop hands neither the attachment nor a path to MCP servers, so there the
+page stays the way in.
 
 **Later.** MCP's file-uploads working group has a draft, SEP-2356 ("Declarative file
 inputs"): a tool declares that it takes a file and the client fills it in, without

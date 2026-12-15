@@ -11,7 +11,7 @@ a new token invalidates every URL handed out before. Without a token (a server b
 to loopback), the route needs no signature, the same trust as the MCP endpoint.
 
 The same path takes a picture of the user's the other way: `POST /images/<file>?key=`
-with the picture as the body, from the page `import_image` opens. That key is not a
+with the picture as the body, from the page `ask_for_image` opens. That key is not a
 signature: it is made for one picture, lives a few minutes and is kept in memory (see
 `Uploads`). The page runs in a frame with no origin of its own, so the route answers
 its preflight and lets any origin read the answer; the key is the whole credential.

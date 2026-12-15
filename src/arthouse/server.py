@@ -1517,13 +1517,14 @@ def _import_lines(pkg: ModelPackage) -> list[str]:
     if not (pkg.edits() or pkg.expand() or pkg.instruct() or pkg.cutout() or pkg.controls):
         return []
     return ["", "## An image arthouse did not make (`import_image`)",
-            "To work from a picture of the user's, call `import_image` with nothing: a page",
-            "appears in the chat where they choose it. A picture only attached to the chat",
-            "does not reach arthouse. For an image that is online, pass the address of the",
-            "image file as `url`. Either way you get a `generation_id` that `edit` and",
-            "`control` take like any other; after the user has chosen, `get_generation`",
-            "shows you the picture. It has no prompt: when you `edit` it, pass a full",
-            "`prompt` describing it as it should be, from what you see."]
+            "A picture the user attached to the chat: `import_image` with",
+            "`attachment: \"last\"`. A file on their computer whose full path you know:",
+            "`path`. An image that is online: the address of the image file as `url`.",
+            "When none of these works, `ask_for_image` shows a page in the chat where they",
+            "choose, paste or drop it; after they have, `get_generation` shows you the",
+            "picture. Either way you get a `generation_id` that `edit` and `control` take",
+            "like any other. It has no prompt: when you `edit` it, pass a full `prompt`",
+            "describing it as it should be, from what you see."]
 
 
 _CONTROL_HELP = {
@@ -3178,39 +3179,32 @@ def save_sketch(sketch_id: str, strokes: str) -> str:
 
 #: The largest picture the page sends, a side: enough for any size a model works at.
 PICTURE_SIDE = 2048
-#: Ids `import_image` handed out in this run, with the model each picture is for and
+#: Ids `ask_for_image` handed out in this run, with the model each picture is for and
 #: the area it is stored at.
 _open_imports: dict[str, tuple[str, int]] = {}
 #: The area a picture is stored at when there is no image model to size it for.
 IMPORT_AREA = 1024 * 1024
 
 
-@mcp.tool(meta={"ui": {"resourceUri": canvas.RESOURCE_URI},
-                "ui/resourceUri": canvas.RESOURCE_URI}, structured_output=False)
+@mcp.tool(structured_output=False)
 async def import_image(url: str | None = None, package: str | None = None,
                        attachment: str | None = None, path: str | None = None,
                        ctx: Context | None = None) -> CallToolResult:
-    """Bring in an image arthouse did not make, so `edit` can change it and `render` can
-    follow it with `control`. Pass at most one of `attachment`, `path` and `url`:
+    """Bring in an image arthouse did not make, which you can reach, so `edit` can change
+    it and `render` can follow it with `control`. Pass one of:
 
     - `attachment`: the user attached the picture to this chat. Try this first when
       they did; it works in chats set up to share attachments with arthouse.
     - `path`: the picture is a file on the user's computer and you know its full path
       (they wrote it, or it is in their project).
     - `url`: the picture is online.
-    - none of them: a page is shown in the chat where the user chooses, pastes or drops
-      a picture of their own; then wait for them to say it is there.
 
-    If `attachment` or `path` fails, the error says so and a page is shown instead.
-    The image is stored at a size the model works at, with its proportions kept; when
-    ComfyUI has no image model (a pod with only video), at about 1 megapixel, for a
-    video workflow to start from.
+    When none applies, or this fails, call `ask_for_image`: it shows a page where the
+    user gives the picture. The image is stored at a size the model works at, with its
+    proportions kept; when ComfyUI has no image model (a pod with only video), at about
+    1 megapixel, for a video workflow to start from.
 
     Args:
-        url: The https address of the image file itself (PNG, JPEG or WebP), not of a
-            page that shows it.
-        package: The model that will work on it, when get_guide listed more than one.
-            Omit it on a ComfyUI with only video models.
         attachment: "last" for the picture attached most recently in this chat (in the
             user's latest message when it has one), or "1", "2"... for the pictures in
             the order they were attached.
@@ -3218,51 +3212,77 @@ async def import_image(url: str | None = None, package: str | None = None,
             forward slashes, e.g. "C:/Users/ana/Pictures/cat.png" or
             "/home/ana/Pictures/cat.png". Read from the user's Pictures, Downloads and
             Desktop folders and their project folder.
+        url: The https address of the image file itself (PNG, JPEG or WebP), not of a
+            page that shows it.
+        package: The model that will work on it, when get_guide listed more than one.
+            Omit it on a ComfyUI with only video models.
 
-    Returns a `generation_id`. With `attachment`, `path` or `url` the image is there at
-    once, with a preview. With none, call `get_generation` with that id once the user
-    has given the picture, to see it. It has no prompt: describe the image yourself
-    when you pass it to `edit`.
+    Returns a `generation_id`, with a preview. It has no prompt: describe the image
+    yourself when you pass it to `edit`.
     """
     cfg = settings()
     given = [name for name, value in (("attachment", attachment), ("path", path), ("url", url))
              if value is not None]
-    if len(given) > 1:
-        return _error_result(f"pass only one of {', '.join(given)}")
-    fallback = ""
-    data: bytes | None = None
-    if attachment is not None or path is not None:
-        try:
-            data = await asyncio.to_thread(_given_picture, cfg, attachment, path, ctx)
-        except attachments.AttachmentError as exc:
-            fallback = str(exc)
+    if len(given) != 1:
+        return _error_result(
+            f"pass only one of {', '.join(given)}" if given else
+            "pass `attachment`, `path` or `url`; to let the user give a picture, call "
+            "`ask_for_image`")
     try:
-        # No image model here (none known, or none installed on a pod that only has
-        # video): the picture is kept for a video workflow to start from.
-        installed = await available() if package is None and image_packages() else None
-        if package is None and (not image_packages() or installed == []):
-            model, area = "", IMPORT_AREA
-        else:
-            if package is None and installed and len(installed) == 1:
-                package = installed[0]          # so resolve() need not ask ComfyUI again
-            pkg, _ = await active_package(package=package)
-            width, height = next(iter(pkg.operation(gen_mod.OPERATION).sizes.values()))
-            model, area = pkg.name, width * height
-        import_id = gen_mod.new_generation_id()
-        gen = None
+        # Which model it is for first: a question about that should not cost a download.
+        model, area = await _import_target(package)
         if url is not None:
             data = await asyncio.to_thread(imports.fetch, url)
-        if data is not None:
-            try:
-                image = await asyncio.to_thread(imports.prepared, data, area)
-            except imports.ImportFailed as exc:
-                if url is not None:
-                    raise
-                fallback = str(exc)     # a picture already given: the page instead
-            else:
-                gen = _save_import(cfg, model, image, import_id)
-    except (PackageChoice, PackageError, ComfyError, imports.ImportFailed, OSError) as exc:
+        else:
+            data = await asyncio.to_thread(_given_picture, cfg, attachment, path, ctx)
+        image = await asyncio.to_thread(imports.prepared, data, area)
+        gen = _save_import(cfg, model, image, gen_mod.new_generation_id())
+    except (attachments.AttachmentError, imports.ImportFailed) as exc:
+        where = "the chat" if attachment is not None else "the path" if path is not None \
+            else "the link"
+        page = ("call `ask_for_image`: a page appears where the user chooses, pastes or "
+                "drops the picture.")
+        return _error_result(
+            f"The picture could not be taken from {where}: {exc}",
+            next=("Pass the address of the image file itself if there is one; otherwise "
+                  + page) if url is not None else page[0].upper() + page[1:])
+    except (PackageChoice, PackageError, ComfyError, OSError) as exc:
         return _error_result(str(exc))
+    summary, *preview = _report(gen)
+    return CallToolResult(content=[
+        TextContent(type="text", text=summary),
+        *(ImageContent(type="image", mimeType="image/jpeg",
+                       data=base64.b64encode(image.data).decode("ascii")) for image in preview)])
+
+
+@mcp.tool(meta={"ui": {"resourceUri": canvas.RESOURCE_URI},
+                "ui/resourceUri": canvas.RESOURCE_URI}, structured_output=False)
+async def ask_for_image(package: str | None = None,
+                        ctx: Context | None = None) -> CallToolResult:
+    """Show a page in the chat where the user chooses, pastes or drops a picture of
+    their own, for `edit` and `control` to work from. Use it when `import_image` cannot
+    reach the picture (nothing attached, no path, no link, or it failed). Then ask the
+    user to give the picture there, and wait for them to say it is there.
+
+    Args:
+        package: The model that will work on it, when get_guide listed more than one.
+            Omit it on a ComfyUI with only video models.
+
+    Returns a `generation_id`: call `get_generation` with it once the user has given
+    the picture, to see it. It has no prompt: describe the image yourself when you pass
+    it to `edit`.
+    """
+    cfg = settings()
+    if ctx is not None and not _shows_pages(ctx):
+        return _error_result(
+            "this chat does not show pages, so the user cannot give a picture here",
+            next="Ask the user for a link to the image, or for the full path of the file "
+                 "when arthouse runs on their computer, and pass it to `import_image`.")
+    try:
+        model, area = await _import_target(package)
+    except (PackageChoice, PackageError, ComfyError, OSError) as exc:
+        return _error_result(str(exc))
+    import_id = gen_mod.new_generation_id()
     while len(_open_imports) >= 32:
         del _open_imports[next(iter(_open_imports))]
     _open_imports[import_id] = (model, area)
@@ -3272,35 +3292,32 @@ async def import_image(url: str | None = None, package: str | None = None,
         save_url = f"{cfg.public_url}{images.PREFIX}{name}?key={uploads.open(name)}"
     config = mcp_canvas.canvas_config(
         "picture", max_width=PICTURE_SIDE, max_height=PICTURE_SIDE, save_tool="save_picture",
-        save_arguments={"import_id": import_id}, save_url=save_url,
-        image=canvas.canvas_jpeg(gen.images[0])[0] if gen else None,
-        # Asked for only when there is a picture: a host may ask the user before
-        # each call a page makes.
-        image_tool="canvas_image" if gen else None,
-        image_arguments={"generation_id": import_id} if gen else None)
-    if gen is None:
-        text, meta = mcp_canvas.tool_result(
-            config, status="waiting", generation_id=import_id,
-            **({"error": f"The picture could not be taken from the "
-                         f"{'chat' if attachment is not None else 'path'}: {fallback}."}
-               if fallback else {}),
-            next="A page is on screen where the user chooses a picture. Ask them to "
-                 "choose it" + (" there (they can paste or drop the same picture)"
-                                if fallback else "") +
-                 " and to say what they want done with it. When they have, "
-                 "call `get_generation` with this id to see the picture.")
-        return CallToolResult(content=[TextContent(type="text", text=text)], meta=meta)
-    summary, *preview = _report(gen)
-    text, meta = mcp_canvas.tool_result(config, **json.loads(summary))
-    return CallToolResult(meta=meta, content=[
-        TextContent(type="text", text=text),
-        *(ImageContent(type="image", mimeType="image/jpeg",
-                       data=base64.b64encode(image.data).decode("ascii")) for image in preview)])
+        save_arguments={"import_id": import_id}, save_url=save_url)
+    text, meta = mcp_canvas.tool_result(
+        config, status="waiting", generation_id=import_id,
+        next="A page is on screen where the user chooses a picture. Ask them to choose, "
+             "paste or drop it there and to say what they want done with it. When they "
+             "have, call `get_generation` with this id to see the picture.")
+    return CallToolResult(content=[TextContent(type="text", text=text)], meta=meta)
 
 
-def _error_result(message: str) -> CallToolResult:
+async def _import_target(package: str | None) -> tuple[str, int]:
+    """(the model an imported picture is for, the area it is stored at)."""
+    # No image model here (none known, or none installed on a pod that only has
+    # video): the picture is kept for a video workflow to start from.
+    installed = await available() if package is None and image_packages() else None
+    if package is None and (not image_packages() or installed == []):
+        return "", IMPORT_AREA
+    if package is None and installed and len(installed) == 1:
+        package = installed[0]          # so resolve() need not ask ComfyUI again
+    pkg, _ = await active_package(package=package)
+    width, height = next(iter(pkg.operation(gen_mod.OPERATION).sizes.values()))
+    return pkg.name, width * height
+
+
+def _error_result(message: str, **extra: str) -> CallToolResult:
     return CallToolResult(is_error=True, content=[TextContent(
-        type="text", text=json.dumps({"status": "error", "error": message}))])
+        type="text", text=json.dumps({"status": "error", "error": message, **extra}))])
 
 
 def _request_headers(ctx: Context | None) -> dict[str, str] | None:

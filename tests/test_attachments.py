@@ -269,11 +269,11 @@ async def test_import_image_takes_a_local_file_over_stdio(world, home, monkeypat
     told = _summary(result)
     assert told["status"] == "done" and told["operation"] == "import"
     assert [block.type for block in result.content] == ["text", "image"]
-    # Outside the folders: the page instead, saying why.
+    # Outside the folders: an error that says why and points to the page.
     result = await server.import_image(path=str(home / "secret" / "id.png"), package="anima")
     told = _summary(result)
-    assert told["status"] == "waiting" and "could not be taken from the path" in told["error"]
-    assert result.meta["mcp-canvas"]["mode"] == "picture"
+    assert result.is_error and "could not be taken from the path" in told["error"]
+    assert "ask_for_image" in told["next"] and result.meta is None
 
 
 @pytest.mark.asyncio
@@ -283,7 +283,7 @@ async def test_import_image_reads_no_path_when_arthouse_is_not_on_the_users_mach
     monkeypatch.setattr(attachments, "read_local", lambda *a: pytest.fail("read a file"))
     told = _summary(await server.import_image(path=str(home / "Pictures" / "cat.png"),
                                               package="anima"))
-    assert told["status"] == "waiting" and "another machine" in told["error"]
+    assert told["status"] == "error" and "another machine" in told["error"]
 
 
 @pytest.mark.asyncio
@@ -305,7 +305,7 @@ async def test_import_image_takes_the_picture_attached_in_the_chat(world, monkey
     # A request with no chat behind it (another client): the page, saying why.
     told = _summary(await server.import_image(attachment="last", package="anima",
                                               ctx=_ctx({})))
-    assert told["status"] == "waiting" and "does not share its attachments" in told["error"]
+    assert told["status"] == "error" and "does not share its attachments" in told["error"]
 
 
 @pytest.mark.asyncio
@@ -358,10 +358,27 @@ def test_an_odd_number_is_refused_with_the_usual_message():
 
 
 @pytest.mark.asyncio
-async def test_a_given_file_that_is_not_a_picture_shows_the_page(world, home, monkeypatch):
+async def test_a_given_file_that_is_not_a_picture_points_to_the_page(world, home, monkeypatch):
     (home / "Pictures" / "notes.png").write_bytes(b"not a picture at all")
     folders = _folders(home)
     monkeypatch.setattr(attachments, "allowed_folders", lambda: folders)
     result = await server.import_image(path=str(home / "Pictures" / "notes.png"), package="anima")
     told = _summary(result)
-    assert not result.is_error and told["status"] == "waiting" and told["error"]
+    assert result.is_error and "ask_for_image" in told["next"]
+
+
+@pytest.mark.asyncio
+async def test_a_bad_link_asks_for_the_image_file_before_the_page(world, monkeypatch):
+    def refuse(url):
+        raise imports.ImportFailed("the link must be an https address")
+    monkeypatch.setattr(imports, "fetch", refuse)
+    told = _summary(await server.import_image(url="http://a.example/a.png", package="anima"))
+    assert told["next"].startswith("Pass the address of the image file")
+
+
+@pytest.mark.asyncio
+async def test_a_chat_without_pages_is_not_given_one(world):
+    result = await server.ask_for_image(package="anima", ctx=_ctx({}))
+    told = _summary(result)
+    assert result.is_error and result.meta is None and "import_image" in told["next"]
+    assert not server._open_imports or told.get("generation_id") is None

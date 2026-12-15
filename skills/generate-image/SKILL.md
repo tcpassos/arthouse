@@ -264,9 +264,9 @@ the operations `get_guide` lists for the model:
   the number of the picture, counting from 1, when they attached several). When it is
   a file on their computer and you know its full path, pass it as `path`. For an image
   that is online, pass the address of the image file as `url`. If none of these
-  applies, or the result says the picture could not be taken, a page appears where
-  they choose, paste or drop the file: ask them to give it there, and when they say it
-  is there call `get_generation` with the id to see it. Then use the `generation_id` with `edit`, or with `render` and
+  applies, or the result says the picture could not be taken, call `ask_for_image`: a
+  page appears where they choose, paste or drop the file. Ask them to give it there,
+  and when they say it is there call `get_generation` with the id to see it. Then use the `generation_id` with `edit`, or with `render` and
   `control`, as for an image you rendered. It has no prompt: for `edit`, write one
   that describes the image as it should be, from what you see.
 - **"Let me draw the pose" / "I'll sketch where things go":** when `get_guide` has
