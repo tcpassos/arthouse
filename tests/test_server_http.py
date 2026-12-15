@@ -146,3 +146,84 @@ async def test_render_result_links_a_signed_image_url(http_server):
     assert image.status_code == 200 and image.headers["content-type"] == "image/png"
     assert image.content.startswith(b"\x89PNG")
     assert unsigned.status_code == 403 and forged.status_code == 403
+
+
+@pytest.fixture
+def open_webui():
+    """A stand-in Open WebUI with one chat holding one attached picture."""
+    import io
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (900, 600), (30, 90, 160)).save(buffer, format="PNG")
+    picture, seen = buffer.getvalue(), []
+    chat = {"chat": {"history": {"messages": {"u1": {
+        "id": "u1", "role": "user", "parentId": None,
+        "files": [{"type": "file", "id": "f0000000-0000-4000-8000-000000000001",
+                   "content_type": "image/png"}]}}}}}
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            seen.append((self.path, self.headers.get("Authorization")))
+            if self.headers.get("Authorization") != "Bearer user-jwt":
+                body, status = b"{}", 401
+            elif self.path == "/api/v1/chats/c0000000-0000-4000-8000-000000000001":
+                body, status = json.dumps(chat).encode(), 200
+            elif self.path == "/api/v1/files/f0000000-0000-4000-8000-000000000001/content":
+                body, status = picture, 200
+            else:
+                body, status = b"{}", 404
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}", seen
+    server.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_import_image_takes_the_chats_attachment_over_http(tmp_path, comfy, open_webui):  # noqa: F811
+    url, seen = open_webui
+    port = _free_port()
+    env = _env(tmp_path, ARTHOUSE_HTTP_HOST="127.0.0.1", ARTHOUSE_HTTP_PORT=str(port),
+               ARTHOUSE_HTTP_TOKEN=TOKEN, ARTHOUSE_COMFYUI_URL=comfy,
+               ARTHOUSE_OPENWEBUI_URL=url)
+    proc = subprocess.Popen([sys.executable, "-m", "arthouse.server"], env=env, cwd=str(tmp_path),
+                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    try:
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                socket.create_connection(("127.0.0.1", port), timeout=0.5).close()
+                break
+            except OSError:
+                if proc.poll() is not None or time.monotonic() > deadline:
+                    pytest.fail(proc.stderr.read().decode() if proc.poll() is not None
+                                else "the HTTP server did not start listening")
+                time.sleep(0.2)
+        # As Open WebUI sends it: the user's session, arthouse's token beside it, the chat.
+        client = create_mcp_http_client(headers={
+            "Authorization": "Bearer user-jwt", "X-Arthouse-Token": TOKEN,
+            "X-Arthouse-Chat-Id": "c0000000-0000-4000-8000-000000000001",
+            "X-Arthouse-User-Message-Id": "u1"})
+        async with client, streamable_http_client(f"http://127.0.0.1:{port}/mcp",
+                                                  http_client=client) as streams, \
+                ClientSession(streams[0], streams[1]) as session:
+            await session.initialize()
+            result = await session.call_tool("import_image", {"attachment": "last",
+                                                              "package": "anima"})
+        told = json.loads(result.content[0].text)
+        assert told["status"] == "done" and told["width"] > told["height"], told
+        assert {auth for _, auth in seen} == {"Bearer user-jwt"}
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)

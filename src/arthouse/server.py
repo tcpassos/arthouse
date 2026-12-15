@@ -30,6 +30,7 @@ from mcp.server.mcpserver import Context, Image, MCPServer
 from mcp.types import CallToolResult, ImageContent, TextContent
 
 from arthouse import (
+    attachments,
     canvas,
     choices,
     connection,
@@ -3186,27 +3187,55 @@ IMPORT_AREA = 1024 * 1024
 
 @mcp.tool(meta={"ui": {"resourceUri": canvas.RESOURCE_URI},
                 "ui/resourceUri": canvas.RESOURCE_URI}, structured_output=False)
-async def import_image(url: str | None = None, package: str | None = None) -> CallToolResult:
+async def import_image(url: str | None = None, package: str | None = None,
+                       attachment: str | None = None, path: str | None = None,
+                       ctx: Context | None = None) -> CallToolResult:
     """Bring in an image arthouse did not make, so `edit` can change it and `render` can
-    follow it with `control`. With `url` it takes an image that is online. Without it,
-    a page is shown in the chat where the user chooses, pastes or drops a picture of
-    their own: call it that way when they want to work from a picture they have, then
-    wait for them to say it is there. The image is stored at a size the model works
-    at, with its proportions kept; when ComfyUI has no image model (a pod with only
-    video), at about 1 megapixel, for a video workflow to start from.
+    follow it with `control`. Pass at most one of `attachment`, `path` and `url`:
+
+    - `attachment`: the user attached the picture to this chat. Try this first when
+      they did; it works in chats set up to share attachments with arthouse.
+    - `path`: the picture is a file on the user's computer and you know its full path
+      (they wrote it, or it is in their project).
+    - `url`: the picture is online.
+    - none of them: a page is shown in the chat where the user chooses, pastes or drops
+      a picture of their own; then wait for them to say it is there.
+
+    If `attachment` or `path` fails, the error says so and a page is shown instead.
+    The image is stored at a size the model works at, with its proportions kept; when
+    ComfyUI has no image model (a pod with only video), at about 1 megapixel, for a
+    video workflow to start from.
 
     Args:
         url: The https address of the image file itself (PNG, JPEG or WebP), not of a
-            page that shows it. Omit to let the user give a file.
+            page that shows it.
         package: The model that will work on it, when get_guide listed more than one.
             Omit it on a ComfyUI with only video models.
+        attachment: "last" for the picture attached most recently in this chat (in the
+            user's latest message when it has one), or "1", "2"... for the pictures in
+            the order they were attached.
+        path: The full path of a PNG, JPEG or WebP file on the user's computer, with
+            forward slashes, e.g. "C:/Users/ana/Pictures/cat.png" or
+            "/home/ana/Pictures/cat.png". Read from the user's Pictures, Downloads and
+            Desktop folders and their project folder.
 
-    Returns a `generation_id`. With `url` the image is there at once, with a preview.
-    Without it, call `get_generation` with that id once the user has given the
-    picture, to see it. It has no prompt: describe the image yourself when you pass
-    it to `edit`.
+    Returns a `generation_id`. With `attachment`, `path` or `url` the image is there at
+    once, with a preview. With none, call `get_generation` with that id once the user
+    has given the picture, to see it. It has no prompt: describe the image yourself
+    when you pass it to `edit`.
     """
     cfg = settings()
+    given = [name for name, value in (("attachment", attachment), ("path", path), ("url", url))
+             if value is not None]
+    if len(given) > 1:
+        return _error_result(f"pass only one of {', '.join(given)}")
+    fallback = ""
+    data: bytes | None = None
+    if attachment is not None or path is not None:
+        try:
+            data = await asyncio.to_thread(_given_picture, cfg, attachment, path, ctx)
+        except attachments.AttachmentError as exc:
+            fallback = str(exc)
     try:
         # No image model here (none known, or none installed on a pod that only has
         # video): the picture is kept for a video workflow to start from.
@@ -3223,11 +3252,17 @@ async def import_image(url: str | None = None, package: str | None = None) -> Ca
         gen = None
         if url is not None:
             data = await asyncio.to_thread(imports.fetch, url)
-            image = await asyncio.to_thread(imports.prepared, data, area)
-            gen = _save_import(cfg, model, image, import_id)
+        if data is not None:
+            try:
+                image = await asyncio.to_thread(imports.prepared, data, area)
+            except imports.ImportFailed as exc:
+                if url is not None:
+                    raise
+                fallback = str(exc)     # a picture already given: the page instead
+            else:
+                gen = _save_import(cfg, model, image, import_id)
     except (PackageChoice, PackageError, ComfyError, imports.ImportFailed, OSError) as exc:
-        return CallToolResult(is_error=True, content=[TextContent(
-            type="text", text=json.dumps({"status": "error", "error": str(exc)}))])
+        return _error_result(str(exc))
     while len(_open_imports) >= 32:
         del _open_imports[next(iter(_open_imports))]
     _open_imports[import_id] = (model, area)
@@ -3246,8 +3281,13 @@ async def import_image(url: str | None = None, package: str | None = None) -> Ca
     if gen is None:
         text, meta = mcp_canvas.tool_result(
             config, status="waiting", generation_id=import_id,
+            **({"error": f"The picture could not be taken from the "
+                         f"{'chat' if attachment is not None else 'path'}: {fallback}."}
+               if fallback else {}),
             next="A page is on screen where the user chooses a picture. Ask them to "
-                 "choose it and to say what they want done with it. When they have, "
+                 "choose it" + (" there (they can paste or drop the same picture)"
+                                if fallback else "") +
+                 " and to say what they want done with it. When they have, "
                  "call `get_generation` with this id to see the picture.")
         return CallToolResult(content=[TextContent(type="text", text=text)], meta=meta)
     summary, *preview = _report(gen)
@@ -3256,6 +3296,40 @@ async def import_image(url: str | None = None, package: str | None = None) -> Ca
         TextContent(type="text", text=text),
         *(ImageContent(type="image", mimeType="image/jpeg",
                        data=base64.b64encode(image.data).decode("ascii")) for image in preview)])
+
+
+def _error_result(message: str) -> CallToolResult:
+    return CallToolResult(is_error=True, content=[TextContent(
+        type="text", text=json.dumps({"status": "error", "error": message}))])
+
+
+def _request_headers(ctx: Context | None) -> dict[str, str] | None:
+    """The HTTP headers of the request a tool call came in, lower-cased. None over stdio."""
+    try:
+        request = ctx.request_context.request if ctx is not None else None
+    except (LookupError, ValueError, AttributeError):
+        return None
+    headers = getattr(request, "headers", None)
+    if headers is None:
+        return None
+    return {str(key).lower(): str(value) for key, value in headers.items()}
+
+
+def _given_picture(cfg: PluginSettings, attachment: str | None, path: str | None,
+                   ctx: Context | None) -> bytes:
+    """The bytes of a picture the user already gave: attached in the chat, or a file on
+    this machine. Raises `attachments.AttachmentError`."""
+    if path is not None:
+        if cfg.transport != "stdio":
+            raise attachments.AttachmentError(
+                "arthouse runs on another machine than the user's, so it cannot read "
+                "their files")
+        return attachments.read_local(path, attachments.allowed_folders())
+    request = attachments.chat_request(_request_headers(ctx))
+    if not cfg.openwebui_url or request is None:
+        raise attachments.AttachmentError("this chat does not share its attachments "
+                                          "with arthouse")
+    return attachments.fetch_from_open_webui(cfg.openwebui_url, request, attachment or "last")
 
 
 def _save_import(cfg: PluginSettings, model: str, image: Any, gen_id: str) -> Generation:

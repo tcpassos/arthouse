@@ -51,8 +51,14 @@ def check_config(host: str, token: str) -> None:
             "the server through an SSH tunnel.")
 
 
+#: Where a client that sends its own `Authorization` (Open WebUI forwarding the user's
+#: session, for arthouse.attachments) puts arthouse's token instead.
+TOKEN_HEADER = b"x-arthouse-token"
+
+
 class BearerTokenMiddleware:
-    """Reject every HTTP request whose `Authorization` is not `Bearer <token>`.
+    """Reject every HTTP request that carries neither `Authorization: Bearer <token>`
+    nor `X-Arthouse-Token: <token>`.
 
     Pure ASGI, so the lifespan events the MCP session manager depends on pass through
     untouched. The response never says whether a token was sent or which part was wrong.
@@ -61,6 +67,7 @@ class BearerTokenMiddleware:
     def __init__(self, app: ASGIApp, token: str) -> None:
         self.app = app
         self._expected = f"Bearer {token}".encode()
+        self._token = token.encode()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or self._authorized(scope):
@@ -75,10 +82,17 @@ class BearerTokenMiddleware:
         await send({"type": "http.response.body", "body": body})
 
     def _authorized(self, scope: Scope) -> bool:
+        bearer = token = None
         for name, value in scope.get("headers") or []:
-            if name.lower() == b"authorization":
-                return hmac.compare_digest(value, self._expected)
-        return False
+            name = name.lower()
+            if name == b"authorization" and bearer is None:
+                bearer = value
+            elif name == TOKEN_HEADER and token is None:
+                token = value
+        # Both compared every time, so the time taken does not say which one was sent.
+        by_bearer = hmac.compare_digest(bearer or b"", self._expected)
+        by_header = hmac.compare_digest(token or b"", self._token)
+        return (bearer is not None and by_bearer) or (token is not None and by_header)
 
 
 class _Routes:

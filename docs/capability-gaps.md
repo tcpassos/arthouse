@@ -207,6 +207,16 @@ fetched from real hosts. When a chat starts with the picture attached, the local
 opens the import page and asks for the picture again, which is the right thing: the
 attachment reaches the model, not the server. Not yet seen inside Claude Desktop.
 
+**Since then (December 2026): without the page.** `import_image(attachment="last")` takes
+a picture attached in an Open WebUI chat: the chat image's connection sends the user's
+session and two headers Open WebUI fills in for the conversation (`{{CHAT_ID}}`,
+`{{USER_MESSAGE_ID}}`), and arthouse reads the chat and the file from Open WebUI with
+that session (`arthouse.attachments`). `import_image(path=...)` reads a file on the
+user's computer when arthouse runs there (stdio), only from their Pictures, Downloads
+and Desktop folders, the project folder and `ARTHOUSE_IMPORT_DIRS`; network paths are
+refused before anything is opened. Claude Desktop hands neither the attachment nor a
+path to MCP servers, so there the page stays the way in.
+
 **Later.** MCP's file-uploads working group has a draft, SEP-2356 ("Declarative file
 inputs"): a tool declares that it takes a file and the client fills it in, without
 the model. Once clients adopt it, an attachment could go straight to `import_image`.
