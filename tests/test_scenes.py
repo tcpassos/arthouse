@@ -316,3 +316,52 @@ def test_join_drops_the_overlap_of_a_part_without_a_ramp(tmp_path):
     assert montage.join([montage.Part(a, drop_end=5)], tmp_path / "j.mp4", fps=16) == 35
     assert montage.join([montage.Part(a, drop_end=1), montage.Part(a)], tmp_path / "k.mp4",
                         fps=16) == 79
+
+
+@pytest.mark.asyncio
+async def test_blocks_without_id_or_kind_get_them_and_package_names_the_model(comfy):
+    image = _image()
+    out = _out(scene_server.plan_scene(package="clips", blocks=[
+        {"start": image, "prompt": "it stands", "seconds": 1},
+        {"prompt": "it flies", "seconds": 2}]))
+    ids = [b["id"] for b in out["blocks"]]
+    assert len(set(ids)) == 2 and all(i.startswith("b") for i in ids)
+    assert [b["plan"]["op"] for b in out["blocks"]] == ["image_to_video", "smooth"]
+    out = scene_server.plan_scene(blocks=[{"start": image}])
+    assert out.is_error and "model" in _out(out)["error"]
+
+
+def test_a_given_id_is_kept_and_a_media_block_is_a_video():
+    blocks = scenes.blocks_from([{"id": "x", "prompt": "a"}, {"media": "v1"}])
+    assert (blocks[0].id, blocks[0].kind) == ("x", "gen")
+    assert blocks[1].kind == "video" and blocks[1].id != "x"
+
+
+@pytest.mark.asyncio
+async def test_every_tool_the_assistant_sees_has_a_description():
+    tools = await server.mcp.list_tools()
+    empty = [t.name for t in tools if not (t.description or "").strip()]
+    assert not empty, f"tools with no description: {empty}"
+
+
+@pytest.mark.asyncio
+async def test_resending_blocks_without_ids_says_their_clips_are_dropped(comfy):
+    image = _image()
+    sid = _out(scene_server.plan_scene("clips", [
+        {"id": "a", "kind": "gen", "start": image, "prompt": "one", "seconds": 1}]))["scene_id"]
+    scene_server.render_scene(sid)
+    s = await _settled(sid)
+    assert s.takes["a"]
+    out = _out(await scene_server.scene_update(sid, version=s.version, blocks=[
+        {"start": image, "prompt": "one", "seconds": 1}]))
+    assert any("no id" in line for line in out["changed"])
+
+
+def test_a_block_id_that_is_not_text_is_refused_readably():
+    with pytest.raises(scenes.SceneError):
+        scenes.blocks_from([{"id": [1], "prompt": "a"}])
+
+
+def test_model_and_package_naming_two_packages_is_refused():
+    out = scene_server.plan_scene(model="clips", package="wan22", blocks=[])
+    assert out.is_error and "give one" in _out(out)["error"]

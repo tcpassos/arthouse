@@ -1,6 +1,6 @@
 ---
 name: civitai
-description: Search Civitai for LoRAs and image models with example images, and make an image like one from a Civitai link. Read it before calling any civitai tool.
+description: Search Civitai for LoRAs, characters and image models with example images, and make an image like one from a Civitai link. Read it before calling any civitai tool.
 ---
 
 # Civitai

@@ -360,30 +360,46 @@ _BLOCKS_HELP = (
     "Each block is {id, kind: 'gen', prompt, seconds, start?, end?, joined?} (a clip to "
     "generate: `start`/`end` are generation_ids of images) or {id, kind: 'video', media, "
     "cut_in?, cut_out?, joined?} (a finished video, cut in seconds). `joined` (default "
-    "true) joins a block to the one before in one continuous shot; false is a cut.")
+    "true) joins a block to the one before in one continuous shot; false is a cut. "
+    "`id` may be left out for a new block (one is given), and `kind` too: 'video' "
+    "when the block has `media`, else 'gen'.")
+
+
+_PLAN_SCENE_DOC = """Lay out a scene of several clips as blocks on a track, and open the scene editor in
+the chat, where the user can reorder, cut, retime, swap images and generate. Use it
+for a video longer than one clip, or when the user wants to edit a sequence. Make the
+images first, all at one size, and put them in as `start`/`end`: a shot after a cut
+(another place or framing) as the image skill's "The same character or place again"
+says; within one shot, let a block continue the one before rather than give it an
+image, unless it must arrive somewhere precise.
+
+Args:
+    model: A video package with scenes (get_guide says), e.g. "wan22". `package` is
+        taken too.
+    blocks: The blocks in order. """ + _BLOCKS_HELP + """
+    title: A short name for the scene, in the user's language.
+    style: Words added to every block's prompt (look, light, camera).
+    size: The package's size value (wan22: resolution 480 or 720). Omit for its default.
+
+Nothing is generated yet: the editor shows how long it will take. Generate with
+render_scene when the user asks; read the scene with get_scene before changing it."""
 
 
 @mcp.tool(meta={"ui": {"resourceUri": PAGE_URI}, "ui/resourceUri": PAGE_URI},
-          structured_output=False)
-def plan_scene(model: str, blocks: list[dict[str, Any]], title: str = "", style: str = "",
-               size: float | None = None, ctx: Context | None = None) -> CallToolResult:
-    """Lay out a scene of several clips as blocks on a track, and open the scene editor in
-    the chat, where the user can reorder, cut, retime, swap images and generate. Use it
-    for a video longer than one clip, or when the user wants to edit a sequence. Generate
-    the images first (with `edit` from the first image, so the character and place stay
-    the same) and put them in as `start`/`end`.
-
-    Args:
-        model: A video package with scenes (get_guide says), e.g. "wan22".
-        blocks: The blocks in order. """ + _BLOCKS_HELP + """
-        title: A short name for the scene, in the user's language.
-        style: Words added to every block's prompt (look, light, camera).
-        size: The package's size value (wan22: resolution 480 or 720). Omit for its default.
-
-    Nothing is generated yet: the editor shows how long it will take. Generate with
-    render_scene when the user asks; read the scene with get_scene before changing it."""
+          description=_PLAN_SCENE_DOC, structured_output=False)
+def plan_scene(model: str | None = None, blocks: list[dict[str, Any]] | None = None,
+               title: str = "", style: str = "", size: float | None = None,
+               package: str | None = None, ctx: Context | None = None) -> CallToolResult:
     cfg = _cfg()
     try:
+        if model and package and model != package:
+            raise SceneError(f"`model` and `package` name two packages ({model}, {package}): "
+                             "give one")
+        model = model or package or ""
+        if not model:
+            raise SceneError("give `model`: the video package, e.g. \"wan22\"")
+        if blocks is None:
+            raise SceneError("give `blocks`: the clips of the scene, in order")
         pkg = srv.packages().get(model)
         if pkg is None or pkg.timeline is None:
             names = [n for n, p in srv.packages().items() if p.timeline]
@@ -434,23 +450,27 @@ async def get_scene(scene_id: str) -> CallToolResult:
         return _told({"status": "error", "error": str(exc)}, error=True)
 
 
-@mcp.tool(structured_output=False)
+_SCENE_UPDATE_DOC = """Change a scene, or act on it. Call get_scene first: the user may have
+changed it in the editor.
+
+Args:
+    scene_id: The scene.
+    version: The version you read (get_scene); refused if the scene changed since.
+    blocks: All the blocks, in order, in place of the scene's. """ + _BLOCKS_HELP + """
+        A block keeps its generated clips by its id: give every block you keep the id
+        get_scene shows for it. Only a new block may leave `id` out.
+    title, style, size: As in plan_scene.
+    action: "choose" (use take number `take` of block `block`), "stop" (stop
+        generating, the block now running too) or "join" (join the generated
+        blocks into one video, in the background: get_scene gives `result`)."""
+
+
+@mcp.tool(description=_SCENE_UPDATE_DOC, structured_output=False)
 async def scene_update(scene_id: str, version: int | None = None,
                  blocks: list[dict[str, Any]] | None = None, title: str | None = None,
                  style: str | None = None, size: float | None = None,
                  action: str | None = None, block: str | None = None,
                  take: int | None = None) -> CallToolResult:
-    """Change a scene, or act on it.
-
-    Args:
-        scene_id: The scene.
-        version: The version you read (get_scene); refused if the scene changed since.
-        blocks: All the blocks, in order, in place of the scene's. """ + _BLOCKS_HELP + """
-            A block keeps its generated takes by its id: keep ids of blocks you keep.
-        title, style, size: As in plan_scene.
-        action: "choose" (use take number `take` of block `block`), "stop" (stop
-            generating, the block now running too) or "join" (join the generated
-            blocks into one video, in the background: get_scene gives `result`)."""
     cfg = _cfg()
     cancel: list[Generation] = []
     try:
@@ -459,7 +479,13 @@ async def scene_update(scene_id: str, version: int | None = None,
             pkg = _pkg(scene)
             by_user = False
             user_changed = scene.user_version > scene.agent_seen
+            had_takes = any(scene.takes.values())
             said = _apply(scene, pkg, version, blocks, title, style, size, by_user)
+            fresh = [b for b in blocks or [] if isinstance(b, dict) and b.get("id") is None]
+            if fresh and had_takes:
+                said.append(f"{len(fresh)} block(s) came with no id and got a new one: if "
+                            "they were blocks of the scene, their clips are no longer used. "
+                            "Send them again with the ids from get_scene to keep them.")
             if action == "choose":
                 takes = scene.takes.get(block or "") or []
                 if take is None or not 0 <= take < len(takes):
