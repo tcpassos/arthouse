@@ -116,3 +116,34 @@ async def test_a_finished_edit_points_to_the_comparison(comfy, public):  # noqa:
     assert "next" not in json.loads(server._report(edited)[0])
     first = server.gen_mod.load_generation(cfg.generations_dir, original)
     assert "next" not in json.loads(server._report(first, compare=True)[0])
+
+
+async def test_cursor_gets_file_links_until_it_asks_for_a_page(comfy, monkeypatch):  # noqa: F811
+    """Cursor says it shows pages and never asks for one: it gets the numbered list, each
+    image a link to its file, until it does ask (and ARTHOUSE_PAGES decides over both)."""
+    from mcp.types import Implementation
+
+    monkeypatch.setattr(server, "_page_fetched", False)
+    ids = [_image(), _image(seed=2)]
+    for name in ("Cursor", "cursor-vscode"):
+        async with Client(server.mcp, extensions=[UI],
+                          client_info=Implementation(name=name, version="1.0.0")) as client:
+            result = await client.call_tool("compare_images", {"generation_ids": ids})
+        told = json.loads(result.content[0].text)
+        assert told["status"] == "no page" and "`link`" in told["next"]
+        link = told["images"]["1"]["link"]
+        assert link.startswith("[1. ") and "](file://" in link and link.endswith(".png)")
+    cursor = Implementation(name="Cursor", version="1.0.0")
+    monkeypatch.setenv("ARTHOUSE_PAGES", "on")
+    async with Client(server.mcp, extensions=[UI], client_info=cursor) as client:
+        result = await client.call_tool("compare_images", {"generation_ids": ids})
+    assert json.loads(result.content[0].text)["status"] == "comparing"
+    monkeypatch.delenv("ARTHOUSE_PAGES")
+    async with Client(server.mcp, extensions=[UI], client_info=cursor) as client:
+        await client.read_resource(server.PLAYER_URI)
+        result = await client.call_tool("compare_images", {"generation_ids": ids})
+    assert json.loads(result.content[0].text)["status"] == "comparing"
+    monkeypatch.setenv("ARTHOUSE_PAGES", "off")
+    async with Client(server.mcp, extensions=[UI]) as client:
+        result = await client.call_tool("compare_images", {"generation_ids": ids})
+    assert json.loads(result.content[0].text)["status"] == "no page"

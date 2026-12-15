@@ -2,7 +2,13 @@
   "mcpServers": {
     "arthouse": {
       "command": "uv",
-      "args": ["run", "--frozen", "--project", "${CURSOR_PLUGIN_ROOT}", "python", "-m", "arthouse.server"]
+      "args": ["run", "--frozen", "--project", "${CURSOR_PLUGIN_ROOT}", "python", "-m", "arthouse.server"],
+      "env": {
+        "CIVITAI_TOKEN": "${CIVITAI_TOKEN:-}",
+        "HF_TOKEN": "${HF_TOKEN:-}",
+        "ARTHOUSE_COMFYUI_MODELS_DIR": "${ARTHOUSE_COMFYUI_MODELS_DIR:-}",
+        "ARTHOUSE_PAGES": "${ARTHOUSE_PAGES:-}"
+      }
     },
     "danbooru": {
       "command": "uvx",
@@ -13,7 +19,7 @@
       "args": ["${CURSOR_PLUGIN_ROOT}/vendor/civitai-mcp-server.mjs"],
       "env": {
         "MCP_TRANSPORT": "stdio",
-        "CIVITAI_API_KEY": "${CIVITAI_TOKEN}",
+        "CIVITAI_API_KEY": "${CIVITAI_TOKEN:-}",
         "CIVITAI_WEB_URL": "https://civitai.com",
         "CIVITAI_BROWSE_ONLY": "true",
         "LOCAL_USER_BROWSING_LEVEL": "true"
@@ -22,7 +28,7 @@
     "huggingface": {
       "url": "https://huggingface.co/mcp",
       "headers": {
-        "Authorization": "Bearer ${HF_TOKEN}"
+        "Authorization": "Bearer ${HF_TOKEN:-}"
       }
     }
   }

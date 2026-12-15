@@ -38,3 +38,14 @@ def _no_pages_from_the_internet(monkeypatch):
     monkeypatch.setattr(pages, "TRANSPORT",
                         httpx.MockTransport(lambda request: httpx.Response(404)))
     monkeypatch.setattr(pages, "_missing", {})
+
+
+@pytest.fixture(autouse=True)
+def _no_comfyui_folders(request, monkeypatch):
+    """No test asks a real ComfyUI on this computer where its folders are: none is found,
+    unless a test module sets `ASKS_COMFYUI_FOLDERS = True`."""
+    from arthouse import comfy_paths
+
+    comfy_paths.forget()
+    if not getattr(request.module, "ASKS_COMFYUI_FOLDERS", False):
+        monkeypatch.setattr(comfy_paths, "discover", lambda *a, **k: None)

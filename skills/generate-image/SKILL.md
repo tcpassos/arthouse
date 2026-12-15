@@ -172,8 +172,12 @@ A file or a node that a model or a workflow needs and ComfyUI lacks comes only f
 Call it without `confirm`, tell the user what it lists and how large it is, and
 confirm only after they agree. `install_file` is only for a LoRA or a model version
 the user brought; never use it for a missing file, and never download a model or a
-node any other way or into another folder. When the refusal says arthouse cannot
-install here, tell the user which package the machine needs and stop. While a package
+node any other way or into another folder. A checkpoint or LoRA the user brought
+(one a Civitai image they want copied uses, say) goes through `install_file`, with
+its link. When a refusal says arthouse cannot install here, tell the user which file
+or package is missing, with its link and what the refusal suggests, and stop: never
+download it with a shell, a script or the browser, and never look for ComfyUI's
+folders, even when ComfyUI runs on this same computer. While a package
 installs, do not run the same call again: tell the user it is installing and stop.
 
 ## 6. Look, compare, and fix

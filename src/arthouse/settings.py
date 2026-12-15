@@ -5,21 +5,74 @@ directory that is usually NOT the project root, so nothing here may depend on cw
 """
 from __future__ import annotations
 
+import logging
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
+logger = logging.getLogger(__name__)
+
+
+def _raw_path(var: str) -> str:
+    """The variable's value, or "" when it is unset or still holds a `${...}` its client
+    did not replace (Cursor leaves `${CLAUDE_PLUGIN_DATA}` as it is): such a value would
+    otherwise become a folder named after it, under whatever folder the client runs in."""
+    raw = os.environ.get(var, "").strip()
+    if "${" in raw:
+        logger.warning("%s left out: %r was not replaced by the MCP client", var, raw)
+        return ""
+    return raw
+
 
 def _path(var: str, default: Path) -> Path:
-    raw = os.environ.get(var, "").strip()
+    raw = _raw_path(var)
     return Path(raw).expanduser().resolve() if raw else default
 
 
 def _optional_path(var: str) -> Path | None:
-    raw = os.environ.get(var, "").strip()
+    raw = _raw_path(var)
     return Path(raw).expanduser().resolve() if raw else None
+
+
+def user_data_dir() -> Path:
+    """This user's own folder for arthouse's data: %LOCALAPPDATA%\\arthouse on Windows,
+    ~/Library/Application Support/arthouse on macOS, $XDG_DATA_HOME/arthouse (or
+    ~/.local/share/arthouse) elsewhere."""
+    if sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA", "").strip()
+        root = Path(base) if base else Path.home() / "AppData" / "Local"
+    elif sys.platform == "darwin":
+        root = Path.home() / "Library" / "Application Support"
+    else:
+        base = os.environ.get("XDG_DATA_HOME", "").strip()
+        root = Path(base) if base and Path(base).is_absolute() else Path.home() / ".local" / "share"
+    return root / "arthouse"
+
+
+def unreplaced_data_dir() -> Path | None:
+    """The folder an earlier arthouse wrote to when ARTHOUSE_DATA_DIR came with a
+    `${...}` its client did not replace (a folder of that very name, under the folder the
+    client runs arthouse in), when it is there: its images and records stay there."""
+    raw = os.environ.get("ARTHOUSE_DATA_DIR", "").strip()
+    if "${" not in raw:
+        return None
+    try:
+        folder = (Path.cwd() / raw).resolve()
+        return folder if folder.is_dir() else None
+    except OSError:
+        return None
+
+
+def default_data_dir() -> Path:
+    """Where images and records go when ARTHOUSE_DATA_DIR names no folder: the clone's
+    own `data` folder where it already exists (a clone in use keeps its history), and the
+    user's folder otherwise. Not a new `data` beside the code: a plugin's copy of the code
+    sits in a folder per version, which the next update replaces."""
+    legacy = PROJECT_ROOT / "data"
+    return legacy if legacy.is_dir() else user_data_dir()
 
 
 @dataclass(frozen=True)
@@ -78,7 +131,7 @@ def load_settings() -> PluginSettings:
         comfyui_url=os.environ.get("ARTHOUSE_COMFYUI_URL", "http://127.0.0.1:8188").strip(),
         comfyui_auth=os.environ.get("ARTHOUSE_COMFYUI_AUTH", "").strip(),
         models_dir=_path("ARTHOUSE_MODELS_DIR", PROJECT_ROOT / "models"),
-        data_dir=_path("ARTHOUSE_DATA_DIR", PROJECT_ROOT / "data"),
+        data_dir=_path("ARTHOUSE_DATA_DIR", default_data_dir()),
         render_wait=float(os.environ.get("ARTHOUSE_RENDER_WAIT", "100")),
         transport=os.environ.get("ARTHOUSE_TRANSPORT", "stdio").strip().lower() or "stdio",
         http_host=os.environ.get("ARTHOUSE_HTTP_HOST", "127.0.0.1").strip() or "127.0.0.1",

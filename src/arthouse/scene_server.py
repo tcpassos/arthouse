@@ -409,6 +409,7 @@ def _seen(scene: Scene) -> None:
                           "track and generates them as one scene.",
               mime_type=mcp_media.RESOURCE_MIME)
 def timeline_page() -> str:
+    srv.page_fetched()
     return resources.files("arthouse").joinpath("timeline.html").read_text(encoding="utf-8")
 
 

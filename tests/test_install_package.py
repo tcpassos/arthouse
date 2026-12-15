@@ -192,8 +192,15 @@ async def test_a_ref_or_subdir_that_could_be_an_option_is_refused(comfy, monkeyp
 async def test_without_a_shared_disk_the_tools_say_why(monkeypatch, tmp_path):
     monkeypatch.delenv("ARTHOUSE_COMFYUI_MODELS_DIR", raising=False)
     monkeypatch.setattr(server, "_settings", None)
-    assert "share a disk" in await server.install_package("video")
-    assert "share a disk" in await server.install_node("https://github.com/a/b")
+    for answer in (await server.install_package("video"),
+                   await server.install_node("https://github.com/a/b")):
+        assert "cannot install" in answer and "Do not download" in answer
+        assert "ARTHOUSE_COMFYUI_MODELS_DIR" in answer  # ComfyUI is on this computer
+    monkeypatch.setenv("ARTHOUSE_COMFYUI_URL", "https://pod.example")
+    monkeypatch.setattr(server, "_settings", None)
+    answer = await server.install_package("video")
+    assert "another machine" in answer and "Do not download" in answer
+    assert "ARTHOUSE_COMFYUI_MODELS_DIR" not in answer
 
 
 def test_the_python_that_runs_comfyui_is_read_from_its_process(tmp_path):
