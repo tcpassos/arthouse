@@ -1,0 +1,318 @@
+"""Scenes: how blocks are made, when a take is stale, and a scene generated and joined
+against a fake ComfyUI."""
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from pathlib import Path
+
+import httpx
+import pytest
+from PIL import Image
+
+from arthouse import montage, scene_server, scenes, server
+from arthouse.modelpkg import load_package
+from arthouse.render import generate as gen_mod
+from arthouse.render.client import ComfyClient
+from arthouse.scenes import Block, Scene, Take
+from tests.test_run_workflow import URL, Comfy
+from tests.test_workflows import I2V, MANIFEST, SMOOTH
+
+MODELS = Path(__file__).resolve().parents[1] / "models"
+
+
+@pytest.fixture(scope="module")
+def wan():
+    return load_package(MODELS / "wan22")
+
+
+def _scene(*blocks: Block) -> Scene:
+    return Scene(id="scene-test-0001", model="wan22", blocks=list(blocks))
+
+
+def _gen(bid: str, **kw) -> Block:
+    return Block(id=bid, kind="gen", **kw)
+
+
+def _vid(bid: str, **kw) -> Block:
+    return Block(id=bid, kind="video", media="v1", cut_out=5.0, **kw)
+
+
+# --- planning -------------------------------------------------------------------------
+
+def test_each_kind_of_block_takes_its_operation(wan):
+    s = _scene(_gen("a", start="i1", prompt="stands"),
+               _gen("b", start="i2", end="i3", prompt="flies", joined=False),
+               _gen("c", start="i4", end="i4", prompt="loops", joined=False),
+               _vid("d", joined=False),
+               _gen("e", prompt="goes on"))
+    p = scenes.plans(s, wan, {"v1": 5.0})
+    assert [x["op"] for x in p] == ["image_to_video", "first_last", "loop", None, "extend_svi"]
+    assert p[4]["start"] == "continue" and p[4]["trim_before"] == 5
+    assert p[4]["seconds"] == 4.75  # 81 frames less the 5 blended over the video before
+
+
+def test_a_joined_block_ends_where_the_next_starts(wan):
+    s = _scene(_gen("a", start="i1"), _gen("b", start="i2"), _vid("c"))
+    p = scenes.plans(s, wan, {"v1": 5.0})
+    assert (p[0]["op"], p[0]["end"]) == ("first_last", "next_image")
+    assert (p[1]["op"], p[1]["end"]) == ("first_last", "next_video")
+    s.blocks[1].joined = False
+    assert scenes.plans(s, wan, {"v1": 5.0})[0]["op"] == "image_to_video"
+
+
+def test_continuing_and_ending_at_an_image_warns_that_movement_is_lost(wan):
+    s = _scene(_vid("a"), _gen("b", end="i9"))
+    p = scenes.plans(s, wan, {"v1": 5.0})[1]
+    assert p["op"] == "first_last" and p["start"] == "continue"
+    assert any("not carried" in w for w in p["warnings"])
+
+
+def test_a_block_with_nothing_to_start_from_cannot_be_made_on_wan(wan):
+    p = scenes.plans(_scene(_gen("a", prompt="a bird")), wan)[0]
+    assert p["op"] is None and "start image" in p["problem"] and p["state"] == "invalid"
+
+
+def test_seconds_follow_the_operation(wan):
+    p = scenes.plans(_scene(_gen("a", start="i1", end="i1", seconds=1)), wan)[0]
+    assert p["min_seconds"] == 3 and p["seconds"] == 3 and p["warnings"]
+
+
+def test_an_own_end_cuts_a_seam_that_would_have_two_frames(wan):
+    blocks = [_gen("a", start="i1", end="i2"), _gen("b", start="i3")]
+    said = scenes.normalize(blocks, wan.timeline)
+    assert blocks[1].joined is False and said
+
+
+def test_a_take_goes_stale_when_its_inputs_change_and_comes_back(wan):
+    s = _scene(_gen("a", start="i1", prompt="one"), _gen("b", prompt="two"))
+    p = scenes.plans(s, wan)
+    s.takes["a"] = [Take(generation_id="g1", clip="c1", clip_id="c1", sig=p[0]["sig"])]
+    s.picks["a"] = 0
+    p = scenes.plans(s, wan)
+    assert p[0]["state"] == "ready" and p[1]["state"] == "none"
+    s.takes["b"] = [Take(generation_id="g2", clip="c2", clip_id="c2", sig=p[1]["sig"])]
+    assert scenes.plans(s, wan)[1]["state"] == "ready"
+    s.blocks[0].prompt = "other"
+    p = scenes.plans(s, wan)
+    assert p[0]["state"] == "stale" and p[1]["state"] == "stale"  # b continues a
+    s.blocks[0].prompt = "one"
+    assert [x["state"] for x in scenes.plans(s, wan)] == ["ready", "ready"]
+
+
+def test_a_new_take_of_a_block_makes_the_next_stale(wan):
+    s = _scene(_gen("a", start="i1"), _gen("b"))
+    p = scenes.plans(s, wan)
+    s.takes["a"] = [Take(generation_id="g1", clip="c", clip_id="c", sig=p[0]["sig"])]
+    p = scenes.plans(s, wan)
+    s.takes["b"] = [Take(generation_id="g2", clip="c", clip_id="c", sig=p[1]["sig"])]
+    s.takes["a"].append(Take(generation_id="g3", clip="c", clip_id="c", sig=p[0]["sig"]))
+    s.picks["a"] = 1
+    assert scenes.plans(s, wan)[1]["state"] == "stale"
+
+
+def test_an_older_version_of_the_scene_is_refused(wan):
+    s = _scene(_gen("a", start="i1"))
+    with pytest.raises(scenes.Outdated):
+        scenes.replace_blocks(s, [_gen("a", start="i1")], wan, version=s.version + 3, by_user=True)
+
+
+def test_every_package_with_a_timeline_names_its_own_workflows():
+    for path in MODELS.iterdir():
+        if not (path / "model.yaml").exists():
+            continue
+        pkg = load_package(path)
+        if pkg.timeline is None:
+            continue
+        ops = pkg.timeline.ops
+        for name in (ops.image, ops.image_end, ops.loop, ops.continue_, ops.text):
+            assert name is None or name in pkg.workflows(), (pkg.name, name)
+
+
+# --- joining ----------------------------------------------------------------------------
+
+def _video(path: Path, frames: int, colour=(40, 80, 160)) -> Path:
+    imgs = [Image.new("RGB", (64, 48), (colour[0], colour[1], (colour[2] + k) % 255))
+            for k in range(frames)]
+    montage._write(iter(imgs), path, 16, (64, 48))
+    return path
+
+
+def test_join_drops_the_shared_frame_and_evens_the_brightness(tmp_path):
+    a, b = _video(tmp_path / "a.mp4", 20), _video(tmp_path / "b.mp4", 10, (200, 200, 200))
+    target = tmp_path / "t.png"
+    Image.new("RGB", (64, 48), (200, 200, 200)).save(target)
+    n = montage.join([montage.Part(a, drop_end=1, toward=target), montage.Part(b)],
+                     tmp_path / "out.mp4", fps=16)
+    assert n == 29 and montage.info(tmp_path / "out.mp4")[3] == 29
+
+
+# --- a scene against a fake ComfyUI ---------------------------------------------------------
+
+TIMELINE = """
+timeline:
+  max_seconds: 5
+  fps: 16
+  ops: {image: image_to_video, continue: smooth}
+  carries: last_frames
+"""
+
+
+class SceneComfy(Comfy):
+    """Serves a short clip for a start image, and the video it was given, longer, for a
+    continuation."""
+
+    def __init__(self, short: bytes, long: bytes):
+        super().__init__()
+        self.short, self.long = short, long
+
+    def __call__(self, request):
+        if request.url.path == "/view":
+            graph = self.graphs[-1]
+            continued = any(node["class_type"] == "LoadVideo" for node in graph.values())
+            return httpx.Response(200, content=self.long if continued else self.short)
+        return super().__call__(request)
+
+
+@pytest.fixture
+def comfy(monkeypatch, tmp_path):
+    root = tmp_path / "models" / "clips"
+    root.mkdir(parents=True)
+    (root / "model.yaml").write_text(MANIFEST.replace("operations:", TIMELINE.strip() + "\noperations:"),
+                                     encoding="utf-8")
+    (root / "guide.md").write_text("# Clips guide.", encoding="utf-8")
+    (root / "i2v.json").write_text(json.dumps(I2V), encoding="utf-8")
+    (root / "smooth.json").write_text(json.dumps(SMOOTH), encoding="utf-8")
+    monkeypatch.setenv("ARTHOUSE_MODELS_DIR", str(tmp_path / "models"))
+    monkeypatch.setenv("ARTHOUSE_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("ARTHOUSE_RENDER_WAIT", "0.2")
+    monkeypatch.setattr(server, "_settings", None)
+    monkeypatch.setattr(server, "_packages", None)
+    short = _video(tmp_path / "short.mp4", 16).read_bytes()
+    long = _video(tmp_path / "long.mp4", 40).read_bytes()
+    fake = SceneComfy(short, long)
+    client = lambda *_: ComfyClient(URL, transport=httpx.MockTransport(fake))
+    monkeypatch.setattr(server, "_client", client)
+    monkeypatch.setattr(server, "_client_of", client)
+    return fake
+
+
+def _image() -> str:
+    cfg = server.settings()
+    gen_id = gen_mod.new_generation_id()
+    cfg.images_dir.mkdir(parents=True, exist_ok=True)
+    path = cfg.images_dir / f"{gen_id}.png"
+    Image.new("RGB", (64, 48), (90, 90, 90)).save(path)
+    gen_mod.save_generation(cfg.generations_dir, gen_mod.Generation(
+        id=gen_id, model="anima", status="done", prompt_id="p0", prompt="a bird", seed=1,
+        size="", width=64, height=48, images=[str(path)]))
+    return gen_id
+
+
+def _out(result) -> dict:
+    return json.loads(result.content[0].text)
+
+
+async def _settled(scene_id: str, timeout: float = 20.0) -> Scene:
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        s = scenes.load(server.settings().data_dir, scene_id)
+        if not (s.queue or s.running or s.joining):
+            await asyncio.sleep(0.2)
+            return scenes.load(server.settings().data_dir, scene_id)
+        await asyncio.sleep(0.1)
+    raise AssertionError("the scene did not settle")
+
+
+@pytest.mark.asyncio
+async def test_a_scene_is_generated_block_by_block_and_joined(comfy):
+    image = _image()
+    out = _out(scene_server.plan_scene("clips", [
+        {"id": "a", "kind": "gen", "start": image, "prompt": "it stands", "seconds": 1},
+        {"id": "b", "kind": "gen", "prompt": "it flies", "seconds": 2},
+    ], title="Bird"))
+    assert [b["plan"]["op"] for b in out["blocks"]] == ["image_to_video", "smooth"]
+    assert out["to_generate"] == ["a", "b"]
+    sid = out["scene_id"]
+    assert _out(scene_server.render_scene(sid))["generating"] is True
+    s = await _settled(sid)
+    assert len(s.takes["a"]) == 1 and len(s.takes.get("b", [])) == 1, (s.errors, s.queue)
+    assert len(comfy.graphs) == 2 and comfy.graphs[1]["1"]["class_type"] == "LoadVideo"
+    # b continued a's clip: its own clip is what came after a's 16 frames.
+    assert montage.info(Path(s.takes["b"][0].clip))[3] == 24
+    view = _out(await scene_server.get_scene(sid))
+    assert view["to_generate"] == [] and all(b["plan"]["state"] == "ready" for b in view["blocks"])
+    joined = _out(await scene_server.scene_update(sid, action="join"))
+    assert joined["joining"] is True
+    s = await _settled(sid)
+    result = gen_mod.load_generation(server.settings().generations_dir, s.result_id)
+    assert result is not None and montage.info(Path(result.images[0]))[3] == 40
+
+
+@pytest.mark.asyncio
+async def test_the_page_saves_and_generates_in_one_call_and_is_told_when_outdated(comfy):
+    image = _image()
+    sid = _out(scene_server.plan_scene("clips", [
+        {"id": "a", "kind": "gen", "start": image, "prompt": "one"}]))["scene_id"]
+    s = scenes.load(server.settings().data_dir, sid)
+    out = _out(await scene_server.scene_edit(sid, version=s.version, blocks=[
+        {"id": "a", "kind": "gen", "start": image, "prompt": "two", "seconds": 3}], render=[]))
+    assert out["blocks"][0]["prompt"] == "two"
+    s = await _settled(sid)
+    assert s.takes["a"] and s.user_version
+    stale = await scene_server.scene_edit(sid, version=1, blocks=[
+        {"id": "a", "kind": "gen", "start": image, "prompt": "three"}])
+    assert stale.is_error and _out(stale)["outdated"] is True
+    agent = _out(await scene_server.get_scene(sid))
+    assert "changed_by_user" in agent
+
+
+@pytest.mark.asyncio
+async def test_a_block_that_names_no_media_or_the_wrong_kind_is_refused(comfy):
+    image = _image()
+    out = scene_server.plan_scene("clips", [{"id": "a", "kind": "video", "media": image}])
+    assert out.is_error and "must be a video" in _out(out)["error"]
+    out = scene_server.plan_scene("nope", [])
+    assert out.is_error and "makes no scenes" in _out(out)["error"]
+
+
+def test_seconds_become_whole_and_nan_is_refused(wan):
+    s = _scene(_gen("a", start="i1", seconds=3.4))
+    said = scenes.normalize(s.blocks, wan.timeline)
+    assert s.blocks[0].seconds == 3.0 and said
+    with pytest.raises(ValueError):
+        Block(id="x", kind="gen", seconds=float("nan"))
+
+
+def test_montage_streams_retimes_and_cuts_without_the_end_frame(tmp_path):
+    src = _video(tmp_path / "v.mp4", 48)  # 16 fps, 3 s
+    out = tmp_path / "c.mp4"
+    assert montage.cut(src, out, start=0, end=2) == 32
+    assert montage.cut(src, tmp_path / "r.mp4", fps=24) in (71, 72)
+    assert montage.info(tmp_path / "r.mp4")[2] == 24
+
+
+@pytest.mark.asyncio
+async def test_a_stopped_block_is_not_a_failure(comfy):
+    image = _image()
+    sid = _out(scene_server.plan_scene("clips", [
+        {"id": "a", "kind": "gen", "start": image, "prompt": "one"}]))["scene_id"]
+    gen = gen_mod.Generation(id="g-stop", model="clips", status="failed", prompt_id="p",
+                             prompt="", seed=1, size="", width=0, height=0,
+                             error="ComfyUI reported an error")
+    with scenes.lock():
+        s = scenes.load(server.settings().data_dir, sid)
+        s.running["a"] = gen.id
+        scenes.save(server.settings().data_dir, s)
+    scene_server._cancelled.add(gen.id)
+    scene_server._collect(sid, "a", gen, None)
+    s = scenes.load(server.settings().data_dir, sid)
+    assert not s.running and "a" not in s.errors
+
+
+def test_join_drops_the_overlap_of_a_part_without_a_ramp(tmp_path):
+    a = _video(tmp_path / "a.mp4", 40)
+    assert montage.join([montage.Part(a, drop_end=5)], tmp_path / "j.mp4", fps=16) == 35
+    assert montage.join([montage.Part(a, drop_end=1), montage.Part(a)], tmp_path / "k.mp4",
+                        fps=16) == 79

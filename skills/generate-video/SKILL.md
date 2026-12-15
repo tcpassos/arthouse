@@ -44,6 +44,41 @@ told from still frames.
    what happens next. Always pass the id of the newest result, never an older one:
    each result is the whole video so far.
 
+## A scene of several clips
+When the user wants a video longer than one clip, a story in several shots, or to
+edit a sequence (reorder, cut, retime, put their own videos in), use a scene. Only a
+package that `get_guide` says makes scenes can.
+1. **Images first.** Make the image each shot starts from. For the same character
+   and place across shots, make the first one, then the others with `edit` from it.
+   Show them and agree on them before the scene.
+2. **Lay it out** with `plan_scene`: the package, and the blocks in order. A block
+   to generate has a `prompt`, whole `seconds`, and usually a `start` image.
+   - Blocks are joined by default (`joined` true): one continuous shot, where a
+     block ends exactly on the next block's `start` image. For separate shots, give
+     every block after the first `joined: false` (a cut).
+   - A joined block with no `start` continues the motion of the clip before it. On a
+     package without text-to-video it must be joined to a block before.
+   - `end` is for a block that must arrive at an image that does not start the next
+     block. Do not give `end` when the next joined block has a `start`: it would cut
+     that seam.
+   - A finished video goes in as `{kind: "video", media}`.
+   - Put what all shots share (look, light) in `style`, not in each prompt.
+   - `plan_scene` says what it changed (seconds out of range, an end image the model
+     cannot take) in `changed`, and each block's `plan` says how it will be made;
+     read them and fix the layout if it is not what you meant.
+3. **The editor is on screen** when the result says so. The user reorders, retimes,
+   swaps images and generates there. Say in one sentence what you laid out and how
+   long generating takes (`estimate_seconds`). Do not call `render_scene` unless they
+   ask you to.
+4. **Before you change or discuss a scene**, call `get_scene`: the user may have
+   changed it. Change it with `scene_update`, with the `version` you read and all
+   the blocks; keep the ids of the blocks you keep, so their clips stay.
+5. **Generating** goes block by block in the background. Never wait for it or call
+   `get_scene` in a loop; the editor shows progress. When it is done, `scene_update`
+   with `action: "join"` (or the editor's button) makes one video of the scene, also
+   in the background: later, `get_scene` gives it as `result.generation_id` (or
+   `join_error`). Play it like any other video.
+
 ## What comes back
 - `"running"`: the clip is still being made. Call `get_generation` with that id.
   Never run the workflow again for the same clip. When the result says to stop
