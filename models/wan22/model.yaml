@@ -254,6 +254,25 @@ operations:
         min: 2
         max: 5
         help: Length of the clip.
+      end:
+        default: exact
+        allowed: [exact, similar]
+        help: "similar: the clip heads for the end image and ends close to it, not on it."
+        # The end image conditions the steps up to node 86's share of the schedule,
+        # the start image alone the rest (ConditioningSetTimestepRange). Measured on an
+        # A40 (15/12/2026, 480, two seeds, a bird standing to the bird in flight, SSIM
+        # of the last frame to the end image placed between no end image (0) and
+        # today's (1)): the end image in the first of 4 steps only, 0.67 and 0.83,
+        # the same scene and framing with the wing and the bird placed its own way; in
+        # the high-noise steps (2 of 4), 0.91 and 0.94, all but the image. No jump at
+        # the end. Those runs switched samplers; this graph, run the same way, gave 0.68
+        # and 0.82 (similar) and 1.06 and 0.98 (exact). 0.15 is sigma 0.966 at shift 5: the
+        # first of 4 steps with the simple or the beta scheduler (the second is at
+        # 0.9375 or 0.959); with more steps it holds to about the same sigma, not
+        # measured. The single form has not got these nodes: there it is refused.
+        sets:
+          similar:
+            slots: {"86.value": 0.15}
     output: {node: "21", type: video}
   # SVI 2.0 Pro: the clip is made from the video's first frame (what things look
   # like) and its last frames (how they move), with the SVI LoRA pair on both models,
