@@ -14,6 +14,7 @@ import pytest
 from arthouse import install, jobs, nodes, server
 from tests.conftest import MODELS_DIR
 from tests.test_install import FakeHost, _safetensors
+from tests.test_install_pinned import CIVITAI, HF, PT, _sha, _transport, _zip
 
 pytestmark = pytest.mark.anyio
 
@@ -124,10 +125,16 @@ async def test_an_unknown_package_names_the_ones_there_are(comfy):
 
 
 def test_every_shipped_file_keeps_its_name_when_installed():
-    for config in MODELS_DIR.glob("*/comfyforge.json"):
+    configs = [*MODELS_DIR.glob("*/comfyforge*.json"), *MODELS_DIR.glob("addons/*.json")]
+    for config in configs:
         for model in json.loads(config.read_text())["models"]:
-            raw = model.get("filename") or model["url"].rsplit("/", 1)[-1]
-            assert install.sanitize_name(raw) == raw, (config.parent.name, raw)
+            raw = (model.get("extract") or model.get("filename")
+                   or model["url"].split("?")[0].rsplit("/", 1)[-1])
+            if "sha256" in model:
+                install.check_sha256(model["sha256"])
+                assert install.sanitize_name(raw, install.PINNED_EXTENSIONS) == raw, raw
+            else:
+                assert install.sanitize_name(raw) == raw, (config.parent.name, raw)
             install.check_url(model["url"])
 
 
@@ -330,3 +337,101 @@ async def test_while_installing_the_refusal_does_not_offer_the_install_again(com
     finally:
         release.set()
     _wait("package:video")
+
+
+async def test_the_areas_add_on_installs_every_detector_at_once(comfy, monkeypatch):
+    sam, archive = _safetensors(4096), _zip("nsfw.pt", PT)
+    sam_url = "https://huggingface.co/Comfy-Org/sam3.1/resolve/main/checkpoints/sam.safetensors"
+    addon = {"license": "GPL here", "nodes": [{"url": "https://github.com/x/ComfyUI-Pack",
+                                               "ref": "abc"}],
+             "models": [
+                 {"category": "checkpoints", "url": sam_url},
+                 {"category": "ultralytics/bbox", "url": HF, "sha256": _sha(PT)},
+                 {"category": "ultralytics/segm", "url": CIVITAI, "sha256": _sha(archive),
+                  "extract": "nsfw.pt", "extract_sha256": _sha(PT)}]}
+    monkeypatch.setattr(server, "_addons", lambda: {"areas": addon})
+    transport = _transport({sam_url: sam, HF: PT, CIVITAI: archive})
+    real_install, real_pinned, real_size = install.install, install.install_pinned, install.size_of
+    monkeypatch.setattr(install, "install",
+                        lambda *a, **kw: real_install(*a, transport=transport, **kw))
+    monkeypatch.setattr(install, "install_pinned",
+                        lambda *a, **kw: real_pinned(*a, transport=transport, **kw))
+    monkeypatch.setattr(install, "size_of", lambda url: real_size(url, transport=transport))
+    _git(monkeypatch, FakeGit())
+
+    first = json.loads(await server.install_package("areas"))
+    assert first["status"] == "not started" and first["license"] == "GPL here"
+    assert [m["file"] for m in first["models"]] == ["sam.safetensors", "face.pt", "nsfw.pt"]
+    json.loads(await server.install_package("areas", confirm=True))
+    job = _wait("addon:areas")
+    assert job.status == "done", job.done
+    models = comfy / "models"
+    assert (models / "checkpoints" / "sam.safetensors").read_bytes() == sam
+    assert (models / "ultralytics" / "bbox" / "face.pt").read_bytes() == PT
+    assert (models / "ultralytics" / "segm" / "nsfw.pt").read_bytes() == PT
+    assert (comfy / "custom_nodes" / "ComfyUI-Pack").is_dir()
+    assert json.loads(await server.install_package("areas"))["status"] == "nothing to install"
+
+
+async def test_a_zip_entry_without_its_sha256_is_refused(comfy, monkeypatch):
+    addon = {"models": [{"category": "ultralytics/segm", "url": CIVITAI, "extract": "x.pt"}]}
+    monkeypatch.setattr(server, "_addons", lambda: {"areas": addon})
+    report = json.loads(await server.install_package("areas"))
+    assert report["status"] == "refused" and "sha256" in report["models"][0]["cannot"]
+    assert jobs.get("addon:areas") is None
+
+
+@pytest.mark.parametrize("folder", ["ultralytics/..", "a/b/c", "/abs", "..", "x/"])
+async def test_a_listed_folder_outside_the_models_folder_is_refused(comfy, monkeypatch, folder):
+    addon = {"models": [{"category": folder, "url": HF, "sha256": _sha(PT)}]}
+    monkeypatch.setattr(server, "_addons", lambda: {"areas": addon})
+    report = json.loads(await server.install_package("areas"))
+    assert report["status"] == "refused" and "not a model folder" in report["models"][0]["cannot"]
+
+
+async def test_an_optional_file_that_cannot_be_had_is_skipped(comfy, monkeypatch):
+    _host(monkeypatch, _safetensors(4096))
+    config = {"models": [
+        {"category": "loras", "url": "https://huggingface.co/a/b/resolve/main/x.safetensors"},
+        {"category": "ultralytics/bbox", "url": HF, "optional": True}]}  # a .pt without sha
+    monkeypatch.setattr(server, "_package_config", lambda pkg: config)
+    report = json.loads(await server.install_package("video"))
+    assert report["status"] == "not started"
+    assert [m["file"] for m in report["models"]] == ["x.safetensors"]
+    assert report["skipped"][0]["file"] == "face.pt"
+
+
+async def test_an_image_package_that_brings_the_detectors_says_their_license(comfy, monkeypatch):
+    _host(monkeypatch, _safetensors(4096))
+    _git(monkeypatch, FakeGit())
+    report = json.loads(await server.install_package("anima"))
+    assert "GPL" in report.get("license", "")
+    assert "ComfyUI-Impact-Pack" in json.dumps(report["custom_nodes"])
+
+
+async def test_the_areas_report_offers_the_add_on_where_it_can_install(comfy):
+    report = server._area_report({})
+    assert 'install_package(package="areas")' in report["to_install"]
+    old = server._area_report({"CheckpointLoaderSimple": {}})
+    assert "update" in old["update_comfyui"]
+
+
+async def test_install_file_never_takes_a_pt(comfy):
+    for url in (HF, HF.replace("face.pt", "face.zip")):
+        told = await server.install_file(url, kind="lora", package="anima")
+        assert "only .safetensors" in told, told
+    assert not list((comfy / "models").rglob("*.pt"))
+
+
+def test_the_nsfw_detector_never_holds_back_the_other_detectors():
+    addon = json.loads((MODELS_DIR / "addons" / "areas.json").read_text())
+    zipped = [m for m in addon["models"] if "extract" in m]
+    assert zipped and all(m.get("optional") is True for m in zipped)
+
+
+async def test_only_skipped_files_left_is_nothing_to_install(comfy, monkeypatch):
+    config = {"models": [{"category": "ultralytics/bbox", "url": HF, "optional": True}]}
+    monkeypatch.setattr(server, "_package_config", lambda pkg: config)
+    report = json.loads(await server.install_package("video", confirm=True))
+    assert report["status"] == "nothing to install" and report["skipped"][0]["file"] == "face.pt"
+    assert jobs.get("package:video") is None

@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "title": "Area detectors",
+  "description": "Finds a part of a picture by its name (eye, hand, face, nudity) for inpaint with `area`: SAM 3.1, and YOLO face and anime NSFW detectors run by the Impact Pack.",
+  "license": "SAM 3.1: SAM License (Meta). ComfyUI-Impact-Pack and ComfyUI-Impact-Subpack: GPL-3.0; they install ultralytics (AGPL-3.0). The YOLO .pt files run code when they load; arthouse checks each one's sha256.",
+  "nodes": [
+    {
+      "url": "https://github.com/ltdrdata/ComfyUI-Impact-Pack",
+      "ref": "659af138e7f9f1e4917c82530975d075cf40f92f"
+    },
+    {
+      "url": "https://github.com/ltdrdata/ComfyUI-Impact-Subpack",
+      "ref": "b4bf952cde06df01eb3deff27d6dc6a9fc9d464a"
+    }
+  ],
+  "models": [
+    {
+      "category": "checkpoints",
+      "url": "https://huggingface.co/Comfy-Org/sam3.1/resolve/main/checkpoints/sam3.1_multiplex_fp16.safetensors"
+    },
+    {
+      "category": "ultralytics/bbox",
+      "url": "https://huggingface.co/Bingsu/adetailer/resolve/53cc19de382014514d9d4038601d261a7faa9b7b/face_yolov9c.pt",
+      "sha256": "d02fe493c31e1bbc6450f4dc6f1db86a02a59322ff1f6d318da0661d72ddd084"
+    },
+    {
+      "category": "ultralytics/segm",
+      "url": "https://civitai.com/api/download/models/2350456?fileId=2240838",
+      "sha256": "72d3f92565186b3c0c4fa7dfb7dbd8d3fd2e8f968d270c0b266da66c84d53f45",
+      "extract": "ntd11_anime_nsfw_segm_v5-variant1.pt",
+      "extract_sha256": "d04eec2d5b657410c90bc06895634a4d9a67f8fc710852fdc67086f30e0cc900",
+      "optional": true
+    }
+  ],
+  "workflows": []
+}

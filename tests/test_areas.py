@@ -261,8 +261,9 @@ async def test_area_is_only_for_inpaint_and_needs_sam3(monkeypatch, tmp_path):
 def test_check_environment_reports_what_finds_areas():
     report = server._area_report({**SAM3_INFO})
     assert report["sam3"] == "ready"
-    assert report["face"]["url"].endswith("face_yolov9c.pt")
+    assert report["face"]["missing"] and "face_yolov9c.pt" in report["to_install"]
     assert "node UltralyticsDetectorProvider" in report["nsfw"]["missing"]
+    assert "(inside the zip)" in report["to_install"] and "GPL" in report["to_install"]
 
 
 def test_the_guide_offers_area_only_where_it_works():
