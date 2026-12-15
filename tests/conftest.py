@@ -13,6 +13,12 @@ def _only_package(request, monkeypatch, tmp_path_factory):
     """A test module that sets `ONLY_PACKAGE = "<name>"` runs with a models folder
     holding that one package, so its tools need no `package` argument and no ComfyUI
     to tell which model is meant. Modules without it see every shipped package."""
+    from arthouse import server
+
+    # The server keeps its settings and packages once loaded: start every test from
+    # the models folder it sets, not from whatever an earlier module left there.
+    monkeypatch.setattr(server, "_settings", None)
+    monkeypatch.setattr(server, "_packages", None)
     name = getattr(request.module, "ONLY_PACKAGE", None)
     if name is None:
         return

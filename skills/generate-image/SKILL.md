@@ -74,6 +74,12 @@ Rules for the sheet:
   character looks like, take appearance and outfit from there. When it does not, or
   those tools are not available, use only traits you are certain of, and tell the user
   if you are unsure about a character.
+- **A character the model does not know** (no tags for them, a mascot, an original
+  character): a picture of them, when the user has one, is the surest way
+  (`import_image`, then the `character` control below, when `get_guide` lists that
+  kind). Otherwise, where the civitai tools are available, offer a LoRA of that
+  character made for the active image model ("Finding a character" in the civitai
+  skill). Without either, say the result will only be someone alike.
 - **Something should be happening.** Prefer an action to a pose.
 
 Show the sheet to the user only when you had to choose a concept for them in step 2,
@@ -147,6 +153,8 @@ and pass those in `params` only when the guide or the user says so. When `use_fi
 reports a `page` with `suggested` values (the author's recipe), tell the user what the
 page suggests and, if they agree, call `use_file` again with those as `params`: they
 are kept with that file.
+
+### When a render does not come back done
 
 - Status `running`: call `get_generation` with the id until it is done.
 - Status `error` or `failed`: read the message. If changing your inputs can fix it,

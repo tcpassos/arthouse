@@ -11,6 +11,20 @@ video: every result comes with a contact sheet, four frames along the clip and t
 its last frame, large. Judge the clip by it, and say so when something cannot be
 told from still frames.
 
+## Which way
+- **One clip** (up to 5 s on Wan, 10 s on LTX), also one that goes from a start image
+  to an end image: "The loop" below, one `run_workflow`.
+- **Longer, from a video already made** ("go on", "make it longer"): the workflow that
+  continues a video ("The loop", point 5).
+- **Longer than one clip and planned** (a start and an end, a story in several shots,
+  the user's own clips to edit): "A scene of several clips", when `get_guide` says the
+  package makes scenes. Otherwise make the first clip and continue it.
+
+Who is in the video and where comes from its first image (or, with `text_to_video`,
+from the prompt). Do not look for a LoRA of a
+character for the video model: it goes on the image model. A LoRA the user brings for
+the video model goes on it as "Other files for the model" says.
+
 ## Before the first clip
 1. Call `get_guide`. Its "Video" part lists the packages that can make video here.
    When there is none, say that this machine has no video model and stop. When it
@@ -48,11 +62,17 @@ told from still frames.
 When the user wants a video longer than one clip, a story in several shots, or to
 edit a sequence (reorder, cut, retime, put their own videos in), use a scene. Only a
 package that `get_guide` says makes scenes can.
-1. **Images first.** Make the image each shot starts from. For the same character
-   and place across shots, make the first one, then the others with `edit` from it.
-   Show them and agree on them before the scene.
-2. **Lay it out** with `plan_scene`: the package, and the blocks in order. A block
-   to generate has a `prompt`, whole `seconds`, and usually a `start` image.
+1. **Images first.** Make the image each shot starts from, all at the same size. A
+   shot after a cut (another place or framing): follow "The same character or place
+   again" of the generate-image skill. Within one continuous shot, prefer no image
+   after the first: the next block continues the motion. Give it an image only when
+   the shot must arrive somewhere precise; make that one with `edit` (instruct, when
+   `get_guide` lists it) from the first frame, and know that it keeps the place but
+   moves a pose, a gaze or an object little. Show the images and agree on them before
+   the scene.
+2. **Lay it out** with `plan_scene`: `model` (the package), and the blocks in order.
+   A block to generate has a `prompt`, whole `seconds`, and usually a `start` image;
+   `id` and `kind` can be left out for new blocks.
    - Blocks are joined by default (`joined` true): one continuous shot, where a
      block ends exactly on the next block's `start` image. For separate shots, give
      every block after the first `joined: false` (a cut).

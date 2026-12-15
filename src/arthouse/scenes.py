@@ -351,11 +351,35 @@ def result_key(scene: Scene, plan_list: list[dict[str, Any]]) -> str:
 
 # --- changing a scene ------------------------------------------------------------------
 
+def _with_defaults(raw: list[Any]) -> list[Any]:
+    """The blocks with an `id` and a `kind` where the caller left them out: an assistant
+    laying out new blocks need not invent ids, and a block is a clip to generate unless
+    it holds a finished video."""
+    taken = {item.get("id") for item in raw
+             if isinstance(item, dict) and isinstance(item.get("id"), str)}
+    out: list[Any] = []
+    for item in raw:
+        if isinstance(item, dict) and (item.get("id") is None or item.get("kind") is None):
+            item = dict(item)
+            if item.get("id") is None:
+                # Random, so a new block never takes up the clips of one taken off before.
+                new = f"b{secrets.token_hex(3)}"
+                while new in taken:
+                    new = f"b{secrets.token_hex(3)}"
+                item["id"] = new
+                taken.add(new)
+            if item.get("kind") is None:
+                item["kind"] = "video" if item.get("media") else "gen"
+        out.append(item)
+    return out
+
+
 def blocks_from(raw: Any) -> list[Block]:
     if not isinstance(raw, list):
         raise SceneError("`blocks` is a list of blocks")
     if len(raw) > MAX_BLOCKS:
         raise SceneError(f"a scene takes up to {MAX_BLOCKS} blocks")
+    raw = _with_defaults(raw)
     try:
         blocks = [Block.model_validate(item) for item in raw]
     except ValidationError as exc:

@@ -101,5 +101,5 @@ def test_a_preview_shows_what_was_cut_away(tmp_path):
 
 @pytest.mark.asyncio
 async def test_the_guide_lists_cutout():
-    guide = await server.get_guide()
+    guide = await server.get_guide(package="anima")
     assert "- `cutout`:" in guide and "transparent" in guide
