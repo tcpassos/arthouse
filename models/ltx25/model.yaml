@@ -11,28 +11,42 @@
 # The five files in comfyforge.json take 39.7 GB. Lightricks' repository is gated:
 # the account of HF_TOKEN must have accepted its terms on huggingface.co.
 #
-# Measured once on an A40 (14/12/2026): 5 seconds with sound in 193 s, loading the
-# model included. The values below are the template's.
+# Licence: the files in comfyforge.json and the distilled LoRA come from Lightricks'
+# repository, under the LTX-2.x Community License Agreement
+# (https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x). The text encoder is
+# built on Gemma, whose own terms may apply too (not checked). Files from other
+# repositories (GGUF, Civitai) carry their own pages' terms.
+#
+# Measured on an A40 48 GB (15/12/2026, every operation, each rendered and looked
+# at; times include loading the model): 5 seconds at 0.9 MP in 141-186 s, 10 seconds
+# in 203 s; text_to_video 152 s, first_last 162 s, loop 157 s, extend +5 s 182 s;
+# a Civitai LoRA adds about 30 s. Not rendered: 6 of the 8 aspects, 10 seconds
+# outside image_to_video, 0.3 MP, extend on a silent video or near its 30 s / 1664 px
+# limits, fp8/bf16 distilled files, QuantStack's GGUF, and check_same_family against
+# the official int8. The values below are the template's.
 name: ltx25
 title: LTX 2.5
 description: Video with sound (speech, music, effects) from an image or a prompt, up to 10 seconds a call, between two images, in a loop or continued.
-status: experimental
+status: tested
 
 base_models:
   civitai: [LTXV 2.5]
   huggingface: [Lightricks/LTX-2.5]
 
-# Not measured: the int8 model is 21.5 GB and its text encoder 15.4 GB; ComfyUI
-# moves the encoder off the card before sampling.
+# Measured on a 48 GB card: ComfyUI peaks at 21-23 GB for 5 seconds (0.5-1.5 MP),
+# 24 GB for 10 seconds and 23.4 GB with the GGUF Q8; 32 GB leaves room, a 24 GB card
+# is not measured. The five files take 39.7 GB; the volume keeps room for the 8.9 GB
+# distilled LoRA and another 22 GB checkpoint (150 GB on the test pod).
 requirements:
   min_vram_gb: 32
   container_disk_gb: 20
-  volume_gb: 60
+  volume_gb: 80
   comfyforge_config: comfyforge.json
 
 params:
   model: {slot: "384.unet_name", default: ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors}
-  # The template's 0.9 MP (1280x720 at 16:9). More is not measured. Every workflow
+  # The template's 0.9 MP (about 1280x720 at 16:9). Measured on image_to_video: 0.5 MP
+  # (832x576) 119 s, 1.5 MP (1408x1024) 169 s, both clean. Every workflow
   # but extend (which keeps the video's own size) has one node titled "picture size".
   megapixels:
     slot: {class_type: ResizeImageMaskNode, title: picture size, input: resize_type.megapixels}
@@ -44,8 +58,9 @@ params:
   # "dev" (not distilled) checkpoint chosen with use_file, which then runs with the
   # distilled sigmas of the package. Off (and out of the graph) at 0: the package's
   # own model is distilled already. The file is not in comfyforge.json (8.9 GB):
-  # install it with install_file the first time a dev checkpoint is chosen. Not
-  # measured: no public workflow runs dev + this LoRA at the distilled sigmas.
+  # install it with install_file the first time a dev checkpoint is chosen. Measured
+  # with Lightricks' dev int8: at 1 the clip is as clean as the distilled model's
+  # (208 s); at 0 it comes out smeared, so a dev checkpoint needs it.
   speed_lora:
     slot: "420.strength_model"
     default: 0.0
@@ -56,8 +71,8 @@ params:
 
 library:
   # A GGUF quantisation of the transformer (unsloth's, QuantStack's) loads through
-  # city96's node, as in wan22; it replaces the one loader both passes read. Not
-  # rendered yet with LTX 2.5.
+  # city96's node, as in wan22; it replaces the one loader both passes read.
+  # Measured: unsloth's Q8_0 in 236 s, 23.4 GB; a Civitai distilled int8 in 169 s.
   model:
     folder: diffusion_models
     param: model
@@ -99,7 +114,7 @@ operations:
     output: {node: "75", type: video}
   # ComfyUI's LTX-2.5 text-to-video template (the same files), without its prompt
   # enhancer. The proportions come from ComfyUI's ResolutionSelector, the size from
-  # megapixels. Not rendered yet.
+  # megapixels. Measured: 16:9 at 1280x704, 9:16 at 704x1280.
   text_to_video:
     workflow: text_to_video.json
     description: A clip with sound made from the prompt alone, with no image to start from.
@@ -122,8 +137,8 @@ operations:
   # First and last frame as UCHIJ's LTX2.5-first_to_last_frame does it: the two
   # passes of image_to_video, with an LTXVAddGuide at frame 0 and one at the last
   # frame in each (strength 0.7, then 1.0), cropped off before the upscaler and
-  # before decoding. Not rendered yet. If the end "snaps in" early, its first-pass
-  # strength (node 425) is the value to lower.
+  # before decoding. Measured: it moves to the end image without snapping in. If it
+  # ever does, its first-pass strength (node 425) is the value to lower.
   first_last:
     workflow: first_last.json
     description: A clip with sound that starts at one image and ends at another, moving between them.
@@ -143,8 +158,8 @@ operations:
         help: Length of the clip. 24 frames a second.
     output: {node: "75", type: video}
   # first_last with the same image at both ends; the last frame (the image again) is
-  # left out and the sound cut to the same length. Nothing guides the sound, so it
-  # may jump where the clip starts over. Not rendered yet.
+  # left out and the sound cut to the same length. Nothing guides the sound; on the
+  # test clip (wind) it did not jump where the clip starts over.
   loop:
     workflow: loop.json
     description: >-
@@ -165,7 +180,9 @@ operations:
   # new frames after those 17, and the new sound after 17/24 s, are added to the
   # video (a video without sound gets silence under its own frames). The sound is not
   # guided by the video's: where they meet it may change. A size that is not a
-  # multiple of 64 is made a little smaller and scaled back. Not rendered yet.
+  # multiple of 64 is made a little smaller and scaled back. Measured: the picture
+  # continues without a jump; the new sound came much louder than the old (a quiet
+  # clip), with a pause of about 20 ms between them.
   extend:
     workflow: extend.json
     description: >-

@@ -73,7 +73,7 @@ missing and what could carry it.
 | `anima` | Anima | Generate anime-style images from Danbooru tags, with LoRAs | tested | 8 GB |
 | `krea2` | Krea 2 | Generate photos, illustrations and designs from a plain description, with text in the image and style LoRAs | tested | 16 GB (12 GB with `krea2_turbo_nvfp4.safetensors`) |
 | `wan22` | Wan 2.2 | Video from an image, in clips of up to 5 seconds that can be continued clip by clip | tested | 24 GB (ComfyUI peaked near 17 GB on a 48 GB card) |
-| `ltx25` | LTX 2.5 | Video with sound (speech, music, effects) from an image or a prompt, up to 10 seconds a call; between two images, in a loop, or continued | experimental | 32 GB (not measured) |
+| `ltx25` | LTX 2.5 | Video with sound (speech, music, effects) from an image or a prompt, up to 10 seconds a call; between two images, in a loop, or continued | tested | 32 GB (ComfyUI peaked near 24 GB on a 48 GB card) |
 | `video` | Video tools | Smooths, upscales, cuts and joins videos, made here or uploaded | tested | 12 GB (ComfyUI peaked near 11 GB on a 48 GB card) |
 
 A package can name more than one file of its model (`variants` in `model.yaml`), each
@@ -109,7 +109,7 @@ changing a package.
 | `edit` | Change an earlier image with the model that made it: `inpaint` (repaint an area the user marked), `redraw` (the whole image again, starting from it), `upscale`, `expand` (wider or taller, with the new area painted), `cutout` (the subject on a transparent background), or `instruct` (change what a written instruction says, where the package declares how). A package lists the ones it has under `operations` |
 | `play_video` | Show a finished video in the chat with a player (play, frame by frame, 0.25× and 0.5×, loop). The page is [mcp-media](https://github.com/tcpassos/mcp-media). Needs a chat program that shows MCP Apps and arthouse served over HTTP with a public address (`ARTHOUSE_PUBLIC_URL`), which the browser loads the video from. `run_workflow` and `get_generation` send the assistant here only when the chat says it shows MCP Apps |
 | `mark_area` | Show an earlier image in the chat with a brush, for the user to paint the area `inpaint` changes. The page is [mcp-canvas](https://github.com/tcpassos/mcp-canvas). Needs a chat program that shows MCP Apps (Open WebUI does); `canvas_image` and `save_mask` are that page's own tools, hidden from the assistant |
-| `import_image` | Bring in an image arthouse did not make, so `edit` can change it and `render` can follow it: a picture of the user's, chosen on a page in the chat, or an image that is online, by its link (public https addresses only). It is stored without its metadata, at a size the model works at |
+| `import_image` | Bring in an image arthouse did not make, so `edit` can change it and `render` can follow it: a picture of the user's, chosen on a page in the chat, or an image that is online, by its link (public https addresses only). It is stored without its metadata, at a size the model works at (about 1 megapixel on a ComfyUI with only video models, for a video workflow to start from) |
 | `sketch` | Show a blank sheet in the chat with a pen, for the user to draw what the next image should follow (a pose, a layout). `render` then follows the drawing through `control`. Same page and same requirement as `mark_area`; `save_sketch` is the page's own tool |
 | `list_library` | List the files ComfyUI can load for one library kind (models, LoRAs) |
 | `list_generations` | List earlier renders, newest first, to find one by id |

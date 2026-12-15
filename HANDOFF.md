@@ -1121,6 +1121,17 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     `install_file`. `megapixels` ancora no nó "picture size". Proposta e plano do pod:
     `proposta-ltx-fase.md` na pasta do projeto. Nada disso rodou num ComfyUI.
 
+65. **Fase LTX, medida no pod** (15/12/2026, A40 48 GB, arthouse 675a1c5). Os cinco
+    workflows rodaram e foram conferidos (quadros e som): i2v 5 s em 141-186 s, 10 s em
+    203 s, t2v 152 s, first_last 162 s, loop 157 s (fecha, sem estalo no som), extend
+    +5 s 182 s; pico de 21-24 GB no ComfyUI. Checkpoints: int8 destilado do Civitai
+    169 s, GGUF Q8 do unsloth 236 s (23,4 GB), dev oficial com `speed_lora` 1 (o
+    `use_file` ligou pelo nome) 208 s; dev sem a LoRA sai borrado. Fraqueza: no extend
+    o som novo não segue o velho (veio bem mais alto, com ~20 ms de pausa na emenda),
+    escrita no guia. `ltx25` passa a `tested`, volume 80 GB. `import_image` num pod só
+    com vídeo pedia `package`; agora guarda a imagem para o vídeo, como sem pacote de
+    imagem. Vídeos e tabela: `video/testes-ltx/` na pasta do projeto.
+
 ## 6. O que falta
 
 ### Depende de decisão sua
@@ -1172,9 +1183,8 @@ Nada aqui trava o trabalho; são conferências para fazer juntas na próxima vez
 pod de teste subir.
 
 - **Ainda não medido do item 57**: a forma única do `extend_svi` (com um all-in-one),
-  o `ltx25` com LoRA e acima de 5 s, e o all-in-one com a receita da página dele.
-- **Item 64 inteiro** (pod só do LTX, ~150 GB): os quatro workflows novos, um GGUF,
-  um int8 do Civitai e o dev oficial com `speed_lora` 1. Antes, comparar o cabeçalho do
+  e o all-in-one com a receita da página dele.
+- **Do item 64, só o `check_same_family`** (o resto foi medido no item 65): comparar o cabeçalho do
   int8-convrot oficial com o de um bf16/fp8/GGUF: `check_same_family` pede 90% dos
   tensores da referência, e daqui não deu para ler o arquivo oficial (repositório
   fechado).

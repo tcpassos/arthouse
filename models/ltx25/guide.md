@@ -8,16 +8,23 @@
 - `ltx25.first_last`: from `image` to `end_image`, two different pictures of the
   same scene.
 - `ltx25.loop`: starts and ends on the same image, to play over and over. The
-  picture closes; the sound may jump where it starts over, so ask for a steady
-  sound (rain, a room, a hum) or "silence" rather than speech or music.
+  picture closes; nothing guides the sound across the seam, so it may jump. A
+  steady sound (wind) was seen to loop without one: ask for a steady sound (rain,
+  a room, a hum) or "silence" rather than speech or music.
 - `ltx25.extend`: continues a video (24 fps, one made here) from its last frames
   and returns the whole video, `add_seconds` longer (up to 30 s and 1664 px in;
-  a silent video gets sound only where it grows). Run it again for more.
+  a silent video gets sound only where it grows). Run it again for more. The
+  picture continues smoothly, but the new sound does not follow the old one: it
+  can come in louder or different, with a short pause where they meet. Naming the
+  sound that is already there may help (not measured); warn the person when the
+  sound matters (speech that has to go on, music).
 
 Each makes up to 10 seconds, picture and sound together. Show the person each clip
 before going on. A result that comes back "running" is collected with
-`get_generation`. None of these but `image_to_video` has run on a pod yet (5 s in
-about 3 minutes on a 48 GB card): say so if the person asks how long they take.
+`get_generation`, which is the usual case here. On a 48 GB card, with the
+package's own model, 5 seconds take 2 to 3 minutes and 10 seconds about 3.5, the
+model's loading included; a LoRA adds about half a minute, and a GGUF or a dev
+file with its LoRA takes 3.5 to 4 minutes for 5 seconds.
 
 The clip keeps the first image's proportions; `megapixels` sets its size (0.9 by
 default, about 1280x720). `extend` keeps the video's size. `video.interpolate`
@@ -53,5 +60,7 @@ Lightricks' distilled LoRA on it: if `ltx-2.5-22b-distilled-lora-450-bf16.safete
 is not in `loras`, tell the person it is an 8.9 GB download and, if they agree,
 install it with `install_file` (kind `lora`) from
 `https://huggingface.co/Lightricks/LTX-2.5/resolve/main/loras/ltx-2.5-22b-distilled-lora-450-bf16.safetensors`.
-This way of running a dev file is not measured yet. INT4 and W4A8 files
+`use_file` sets `speed_lora` 1 by itself when the file's name or page says dev;
+keep it at 1 while that file is in use. Without the LoRA a dev file comes out
+smeared. INT4 and W4A8 files
 (their own loaders) and files that hold the VAE and text encoder too do not fit.

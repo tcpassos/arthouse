@@ -476,7 +476,7 @@ def _report(gen: Generation, *, with_inputs: bool = False) -> list[Any]:
         summary["error"] = gen.error
     else:
         if gen.operation == IMPORT:
-            summary["next"] = _IMPORT_NEXT
+            summary["next"] = _IMPORT_NEXT if gen.model else _IMPORT_VIDEO_NEXT
         summary["image_path"] = gen.images[0]
         url = _image_url(gen.images[0])
         if url:
@@ -2870,6 +2870,10 @@ IMPORT = "import"
 _IMPORT_NEXT = ("This image was brought in, not rendered: it has no prompt. To change it, "
                 "call `edit` with a full `prompt` describing it as it should be. To make a "
                 "new image that follows it, call `render` with `control`.")
+_IMPORT_VIDEO_NEXT = ("This image was brought in, not rendered, and kept for video: ComfyUI "
+                      "has no image model installed. Pass its generation_id as `image` to a "
+                      "video workflow. `edit` and `render` work on it once an image model is "
+                      "installed.")
 
 
 def _done_generation(generation_id: str, *, editable: bool = False) -> Generation:
@@ -3052,12 +3056,14 @@ async def import_image(url: str | None = None, package: str | None = None) -> Ca
     a page is shown in the chat where the user chooses, pastes or drops a picture of
     their own: call it that way when they want to work from a picture they have, then
     wait for them to say it is there. The image is stored at a size the model works
-    at, with its proportions kept.
+    at, with its proportions kept; when ComfyUI has no image model (a pod with only
+    video), at about 1 megapixel, for a video workflow to start from.
 
     Args:
         url: The https address of the image file itself (PNG, JPEG or WebP), not of a
             page that shows it. Omit to let the user give a file.
         package: The model that will work on it, when get_guide listed more than one.
+            Omit it on a ComfyUI with only video models.
 
     Returns a `generation_id`. With `url` the image is there at once, with a preview.
     Without it, call `get_generation` with that id once the user has given the
@@ -3066,10 +3072,14 @@ async def import_image(url: str | None = None, package: str | None = None) -> Ca
     """
     cfg = settings()
     try:
-        if package is None and not image_packages():
-            # No image model here: the picture is kept for a video workflow to start from.
+        # No image model here (none known, or none installed on a pod that only has
+        # video): the picture is kept for a video workflow to start from.
+        installed = await available() if package is None and image_packages() else None
+        if package is None and (not image_packages() or installed == []):
             model, area = "", IMPORT_AREA
         else:
+            if package is None and installed and len(installed) == 1:
+                package = installed[0]          # so resolve() need not ask ComfyUI again
             pkg, _ = await active_package(package=package)
             width, height = next(iter(pkg.operation(gen_mod.OPERATION).sizes.values()))
             model, area = pkg.name, width * height
@@ -3332,7 +3342,8 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
             allowed = set(generate.params) | {e.param for e in package(source.model).library.values()}
         kept = {k: v for k, v in source.params.items() if allowed is None or k in allowed}
         merged = {**kept, **(params or {})}
-        pkg, _ = await active_package(merged, package=source.model)
+        # An import kept for video (model "") is edited with the image model there is.
+        pkg, _ = await active_package(merged, package=source.model or None)
         if operation == modelpkg.CUTOUT:
             return _report(await _cutout(pkg, source, strength))
         if source.operation == IMPORT and not (prompt or "").strip():
