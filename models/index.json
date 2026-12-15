@@ -433,7 +433,7 @@
       "controls": [],
       "vocabulary": null,
       "requirements": {
-        "min_vram_gb": 32,
+        "min_vram_gb": 28,
         "container_disk_gb": 20,
         "volume_gb": 80
       },
