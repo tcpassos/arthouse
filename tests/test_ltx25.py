@@ -100,6 +100,17 @@ def test_first_last_and_loop_guide_both_ends_in_both_passes(name, end):
     assert _feeds(graph, "340", "video_latent") == ["428", 2]
 
 
+def test_first_last_end_similar_loosens_the_end_guide_in_both_passes():
+    """end similar: the end image guides both passes at 0.52 (measured: its pose and
+    framing, its own details); exact keeps 0.7 then 1.0 and the start guides as they are."""
+    graph = _build("first_last", end="similar")
+    assert (graph["425"]["inputs"]["strength"], graph["428"]["inputs"]["strength"]) == (0.52, 0.52)
+    assert (graph["424"]["inputs"]["strength"], graph["427"]["inputs"]["strength"]) == (0.7, 1.0)
+    graph = _build("first_last", end="exact")
+    assert (graph["425"]["inputs"]["strength"], graph["428"]["inputs"]["strength"]) == (0.7, 1.0)
+    assert "end" not in workflow_mod.inputs_of(_pkg(), "loop")
+
+
 def test_first_last_fits_the_end_image_to_the_first():
     graph = _build("first_last")
     scale = graph["422"]["inputs"]
