@@ -20,12 +20,15 @@ import re
 import sys
 import time
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import unquote, urlsplit
 
 import mcp_canvas
 import mcp_media
 from mcp.server.apps import client_supports_apps
+from mcp.server.elicitation import AcceptedElicitation, CancelledElicitation, DeclinedElicitation
+from mcp.server.mcpserver.resolve import Elicit, Resolve
+from pydantic import Field, create_model
 from mcp.server.mcpserver import Context, Image, MCPServer
 from mcp.server.mcpserver.exceptions import ResourceError
 from mcp.types import CallToolResult, ImageContent, TextContent
@@ -1082,10 +1085,53 @@ def _refuse(problems: list[str], send: dict[str, Any] | None = None,
     return [json.dumps(body, ensure_ascii=False, indent=2)]
 
 
+def _asks_forms(ctx: Context | None) -> bool:
+    """Whether the client can show the person a form (MCP form elicitation)."""
+    try:
+        caps = ctx.client_capabilities if ctx is not None else None
+    except Exception:  # outside a request: tests calling the tool directly
+        return False
+    found = caps.elicitation if caps is not None else None
+    return found is not None and (found.form is not None or found.url is None)
+
+
+def _choices_form(workflow: str | None = None, inputs: dict[str, Any] | None = None,
+                  ctx: Context | None = None) -> Elicit | None:
+    """Before a call that starts a video and leaves out what the package asks the
+    person (quality, pace), a form with those choices, when the client shows forms.
+    The answer reaches run_workflow as `choices`; None asks nothing."""
+    known = _workflows()
+    if workflow not in known or not isinstance(inputs, dict) or not _asks_forms(ctx):
+        return None
+    pkg, name = known[workflow]
+    asked = workflow_mod.to_ask(pkg, name, inputs)
+    if not asked:
+        return None
+    specs = workflow_mod.inputs_of(pkg, name)
+    fields: dict[str, Any] = {}
+    for key, values in asked.items():
+        spec = specs[key]
+        labels = spec.labels or {}
+        fields[key] = (Literal[tuple(values)], Field(
+            default=str(spec.default) if str(spec.default) in values else values[0],
+            title=spec.ask,
+            json_schema_extra={"enumNames": [labels.get(one, one) for one in values]}))
+    return Elicit("How should this video be made?", create_model("VideoChoices", **fields))
+
+
+#: What run_workflow says when the person closed the form without choosing.
+_NO_CHOICE = ("The person closed the form without choosing, so nothing ran. Ask them "
+              "in words, or send the call again with those values in `inputs` (it then "
+              "runs without the form).")
+
+
 @mcp.tool(structured_output=False)
 @_reports_progress
 async def run_workflow(workflow: str | None = None,
                        inputs: dict[str, Any] | None = None,
+                       choices: Annotated[
+                           AcceptedElicitation | DeclinedElicitation | CancelledElicitation
+                           | None, Resolve(_choices_form)] = None,
                        ctx: Context | None = None) -> list[Any]:
     """Run one of the video workflows `get_guide` lists. Read that package's guide first.
 
@@ -1107,6 +1153,14 @@ async def run_workflow(workflow: str | None = None,
                         + ("The workflows: " + ", ".join(known) if known else
                            "No package here has one.")])
     pkg, name = known[workflow]
+    if isinstance(choices, (DeclinedElicitation, CancelledElicitation)):
+        return [json.dumps({"status": "not_run", "reason": _NO_CHOICE}, indent=2)]
+    chosen = choices.data.model_dump() if isinstance(choices, AcceptedElicitation) \
+        and choices.data is not None else {}
+    if chosen and isinstance(inputs, dict):
+        specs = workflow_mod.inputs_of(pkg, name)
+        inputs = {**inputs, **{key: int(value) if specs[key].type == "int" else value
+                               for key, value in chosen.items()}}
     if inputs is None:
         return _refuse([f"put everything {workflow} takes inside `inputs`. Its inputs: "
                         + "; ".join(workflow_mod.describe(key, spec) for key, spec
@@ -1134,6 +1188,9 @@ async def run_workflow(workflow: str | None = None,
             return _refuse(_lacking_lines(pkg, workflow, lacking),
                            install=pkg.name if installable else None)
         notes += _trigger_notes(pkg, values, values.get("prompt"))
+        if chosen:
+            notes.insert(0, "the person chose in the form: " + ", ".join(
+                f"{key} {value}" for key, value in chosen.items()))
         gen = await workflow_mod.start(client, pkg, name, cfg.generations_dir,
                                        values=values, media=media, notes=notes)
         gen = await _finish_workflow_noting(

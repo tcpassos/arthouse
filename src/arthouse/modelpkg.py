@@ -93,6 +93,23 @@ class Bypass(BaseModel):
     input: str
 
 
+class Unless(BaseModel):
+    """A choice that does not go with `param` at `value`."""
+    model_config = ConfigDict(extra="forbid")
+    param: str
+    value: bool | int | float | str
+    #: Why, in one sentence, for the caller who chose it anyway.
+    help: str | None = None
+
+
+class Preset(BaseModel):
+    """What one value of a choice puts in the workflow: other values in other slots,
+    over what the call or the package gave them (a recipe chosen by name)."""
+    model_config = ConfigDict(extra="forbid")
+    slots: dict[str, bool | int | float | str]
+    unless: Unless | None = None
+
+
 class ParamSpec(BaseModel):
     """A tunable value: where it enters the workflow, what it defaults to and what a
     caller may send for it. `generate` params need only `slot` and `default`; the rest
@@ -123,6 +140,14 @@ class ParamSpec(BaseModel):
     cap: Cap | None = None
     #: Take the slot's nodes out of the graph at one value (`nag` at 0, say).
     bypass: Bypass | None = None
+    #: For a param of `allowed` values: what some of them put in other slots. A
+    #: workflow of a package continues a video with the value that made it.
+    sets: dict[str, Preset] | None = None
+    #: The question for the person, when the client can show a form: a call that
+    #: starts a video and leaves this param out asks it first. `labels` name the
+    #: allowed values there.
+    ask: str | None = None
+    labels: dict[str, str] | None = None
 
     @model_validator(mode="after")
     def _consistent(self) -> ParamSpec:
@@ -157,6 +182,13 @@ class ParamSpec(BaseModel):
                 (self.min is not None and value < self.min)
                 or (self.max is not None and value > self.max)):
             raise ValueError(f"default {value!r} is outside 'min' and 'max'")
+        for field in ("sets", "labels"):
+            keys = getattr(self, field)
+            if keys is not None and (not self.allowed
+                                     or not set(keys) <= {str(one) for one in self.allowed}):
+                raise ValueError(f"'{field}' is for a param with 'allowed', keyed by its values")
+        if self.ask is not None and not self.allowed:
+            raise ValueError("'ask' is for a param with 'allowed'")
         if self.type != "video" and (self.max_seconds, self.fps, self.max_side) != (None,) * 3:
             raise ValueError("'max_seconds', 'fps' and 'max_side' are for a param of type video")
         return self
@@ -853,6 +885,13 @@ def _validate_operation(pkg: ModelPackage, op_name: str, op: Operation, graph: d
         for name, param in op.params.items():
             if param.slot is not None:
                 slots.resolve(graph, f"params.{name}", param.slot)
+            for value, preset in (param.sets or {}).items():
+                if preset.unless is not None and preset.unless.param not in {
+                        *pkg.params, *op.params}:
+                    raise slots.SlotError(f"param '{name}' at {value}: 'unless' names no "
+                                          "param of this workflow")
+                for one in preset.slots:
+                    slots.resolve(graph, f"params.{name}", one)
         if op.output is not None:
             for name, param in pkg.params.items():
                 if param.slot is not None:
@@ -872,6 +911,9 @@ def _validate_package_params(pkg: ModelPackage) -> None:
                                "name the param something else")
         if param.slot is None:
             raise PackageError(f"{pkg.name}: param '{name}' needs a 'slot'")
+        if param.sets is not None:
+            raise PackageError(f"{pkg.name}: param '{name}': 'sets' is for a param of a "
+                               "workflow, not of the package")
         if param.cap is not None and (param.cap.param not in pkg.params
                                       or param.type not in ("int", "float")):
             raise PackageError(f"{pkg.name}: param '{name}': 'cap' is for a number, and "

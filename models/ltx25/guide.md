@@ -38,7 +38,7 @@ too. With `first_last`, say how the first picture becomes the second. With
 `extend`, write what happens next, not what already happened.
 
 - What moves and how: "she lifts the cup and blows on it, then looks up".
-- The camera, when it matters: "slow push in", "handheld, following him".
+- The camera, when it matters: "push in", "handheld, following him".
 - Speech, in quotes, with who says it and how: `the man says quietly, "We should
   go."` Keep a line short: a few words a second.
 - Sounds and music: "rain on the window", "a crowd murmurs", "soft piano".

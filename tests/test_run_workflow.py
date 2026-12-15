@@ -304,3 +304,70 @@ async def test_comfyui_silent_after_taking_the_job_keeps_it_running(comfy):
     comfy.state = "done"
     done = json.loads((await server.get_generation(out["generation_id"]))[0])
     assert done["status"] == "done"
+
+
+PACE = MANIFEST.replace(
+    "      seconds: {slot: \"7.value\", default: 5, min: 1, max: 5, help: Up to 5 seconds a call.}\n",
+    "      seconds: {slot: \"7.value\", default: 5, min: 1, max: 5, help: Up to 5 seconds a call.}\n"
+    "      pace:\n"
+    "        default: fast\n"
+    "        allowed: [fast, natural]\n"
+    "        ask: Pace\n"
+    "        labels: {fast: Fast, natural: Natural pace}\n"
+    "        sets: {natural: {slots: {\"5.steps\": 8}}}\n")
+
+
+@pytest.fixture
+def paced(comfy):
+    root = server.settings().models_dir / "clips"
+    (root / "model.yaml").write_text(PACE, encoding="utf-8")
+    server._packages = None
+    return comfy
+
+
+async def _call(inputs, answer=None) -> tuple[dict, list]:
+    """run_workflow through an MCP client; `answer` is what the person does with the
+    form (an ElicitResult), None for a client that shows no forms."""
+    from mcp.client.client import Client
+    asked: list = []
+
+    async def form(context, params):
+        asked.append(params.requested_schema)
+        return answer
+
+    async with Client(server.mcp, **({"elicitation_callback": form} if answer else {})) as client:
+        result = await client.call_tool("run_workflow", {"workflow": "clips.image_to_video",
+                                                         "inputs": inputs})
+    return json.loads(result.content[0].text), asked
+
+
+async def test_a_call_that_starts_a_video_asks_first_and_runs_the_choice(paced):
+    from mcp.types import ElicitResult
+    image = _media()
+    out, asked = await _call({"prompt": "the fox turns", "image": image},
+                             ElicitResult(action="accept", content={"pace": "natural"}))
+    field = asked[0]["properties"]["pace"]
+    assert field["enum"] == ["fast", "natural"] and field["enumNames"] == ["Fast", "Natural pace"]
+    assert field["title"] == "Pace" and field["default"] == "fast"
+    assert out["status"] == "done" and out["params"]["pace"] == "natural"
+    assert paced.graphs[0]["5"]["inputs"]["steps"] == 8
+    assert paced.graphs[0]["4"]["inputs"]["steps"] == 4
+
+
+async def test_a_closed_form_runs_nothing(paced):
+    from mcp.types import ElicitResult
+    for action in ("decline", "cancel"):
+        out, asked = await _call({"prompt": "the fox turns", "image": _media()},
+                                 ElicitResult(action=action))
+        assert asked and out["status"] == "not_run" and "inputs" in out["reason"]
+    assert paced.graphs == []
+
+
+async def test_no_form_when_the_value_is_given_or_the_client_shows_none(paced):
+    from mcp.types import ElicitResult
+    out, asked = await _call({"prompt": "the fox turns", "image": _media(), "pace": "fast"},
+                             ElicitResult(action="accept", content={"pace": "natural"}))
+    assert asked == [] and out["params"]["pace"] == "fast"
+    out, asked = await _call({"prompt": "the fox turns", "image": _media()})
+    assert out["status"] == "done" and out["params"]["pace"] == "fast"
+    assert [g["5"]["inputs"]["steps"] for g in paced.graphs] == [4, 4]

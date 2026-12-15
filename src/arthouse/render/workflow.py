@@ -284,7 +284,7 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
             else:
                 values[key] = gen.id
             continue
-        if given is None and source is not None and key in pkg.params \
+        if given is None and source is not None and (key in pkg.params or spec.sets) \
                 and key in source.params and source.params[key] != spec.default:
             if key in files_of:
                 notes.append(f"{source.id} was made with {source.params[key]}; the file in "
@@ -331,6 +331,12 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
                         notes.append(f"'{item['name']}' is a high-noise LoRA; the single-file "
                                      "checkpoint in use takes only low-noise ones. Left out.")
                 values[key] = keep
+    problems += _preset_problems(pkg, name, specs, inputs, values)
+    # What a chosen preset sets in full is not the call's: not run, not kept.
+    covered = _covered(specs, values)
+    for key in covered:
+        values.pop(key, None)
+    kept = [item for item in kept if item.split()[0] not in covered]
     for key, spec in specs.items():
         cap = spec.cap
         if (cap is not None and isinstance(values.get(key), (int, float))
@@ -350,6 +356,81 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
             send = {"tool": TOOL, "arguments": {"workflow": workflow, "inputs": kept}}
         raise InputProblems(problems, send)
     return values, notes
+
+
+def _slots_of(spec: ParamSpec) -> set[str]:
+    one = spec.slot
+    return set() if one is None else {str(s) for s in (one if isinstance(one, list) else [one])}
+
+
+def preset_of(spec: ParamSpec, value: Any) -> Any:
+    """The Preset one value of a param puts in the workflow, if any."""
+    return (spec.sets or {}).get(str(value))
+
+
+def _covered(specs: dict[str, ParamSpec], values: dict[str, Any]) -> set[str]:
+    """The params every slot of which a chosen preset sets (steps, under motion
+    natural, say)."""
+    found: set[str] = set()
+    for key, spec in specs.items():
+        preset = preset_of(spec, values.get(key))
+        if preset is not None:
+            found |= {other for other, o in specs.items() if other != key
+                      and (mine := _slots_of(o)) and mine <= set(preset.slots)}
+    return found
+
+
+def _preset_problems(pkg: ModelPackage, name: str, specs: dict[str, ParamSpec],
+                     inputs: dict[str, Any], values: dict[str, Any]) -> list[str]:
+    """Why a chosen preset cannot run: a value the call gives for one of its slots, a
+    value it does not go with, or a workflow (a single-file form) without its slots."""
+    problems: list[str] = []
+    graph = pkg.graph(name)
+    for key, spec in specs.items():
+        preset = preset_of(spec, values.get(key))
+        if preset is None:
+            continue
+        mine = set(preset.slots)
+        # A value the call gives that the preset would overwrite; the default (as
+        # a failed call sent again carries it) is no clash.
+        clash = sorted(other for other, o in specs.items()
+                       if other != key and other in inputs and _slots_of(o) & mine
+                       and inputs[other] != o.default)
+        if clash:
+            problems.append(f"{key} {values[key]} sets {', '.join(clash)} itself: leave "
+                            f"{'it' if len(clash) == 1 else 'them'} out, or choose another {key}")
+        unless = preset.unless
+        if unless is not None and values.get(unless.param) == unless.value:
+            line = f"{key} {values[key]} does not go with {unless.param} {unless.value}"
+            problems.append(f"{line}. {unless.help}" if unless.help else line)
+        try:
+            for one in preset.slots:
+                targets(graph, f"params.{key}", one)
+        except slots.SlotError:
+            problems.append(f"{key} {values[key]} is not available with the checkpoint in "
+                            f"use. Choose {spec.default}.")
+    return problems
+
+
+def to_ask(pkg: ModelPackage, name: str, inputs: dict[str, Any]) -> dict[str, list[str]]:
+    """The values to offer the person, by input, for a call that starts a video (one
+    with no video input) and leaves out an input the package asks about. A value whose
+    preset cannot run with the package as it is (the checkpoint in use) is left out,
+    and an input with one value left is not asked."""
+    specs = inputs_of(pkg, name)
+    if any(spec.type == "video" for spec in specs.values()):
+        return {}
+    found: dict[str, list[str]] = {}
+    for key, spec in specs.items():
+        if not spec.ask or key in inputs or not spec.allowed:
+            continue
+        given = {**{other: o.default for other, o in specs.items()},
+                 **{other: v for other, v in inputs.items() if other in specs}}
+        values = [str(one) for one in spec.allowed
+                  if not _preset_problems(pkg, name, specs, inputs, {**given, key: one})]
+        if len(values) > 1:
+            found[key] = values
+    return found
 
 
 def build(pkg: ModelPackage, name: str, values: dict[str, Any],
@@ -376,6 +457,10 @@ def build(pkg: ModelPackage, name: str, values: dict[str, Any],
             where = targets(graph, label, spec, partial=partial)
             slots.apply(graph, where, value)
             found[label.removeprefix("params.")] = (where, value)
+        for key, value in values.items():
+            preset = preset_of(specs[key], value) if key in specs else None
+            for one, set_to in (preset.slots if preset else {}).items():
+                slots.apply(graph, targets(graph, f"params.{key}", one), set_to)
         for key, entry in stacks_of(pkg).items():
             library.apply_stack(graph, entry.insert, values.get(key) or [], partial=partial)
         library.apply_loaders(graph, found, [e for e in pkg.library.values() if e.loaders])
@@ -587,7 +672,9 @@ def expected_seconds(generations_dir: Path, gen: Generation) -> float | None:
                 != (gen.model, gen.workflow, gen.comfyui_url)
                 or _model_files(other) != _model_files(gen)
                 # A larger picture takes far longer: 720 against 480, say.
-                or other.params.get("resolution") != gen.params.get("resolution")):
+                or other.params.get("resolution") != gen.params.get("resolution")
+                # A recipe chosen by name (motion natural, say) takes its own time.
+                or other.params.get("motion") != gen.params.get("motion")):
             continue
         if best is None or other.finished_at > best.finished_at:
             best = other
