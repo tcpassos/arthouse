@@ -1186,6 +1186,19 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
    roupa das fichas é genérica para vários personagens; o negativo não tem efeito com o
    Anima-Turbo em CFG 1.
 
+- **Cenas (linha do tempo), o que ficou para depois da fase 1.** As cenas
+  (`plan_scene`, página `ui://arthouse/timeline`, `scene_server.py`) só valem para o
+  `wan22`. O `ltx25` ficou sem a seção `timeline` porque a montagem (PyAV) só grava
+  imagem: a cena juntada sairia muda e o `ltx25.extend` receberia um trecho sem som.
+  Quando o som for levado junto (mux do áudio em `montage.cut`/`join`), a seção é:
+  `max_seconds: 10`, `fps: 24`, `ops: {image: image_to_video, image_end: first_last,
+  loop: loop, continue: extend, text: text_to_video}`, `carries: last_frames`,
+  `audio: true`, `multi_keyframe: true`. Também falta: cair para `extend` quando o
+  pod não tem os arquivos do SVI; e o trabalho da cena roda num loop de eventos
+  próprio (`asyncio.run` numa thread), então a linha de progresso ao vivo de uma
+  cena e de uma geração do chat ao mesmo tempo disputam o mesmo ouvinte do ComfyUI.
+  A página está só em português.
+
 ### Medidas que esperam um pod
 
 Nada aqui trava o trabalho; são conferências para fazer juntas na próxima vez que um

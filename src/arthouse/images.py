@@ -18,6 +18,7 @@ its preflight and lets any origin read the answer; the key is the whole credenti
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import json
@@ -130,6 +131,10 @@ class Uploads:
         self._open[name] = (key, now + self.LIFETIME)
         return key
 
+    def close(self, name: str) -> None:
+        """Forget the key for `name`: a page that sends one file per key is done with it."""
+        self._open.pop(name, None)
+
     def expects(self, name: str, key: str) -> bool:
         found = self._open.get(name)
         return (found is not None and found[1] > time.monotonic()
@@ -201,7 +206,9 @@ class ImageRoute:
             if not message.get("more_body"):
                 break
         try:
-            return self._told(200, self.uploads.store(name, bytes(body)))
+            # Off the event loop: storing a video means decoding and encoding it.
+            answer = await asyncio.to_thread(self.uploads.store, name, bytes(body))
+            return self._told(200, answer)
         except UploadRefused as exc:
             return self._told(422, {"error": str(exc)})
 

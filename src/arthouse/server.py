@@ -672,6 +672,8 @@ async def _video_lines() -> list[str]:
         if ready:
             line = (f"- `{name}`: {pkg.description or pkg.title or name} "
                     f'Read `get_guide(package="{name}")` before using it.')
+            if pkg.timeline:
+                line += " It makes scenes of several clips (`plan_scene`)."
             others = [w for w in pkg.workflows() if w not in ready
                       and states is not None and _lacks_package_files(pkg, states[f"{name}.{w}"])]
             if others and _install_unavailable() is None and not _installing(pkg):
@@ -718,6 +720,12 @@ async def _video_guide(pkg: ModelPackage) -> str:
         lines += [f"Model file in use: {', '.join(files)}.", ""]
     lines += ["Run a workflow with `run_workflow`. A result that comes back \"running\" is "
               "collected with `get_generation`.", ""]
+    if pkg.timeline:
+        tl = pkg.timeline
+        lines += [f"Scenes: `plan_scene` with model `{pkg.name}` lays out several clips of up "
+                  f"to {tl.max_seconds:g} s each"
+                  + (", each able to end on an image" if tl.end_frame else "")
+                  + (", with sound" if tl.audio else "") + ".", ""]
     for name, op in pkg.workflows().items():
         full = f"{pkg.name}.{name}"
         lines += [f"## `{full}`"]
@@ -899,6 +907,11 @@ def _profiled(pkg: ModelPackage) -> ModelPackage:
     return pkg
 
 
+#: Generations arthouse makes for itself (a scene's cut clips and still frames): kept
+#: so workflows can take them, never offered as the user's recent media.
+INTERNAL_OPERATIONS = frozenset({"clip", "frame"})
+
+
 def _recent_media(kind: str) -> list[str]:
     """The ids of the finished images or videos, newest first."""
     cfg = settings()
@@ -906,7 +919,8 @@ def _recent_media(kind: str) -> list[str]:
     found = []
     for row in page:
         gen = gen_mod.load_generation(cfg.generations_dir, row["generation_id"])
-        if gen and gen.status == "done" and gen.images and workflow_mod.kind_of(gen) == kind:
+        if (gen and gen.status == "done" and gen.images and workflow_mod.kind_of(gen) == kind
+                and gen.operation not in INTERNAL_OPERATIONS):
             found.append(gen.id)
     return found
 
@@ -3287,8 +3301,17 @@ def _take_import(import_id: str, data: bytes) -> dict[str, Any]:
 
 #: The pictures the image route is waiting for (see `images.Uploads`): a page sends
 #: its picture there when the chat program lets it, and to `save_picture` when not.
-uploads = images.Uploads(lambda name, data: _take_import(Path(name).stem, data),
-                         imports.MAX_BYTES)
+def _take_upload(name: str, data: bytes) -> dict[str, Any]:
+    """A file a page sent: a picture for `import_image`, or one dropped on the scene editor."""
+    if name.startswith("scene-"):
+        from arthouse import scene_server
+        return scene_server.take_upload(name, data)
+    if len(data) > imports.MAX_BYTES:
+        raise images.UploadRefused(f"the file is larger than {imports.MAX_BYTES // 2**20} MB")
+    return _take_import(Path(name).stem, data)
+
+
+uploads = images.Uploads(_take_upload, 64 * 1024 * 1024)
 
 
 @mcp.tool(meta={"ui": {"visibility": ["app"]}}, structured_output=False)
@@ -3548,6 +3571,22 @@ def _let_the_player_load(public_url: str) -> None:
         mcp._resource_manager._resources[PLAYER_URI].meta = mcp_media.resource_meta([public_url])
 
 
+def _let_the_editor_load(public_url: str) -> None:
+    """The scene editor loads videos and pictures from arthouse's public address and
+    sends the files the user drops there."""
+    if public_url:
+        parts = urlsplit(public_url)
+        origin = f"{parts.scheme}://{parts.netloc}"
+        mcp._resource_manager._resources[scene_server.PAGE_URI].meta = {
+            "ui": {"csp": {"resourceDomains": [origin], "connectDomains": [origin]}}}
+
+
+# Run as `python -m arthouse.server` this module is `__main__`: the scene module must
+# find this one, not load a second copy with an `mcp` of its own.
+sys.modules.setdefault("arthouse.server", sys.modules[__name__])
+from arthouse import scene_server  # noqa: E402  (registers the scene tools on `mcp`)
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, stream=sys.stderr,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -3566,6 +3605,7 @@ def main() -> None:
             connection.normalize(cfg.public_url)
         _let_the_page_send(cfg.public_url)
         _let_the_player_load(cfg.public_url)
+        _let_the_editor_load(cfg.public_url)
         app = http.build_app(mcp, host=cfg.http_host, token=cfg.http_token,
                              images_dir=cfg.images_dir, uploads=uploads)
     except http.HttpConfigError as exc:
