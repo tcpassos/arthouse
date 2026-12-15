@@ -200,13 +200,17 @@ body{margin:0;background:transparent;color:var(--ink);font:15px/1.55 system-ui,-
 {
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+/* addresses from the server go into the page only as http(s), blob, same-host paths or image/video data */
+const okUrl=u=>{u=String(u||'');return /^(https?:|blob:|data:(image|video)\/)/i.test(u)||/^\/(?![\/\\])/.test(u)?u:''};
+const U=u=>esc(okUrl(u));
+const CU=u=>okUrl(u).replace(/["'()\\\s<>]/g,c=>'%'+c.charCodeAt(0).toString(16).padStart(2,'0'));
 let MODEL={label:'',size:'',fps:16,maxSecs:5,caps:{endFrame:true,loop:true,cont:true,text:false}};
 let FPS=16,MAXG=5;const GAP=12;
 const COL={video:'var(--cv)',prompt:'var(--cp)',image:'var(--ci)'};
 /* words: Portuguese when the chat is in Portuguese, English otherwise */
 let LANG='en';const Lg=(pt,en)=>LANG==='pt'?pt:en;
 const NAME={get video(){return Lg('Vídeo','Video')},get prompt(){return 'Prompt'},get image(){return Lg('Imagem e prompt','Image and prompt')}};
-let MEDIA={};
+let MEDIA=Object.create(null);
 const thumb=id=>{const m=MEDIA[id];return !m?'':m.k==='img'?m.src:(m.img||'')};
 let uid=1;const newId=()=>'b'+Date.now().toString(36).slice(-4)+Math.random().toString(36).slice(2,6);window.__B=()=>B;
 let B=[];
@@ -284,24 +288,24 @@ function at(t){let a=0;for(let i=0;i<B.length;i++){const L=len(B[i]);if(t<a+L)re
 
 function draw(full=true,seek=true){
  CH=changedList();
- $('meta').innerHTML=[MODEL.label,MODEL.size,fs(total())+' s'].filter(Boolean).map(x=>`<span>${x}</span>`).join('');
+ $('meta').innerHTML=[MODEL.label,MODEL.size,fs(total())+' s'].filter(Boolean).map(x=>`<span>${esc(x)}</span>`).join('');
  $('undo').disabled=!hist.length;$('redo').disabled=!fut.length;
  lane();if(full)inspector();monitor(seek);foot();
 }
 function blockHTML(b,x,px,extra){
   const i=B.indexOf(b),st=state(i);
   const v=b.type==='video'?null:shownTake(b),shown=b.type==='video'||(v&&['ok','stale','run','wait','fail'].includes(st));
-  const pr=(SVB(b.id)||{}).progress,pct=pr&&pr.percent!=null?pr.percent:0;
+  const pr=(SVB(b.id)||{}).progress,pct=pr&&pr.percent!=null?Math.round(Number(pr.percent))||0:0;
   const film=b.type==='video'?MEDIA[b.m].img:shown?v.thumb:b.type==='image'?MEDIA[b.m].src:'';
   const title=b.type==='video'?MEDIA[b.m].name:(b.text?short(b.text,60):(b.type==='image'?Lg('Imagem sem prompt','Image without a prompt'):Lg('Prompt vazio','Empty prompt')));
   const sub=b.type==='video'?`${Lg('Vídeo','Video')}, ${fs(len(b))} s${b.in>0||b.out<MEDIA[b.m].len?Lg(', cortado',', trimmed'):''}`:
    st==='run'?`${Lg('Gerando','Generating')}, ${pct}%`:st==='wait'?Lg('Na fila','Queued'):st==='fail'?Lg('Falhou; gerar de novo','Failed; generate again'):st==='invalid'?Lg('Precisa de imagem inicial','Needs a start image'):st==='none'?`${b.secs} s, ${Lg('ainda sem vídeo','no video yet')}`:st==='stale'?Lg('Mudou, gerar de novo','Changed; generate again'):`${b.secs} s`;
-  return `<div class="blk ${b.type}${shown?'':' raw'}${st==='stale'?' stale':''}${S.sel===b.id?' sel':''}${S.drag?'':' anim'}${extra}" style="left:${x}px;width:${px-3}px" data-b="${b.id}" tabindex="0" role="button" aria-pressed="${S.sel===b.id}" aria-label="${Lg('Bloco','Block')} ${i+1}, ${NAME[b.type]}: ${esc(title)}">
-   <div class="film" style="${film?`background-image:url(${film})`:''}"></div><div class="shade"></div><div class="bar"></div>
+  return `<div class="blk ${b.type}${shown?'':' raw'}${st==='stale'?' stale':''}${S.sel===b.id?' sel':''}${S.drag?'':' anim'}${extra}" style="left:${x}px;width:${px-3}px" data-b="${esc(b.id)}" tabindex="0" role="button" aria-pressed="${S.sel===b.id}" aria-label="${Lg('Bloco','Block')} ${i+1}, ${NAME[b.type]}: ${esc(title)}">
+   <div class="film" style="${film?`background-image:url(&quot;${esc(CU(film))}&quot;)`:''}"></div><div class="shade"></div><div class="bar"></div>
    ${st==='run'?`<div class="fill" style="width:${pct}%"></div>`:''}
-   ${b.type==='image'&&shown?`<img class="badge" src="${MEDIA[b.m].src}" alt="">`:''}
+   ${b.type==='image'&&shown?`<img class="badge" src="${U(MEDIA[b.m].src)}" alt="">`:''}
    <span class="num">${i+1}</span>${b.type==='prompt'&&!shown&&!b.end?'<svg class="ticon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>':''}
-   ${b.type!=='video'&&b.end&&MODEL.caps.endFrame&&MEDIA[b.end]?(px<90?`<i class="enddot" title="${Lg('Termina numa imagem','Ends on an image')}"></i>`:`${px>170&&!shown?`<span class="endtag">${Lg('termina em','ends on')}</span>`:''}<img class="endimg" src="${MEDIA[b.end].src}" alt="">`):''}
+   ${b.type!=='video'&&b.end&&MODEL.caps.endFrame&&MEDIA[b.end]?(px<90?`<i class="enddot" title="${Lg('Termina numa imagem','Ends on an image')}"></i>`:`${px>170&&!shown?`<span class="endtag">${Lg('termina em','ends on')}</span>`:''}<img class="endimg" src="${U(MEDIA[b.end].src)}" alt="">`):''}
    ${S.target&&S.target.id===b.id?`<div class="tg"><span class="${S.target.w==='start'?'on':''}">${Lg('Início','Start')}</span><span class="${S.target.w==='end'?'on':''}">${MODEL.caps.endFrame?Lg('Fim','End'):Lg('Sem fim','No end')}</span></div>`:''}
    <div class="lb"><b>${esc(title)}</b><span>${sub}</span></div>
    ${b.type==='video'?'<div class="eg l" data-e="l"></div>':''}<div class="eg r" data-e="r"></div></div>`;
@@ -327,7 +331,7 @@ function lane(){
  const narrow=W<520,tw=B.length?(narrow?44:Math.min(Math.max(110,W-end-4),190)):W;
  h+=`<button type="button" class="tail" style="left:${end+(B.length?6:0)}px;width:${tw}px" data-add="${B.length}" aria-label="${Lg('Adicionar no fim','Add at the end')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>${narrow&&B.length?'':B.length?Lg('Adicionar ou soltar aqui','Add or drop here'):Lg('Arraste uma imagem ou um vídeo, ou clique','Drag an image or a video here, or click')}</button>`;
  h+=`<div class="phd" id="phd" style="height:${84+28+6}px;top:-28px"></div>`;
- const fb=document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#lane [data-b],#lane [data-seam],#lane [data-add]');const fk=fb?(fb.dataset.b?`[data-b="${fb.dataset.b}"]`:fb.dataset.seam?`[data-seam="${fb.dataset.seam}"]`:`[data-add="${fb.dataset.add}"]`):null;
+ const fb=document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#lane [data-b],#lane [data-seam],#lane [data-add]');const fk=fb?(fb.dataset.b?`[data-b="${CSS.escape(fb.dataset.b)}"]`:fb.dataset.seam?`[data-seam="${fb.dataset.seam}"]`:`[data-add="${fb.dataset.add}"]`):null;
  // Only when it changes: a poll that rewrites the same lane would drop a click on it.
  if(h!==L._h){L.innerHTML=L._h=h}
  if(fk){const n=L.querySelector(fk);n&&n.focus()}
@@ -342,13 +346,13 @@ const XI='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="cu
 function wells(i){
  const b=B[i],pl=plan(i),n=B[i+1];
  let st;
- if(b.type==='image')st=`<button type="button" class="wb has" data-w="start" aria-label="${Lg('Trocar a imagem inicial','Change the start image')}"><img src="${MEDIA[b.m].src}" alt=""><em>${esc(MEDIA[b.m].name||Lg('Imagem','Image'))}<small>${Lg('clique para trocar','click to change')}</small></em><span role="button" tabindex="0" class="wx" data-x="start" aria-label="${Lg('Tirar a imagem inicial','Remove the start image')}">${XI}</span></button>`;
+ if(b.type==='image')st=`<button type="button" class="wb has" data-w="start" aria-label="${Lg('Trocar a imagem inicial','Change the start image')}"><img src="${U(MEDIA[b.m].src)}" alt=""><em>${esc(MEDIA[b.m].name||Lg('Imagem','Image'))}<small>${Lg('clique para trocar','click to change')}</small></em><span role="button" tabindex="0" class="wx" data-x="start" aria-label="${Lg('Tirar a imagem inicial','Remove the start image')}">${XI}</span></button>`;
  else if(pl.start==='cont')st=`<button type="button" class="wb" data-w="start" aria-label="${Lg('Pôr uma imagem inicial','Add a start image')}"><em style="font-style:normal">${Lg('Continua do bloco','Continues from block')} ${i}<br><small style="color:var(--mu)">${Lg('ou clique para pôr uma imagem','or click to add an image')}</small></em></button>`;
  else st=`<button type="button" class="wb" data-w="start">${PLUS}${Lg('Imagem inicial','Start image')}</button>`;
  let en;
  if(!MODEL.caps.endFrame)en=`<button type="button" class="wb off" data-w="end" aria-disabled="true">${Lg(`${esc(MODEL.label)} não aceita imagem final`,`${esc(MODEL.label)} takes no end image`)}</button>`;
- else if(pl.end==='own')en=`<button type="button" class="wb has" data-w="end" aria-label="${Lg('Trocar a imagem final','Change the end image')}"><img src="${MEDIA[b.end].src}" alt=""><em>${esc(MEDIA[b.end].name||Lg('Imagem','Image'))}<small>${Lg('clique para trocar','click to change')}</small></em><span role="button" tabindex="0" class="wx" data-x="end" aria-label="${Lg('Tirar a imagem final','Remove the end image')}">${XI}</span></button>`;
- else if(pl.end==='img'||pl.end==='vid')en=`<div class="wb has info" data-w="end"><img src="${thumb(n.m)}" alt=""><em>${pl.end==='img'?Lg(`Imagem do bloco ${i+2}`,`Image of block ${i+2}`):Lg(`1º quadro do bloco ${i+2}`,`First frame of block ${i+2}`)}<small>${Lg('emenda contínua','continuous seam')}</small></em></div>`;
+ else if(pl.end==='own')en=`<button type="button" class="wb has" data-w="end" aria-label="${Lg('Trocar a imagem final','Change the end image')}"><img src="${U(MEDIA[b.end].src)}" alt=""><em>${esc(MEDIA[b.end].name||Lg('Imagem','Image'))}<small>${Lg('clique para trocar','click to change')}</small></em><span role="button" tabindex="0" class="wx" data-x="end" aria-label="${Lg('Tirar a imagem final','Remove the end image')}">${XI}</span></button>`;
+ else if(pl.end==='img'||pl.end==='vid')en=`<div class="wb has info" data-w="end"><img src="${U(thumb(n.m))}" alt=""><em>${pl.end==='img'?Lg(`Imagem do bloco ${i+2}`,`Image of block ${i+2}`):Lg(`1º quadro do bloco ${i+2}`,`First frame of block ${i+2}`)}<small>${Lg('emenda contínua','continuous seam')}</small></em></div>`;
  else en=`<button type="button" class="wb" data-w="end">${PLUS}${Lg('Imagem final','End image')}</button>`;
  return `<div class="wells"><div class="well"><span class="lab">${Lg('Início','Start')}</span>${st}</div><span class="arr" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span><div class="well"><span class="lab">${Lg('Fim','End')}</span>${en}</div></div>${pl.end==='own'?`<button type="button" class="lk" id="ownblk">${Lg('Transformar a imagem final em bloco próprio','Turn the end image into a block of its own')}</button>`:''}`;
 }
@@ -373,8 +377,8 @@ function inspector(){
    ${B[i-1]&&!b.cut&&B[i-1].type!=='video'?`<p class="how">${Lg('O bloco anterior termina no primeiro quadro deste vídeo.','The block before ends on the first frame of this video.')}</p>`:''}`;
  } else {
   const tk=takesOf(b),cur=shownTake(b);
-  const vh=tk.length?`<div class="vers" role="group" aria-label="${Lg('Versões','Versions')}">${tk.length<2?'':`<span class="lab" style="margin:0 2px 0 0">${Lg('Versões','Versions')}</span>`+tk.map((x,j)=>`<button type="button" class="ver" data-v="${j}" aria-pressed="${x===cur}" aria-label="${Lg('Versão','Version')} ${j+1}" title="${Lg('Versão','Version')} ${j+1}${x.current?'':Lg(' (feita antes de mudanças)',' (made before changes)')}"><img src="${x.thumb||''}" alt=""></button>`).join('')}${st==='ok'?'<button type="button" class="b2 sm" id="again" title="'+Lg('Gera de novo com as mesmas configurações; a atual fica guardada','Generates again with the same settings; the current one is kept')+'"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-1px;margin-right:4px"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>'+Lg('Gerar outra versão','Generate another version')+'</button>':''}</div>`:'';
-  el.innerHTML=`${head.replace('<button class="ib" id="del"',vh+'<button class="ib" id="del"')}
+  const vh=tk.length?`<div class="vers" role="group" aria-label="${Lg('Versões','Versions')}">${tk.length<2?'':`<span class="lab" style="margin:0 2px 0 0">${Lg('Versões','Versions')}</span>`+tk.map((x,j)=>`<button type="button" class="ver" data-v="${j}" aria-pressed="${x===cur}" aria-label="${Lg('Versão','Version')} ${j+1}" title="${Lg('Versão','Version')} ${j+1}${x.current?'':Lg(' (feita antes de mudanças)',' (made before changes)')}"><img src="${U(x.thumb)}" alt=""></button>`).join('')}${st==='ok'?'<button type="button" class="b2 sm" id="again" title="'+Lg('Gera de novo com as mesmas configurações; a atual fica guardada','Generates again with the same settings; the current one is kept')+'"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-1px;margin-right:4px"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>'+Lg('Gerar outra versão','Generate another version')+'</button>':''}</div>`:'';
+  el.innerHTML=`${head.replace('<button class="ib" id="del"',()=>vh+'<button class="ib" id="del"')}
    ${wells(i)}
    <div><label class="lab" for="tx">${Lg('O que acontece','What happens')}</label><textarea id="tx">${esc(b.text)}</textarea></div>
    <p class="how">${sentence(i)} ${b.secs} s.</p>
@@ -412,7 +416,7 @@ function monitor(force){
  const {i,off}=at(S.t),b=B[i],st=state(i);
  let src=null,from=0;
  if(b.type==='video'){src=MEDIA[b.m].src;from=b.in}else{const vv=shownTake(b);if(vv)src=vv.url}
- const key=b.id+'|'+(src||'none')+'|'+st;
+ src=okUrl(src)||null;const key=b.id+'|'+(src||'none')+'|'+st;
  if(src){
   if(v.getAttribute('src')!==src)v.setAttribute('src',src);
   const want=Math.min(from+off,Math.max(0,(isFinite(v.duration)?v.duration:from+off+.05)-.05));
@@ -421,7 +425,7 @@ function monitor(force){
   if(S.playing&&v.paused&&!v.ended)v.play().catch(()=>{});if(!S.playing&&!v.paused)v.pause();
  } else {
   v.pause();v.style.visibility='hidden';
-  if(key!==lastShown)ov.innerHTML=b.type==='image'?`<img class="still" src="${MEDIA[b.m].src}" alt=""><div class="card on"><b>${st==='run'?Lg('Gerando','Generating'):Lg('Ainda sem vídeo','No video yet')}</b>${esc(short(b.text,90))}</div>`:`<div class="card"><b>${st==='run'?Lg('Gerando','Generating'):Lg('Ainda sem vídeo','No video yet')}</b>${esc(short(b.text,90))}</div>`;
+  if(key!==lastShown)ov.innerHTML=b.type==='image'?`<img class="still" src="${U(MEDIA[b.m].src)}" alt=""><div class="card on"><b>${st==='run'?Lg('Gerando','Generating'):Lg('Ainda sem vídeo','No video yet')}</b>${esc(short(b.text,90))}</div>`:`<div class="card"><b>${st==='run'?Lg('Gerando','Generating'):Lg('Ainda sem vídeo','No video yet')}</b>${esc(short(b.text,90))}</div>`;
  }
  lastShown=key;placeHead();
 }
@@ -442,7 +446,7 @@ function foot(){
  if(!SCENE.id){st.innerHTML=Lg('Abrindo a cena...','Opening the scene...');c.textContent=Lg('Gerar','Generate');c.disabled=true;return}
  const run=B.findIndex((b,i)=>state(i)==='run'),waiting=B.filter((b,i)=>state(i)==='wait').length;
  if(SV&&SV.generating){
-  const pr=run>=0?(SVB(B[run].id)||{}).progress:null,pct=pr&&pr.percent!=null?pr.percent:0;
+  const pr=run>=0?(SVB(B[run].id)||{}).progress:null,pct=pr&&pr.percent!=null?Math.round(Number(pr.percent))||0:0;
   st.innerHTML=(SV.stopping?Lg('<b>Parando.</b>','<b>Stopping.</b>'):run>=0?Lg(`<b>Gerando o bloco ${run+1}</b>${waiting?`, depois mais ${waiting}`:''}. Pode seguir a conversa.`,`<b>Generating block ${run+1}</b>${waiting?`, then ${waiting} more`:''}. You can carry on chatting.`):Lg('<b>Na fila do ComfyUI.</b>','<b>Queued in ComfyUI.</b>'))+RF()+`<div class="pg"><i style="width:${pct}%"></i></div>`;bindRF();
   c.textContent=Lg('Parar','Stop');c.className='b1 ghostb';c.disabled=busy||SV.stopping;c.onclick=()=>act({action:'stop'});return}
  if(SV&&SV.joining){st.innerHTML=Lg('<b>Juntando os blocos</b> num vídeo só.','<b>Joining the blocks</b> into one video.')+RF()+'<div class="pg"><i style="width:60%"></i></div>';bindRF();c.textContent=Lg('Juntando...','Joining...');c.disabled=true;return}
@@ -462,9 +466,9 @@ function foot(){
 }
 
 /* talking to the server */
-function toMedia(x){return {k:x.kind==='image'?'img':'vid',src:x.url||'',img:x.thumb||'',len:x.seconds||5,name:x.name||''}}
-function fromServer(v){return v.blocks.map(x=>x.kind==='video'?{id:x.id,type:'video',m:x.media,in:x.cut_in||0,out:x.cut_out!=null?x.cut_out:((MEDIA[x.media]||{}).len||5),cut:!x.joined}:
- {id:x.id,type:x.start?'image':'prompt',...(x.start?{m:x.start}:{}),...(x.end?{end:x.end}:{}),text:x.prompt||'',secs:x.seconds,cut:!x.joined})}
+function toMedia(x){return {k:x.kind==='image'?'img':'vid',src:x.url||'',img:x.thumb||'',len:Number(x.seconds)||5,name:x.name||''}}
+function fromServer(v){return v.blocks.map(x=>x.kind==='video'?{id:x.id,type:'video',m:x.media,in:Number(x.cut_in)||0,out:x.cut_out!=null?Number(x.cut_out):((MEDIA[x.media]||{}).len||5),cut:!x.joined}:
+ {id:x.id,type:x.start?'image':'prompt',...(x.start?{m:x.start}:{}),...(x.end?{end:x.end}:{}),text:x.prompt||'',secs:Number(x.seconds)||1,cut:!x.joined})}
 function toServer(){return B.map((b,i)=>b.type==='video'?{id:b.id,kind:'video',media:b.m,cut_in:b.in,cut_out:Math.abs(b.out-((MEDIA[b.m]||{}).len||0))<0.01?null:b.out,joined:!b.cut||i===0}:
  {id:b.id,kind:'gen',start:b.type==='image'?b.m:null,end:b.end||null,prompt:b.text||'',seconds:b.secs,joined:!b.cut||i===0})}
 function apply(v,replace){
@@ -479,7 +483,7 @@ function apply(v,replace){
  RECENT=v.recent||[];
  $('ttl').textContent=v.title||Lg('Cena','Scene');
  for(const x of v.blocks)for(const [id,k] of [[x.media,'vid'],[x.start,'img'],[x.end,'img']])
-  if(id&&!MEDIA[id])MEDIA[id]={k,src:'',img:'',len:x.cut_out||5,name:Lg('Mídia que não existe mais','Media that no longer exists')};
+  if(id&&!MEDIA[id])MEDIA[id]={k,src:'',img:'',len:Number(x.cut_out)||5,name:Lg('Mídia que não existe mais','Media that no longer exists')};
  const fresh=fromServer(v);
  let replaced=false;
  if(replace||!wasDirty){if(JSON.stringify(fresh)!==JSON.stringify(B)){B=JSON.parse(JSON.stringify(fresh));replaced=true}if(replace)PK={}}
@@ -514,13 +518,13 @@ async function act(extra){
   if(SV&&Object.keys(PK).length)args.picks=PK;
   const r=await host.callTool('scene_edit',args),data=parse(r);
   if(r&&r.isError||data.error){
-   if(data.outdated){busy=false;await reload();flash(Lg('A cena mudou pela conversa; mostrei a versão nova.','The scene changed in the chat; showing the new version.'))}
+   if(data.outdated){await reload();flash(Lg('A cena mudou pela conversa; mostrei a versão nova.','The scene changed in the chat; showing the new version.'))}
    else flash(data.error||Lg('Não deu certo.','That did not work.'))}
   else {apply(data,true);if(extra.action==='join')flash(Lg('Juntando os blocos; o vídeo aparece aqui quando ficar pronto.','Joining the blocks; the video shows up here when it is ready.'))}
  }catch(e){flash(Lg('Não consegui falar com o arthouse: ','Could not reach arthouse: ')+(e.message||e))}
  busy=false;foot();
 }
-function openLink(url){if(!url)return;host.request('ui/open-link',{url}).catch(()=>window.open(url,'_blank'))}
+function openLink(url){url=okUrl(url);if(!/^https?:/i.test(url))return;host.request('ui/open-link',{url}).catch(()=>window.open(url,'_blank','noopener'))}
 
 /* pointer on the lane: click selects and moves the playhead, drag reorders, edges resize */
 const lane$=$('lane');
@@ -578,10 +582,10 @@ let popCtx=null;
 function openPop(anchor,ctx){
  opener=anchor;popCtx=ctx;if(anchor.classList&&anchor.classList.contains('sp'))anchor.setAttribute('aria-expanded','true');const p=$('pop'),ed=$('ed').getBoundingClientRect(),a=anchor.getBoundingClientRect();
  const order=[...RECENT,...Object.keys(MEDIA).filter(k=>!RECENT.includes(k))];const imgs=order.filter(k=>MEDIA[k]&&MEDIA[k].k==='img').slice(0,12).map(k=>[k,MEDIA[k]]),vids=order.filter(k=>MEDIA[k]&&MEDIA[k].k==='vid').slice(0,8).map(k=>[k,MEDIA[k]]);
- p.innerHTML=(ctx.swap||ctx.well)?`<span class="t">${ctx.well==='start'?Lg('Imagem inicial','Start image'):ctx.well==='end'?Lg('Imagem final','End image'):Lg('Trocar a imagem','Change the image')}</span><div class="row">${imgs.map(([k,m])=>`<button type="button" data-pm="${k}" aria-label="${esc(m.name)}"><img src="${m.src}" alt=""></button>`).join('')}</div><button class="file" type="button" data-pf>${Lg('Escolher do computador','Choose from your computer')}</button>`:
+ p.innerHTML=(ctx.swap||ctx.well)?`<span class="t">${ctx.well==='start'?Lg('Imagem inicial','Start image'):ctx.well==='end'?Lg('Imagem final','End image'):Lg('Trocar a imagem','Change the image')}</span><div class="row">${imgs.map(([k,m])=>`<button type="button" data-pm="${esc(k)}" aria-label="${esc(m.name)}"><img src="${U(m.src)}" alt=""></button>`).join('')}</div><button class="file" type="button" data-pf>${Lg('Escolher do computador','Choose from your computer')}</button>`:
   `<button class="pr" type="button" data-pp><i></i>${Lg('Prompt sem imagem','Prompt without an image')}</button>
-   <span class="t">${Lg('Imagem da conversa, com prompt','Image from the chat, with a prompt')}</span><div class="row">${imgs.map(([k,m])=>`<button type="button" data-pm="${k}" aria-label="${esc(m.name)}"><img src="${m.src}" alt=""></button>`).join('')}</div>
-   <span class="t">${Lg('Vídeo da conversa','Video from the chat')}</span><div class="row">${vids.map(([k,m])=>`<button type="button" data-pm="${k}" aria-label="${esc(m.name)}"><img src="${m.img}" alt=""><small>${fs(m.len)} s</small></button>`).join('')}</div>
+   <span class="t">${Lg('Imagem da conversa, com prompt','Image from the chat, with a prompt')}</span><div class="row">${imgs.map(([k,m])=>`<button type="button" data-pm="${esc(k)}" aria-label="${esc(m.name)}"><img src="${U(m.src)}" alt=""></button>`).join('')}</div>
+   <span class="t">${Lg('Vídeo da conversa','Video from the chat')}</span><div class="row">${vids.map(([k,m])=>`<button type="button" data-pm="${esc(k)}" aria-label="${esc(m.name)}"><img src="${U(m.img)}" alt=""><small>${fs(m.len)} s</small></button>`).join('')}</div>
    <button class="file" type="button" data-pf>${Lg('Escolher do computador','Choose from your computer')}</button>`;
  p.hidden=false;
  const left=Math.min(Math.max(8,a.left-ed.left+a.width/2-150),ed.width-308);

@@ -180,11 +180,12 @@ her finger points at the other character, even if everything else is right. Say 
 you actually see before you decide it matches.
 
 - **It matches:** show it, and stop. Do not render again "to be sure" or with the same
-  prompt: one image that matches is the result. To show it: when the result has an
-  `image_url`, put it in the reply as a markdown image (`![](image_url)`); only when it
-  has none, give the image path. When "Comparing images" below applies, call
-  `compare_images` instead and do not also put the image in the reply. Add in one line
-  what you would try next if they want a variation.
+  prompt: one image that matches is the result. To show it, in this order:
+  when "Comparing images" below applies, call `compare_images`; else, when the result's
+  `next` says to call `show_images`, call it; else, when the result has an `image_url`,
+  put it in the reply as a markdown image (`![](image_url)`); else give the image path.
+  An image shown on a page is not also put in the reply. Add in one line what you
+  would try next if they want a variation.
 - **Something is off:** fix it before showing, at most two extra renders. Use the
   guide's troubleshooting table, change one thing, and pass the same `seed` so the
   composition holds. After two tries, show the best one and say plainly what is still
@@ -295,16 +296,17 @@ word for word, rendered that many times with no seed, one after another.
 1 to 4, with one zoom for all of them. Only a chat that shows pages has it on screen,
 so call it when a result's `next` says to (a finished edit, beside the image it
 started from), and, when the chat has shown a page before in this conversation (a
-player, a comparison, a page to paint or to bring a picture in), for a variation of
-one earlier image or for several images to choose from:
+player, a comparison, a gallery, a page to paint or to bring a picture in) or a
+result's `next` named `show_images`, for a variation of one earlier image or for two
+to four images to choose from:
 
 - after one new image made from one earlier image the user has already seen (made
   here or imported): an edit, a "same but ...", "another one", a `render` with
   `control`. The earlier image first, then the new one. Not for a re-render that fixes
   a result you have not shown yet;
-- after "a few to choose from" or several variations: the images in the order they
-  were made (up to four; with more, compare the best four you see); when they are
-  variations of an earlier image, that image first.
+- after "a few to choose from" or several variations, up to four: the images in the
+  order they were made; when they are variations of an earlier image, that image
+  first. Five or more go to `show_images` (see "Showing images").
 
 This is the "show it" of checking a result: look at the result first as always, and
 fix what is off before comparing. Give short `labels` in the user's language
@@ -313,3 +315,21 @@ defaults, and a `title` for what is compared. The choice is not made on the page
 after it, ask in one line which one they want, by number, and go on from their
 answer. When the result says there is no page, do what its `next` says instead. Do
 not call it for a first image with no earlier image to set it beside, nor for a video.
+
+## Showing images
+
+`show_images` shows finished images on a page in the chat: one large, with zoom, or up
+to 24 as a numbered grid where the user opens any of them and compares a few right
+there. Call it:
+
+- when a result's `next` says to: the chat cannot load the image from a link (arthouse
+  runs on the user's computer), and a markdown image of a path shows nothing;
+- for five or more images to choose from, in the order they were made;
+- when the user asks to see images again ("show me what I made today": find them with
+  `list_generations`).
+
+To choose between two to four, or to see a change beside its original, use
+`compare_images` instead; do not call `compare_images` after `show_images` for the
+same images. After it, say in a sentence that the images are on screen, and when the
+user should pick one, ask for its number. When the result gives file paths, give them
+too, in one short line each, as where the files are: some chats do not show the page.
