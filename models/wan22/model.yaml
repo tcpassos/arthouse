@@ -125,6 +125,21 @@ library:
         - {class_type: ModelSamplingSD3, input: model, title: shift high}
         - {class_type: ModelSamplingSD3, input: model, title: shift low}
 
+
+# What the scene editor (plan_scene) does with this model: blocks of up to 5 seconds,
+# each one of the operations below. A block that continues the one before runs
+# extend_svi on that block's own clip; its first 5 frames are blended over the last 5
+# of that clip, so the clip before loses them in the scene.
+timeline:
+  max_seconds: 5
+  fps: 16
+  ops: {image: image_to_video, image_end: first_last, loop: loop, continue: extend_svi}
+  carries: svi
+  blend_frames: 5
+  size_param: resolution
+  size_default: 480
+  size_allowed: [480, 720]
+
 operations:
   # Pace (15/12/2026, 480, one image, three seeds): the same prompt with "slowly" and
   # "slow push-in" moved about half as much as without them (mean optical flow 0.73
