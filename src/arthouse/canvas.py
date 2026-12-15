@@ -127,12 +127,17 @@ def soft_mask(mask: Image.Image) -> Image.Image:
     return soft if soft.size == mask.size else soft.resize(mask.size, Image.Resampling.BICUBIC)
 
 
-def masked_image(image_path: str, mask_file: Path, *, soft: bool = True) -> bytes:
+def masked_image(image_path: str, mask_file: Path | Image.Image, *, soft: bool = True) -> bytes:
     """Image and mask as one PNG for ComfyUI's `LoadImage`: that node reads the mask
-    from the alpha channel, where a transparent pixel is one to repaint."""
-    with Image.open(image_path) as img, Image.open(mask_file) as mask:
+    from the alpha channel, where a transparent pixel is one to repaint. The mask is a
+    file, or a picture already open (one arthouse found rather than the user painted)."""
+    with Image.open(image_path) as img:
         rgba = img.convert("RGBA")
-        grey = mask.convert("L").resize(rgba.size)
+        if isinstance(mask_file, Image.Image):
+            grey = mask_file.convert("L").resize(rgba.size)
+        else:
+            with Image.open(mask_file) as mask:
+                grey = mask.convert("L").resize(rgba.size)
         alpha = (soft_mask(grey) if soft else grey).point(lambda v: 255 - v)
         rgba.putalpha(alpha)
         buffer = io.BytesIO()

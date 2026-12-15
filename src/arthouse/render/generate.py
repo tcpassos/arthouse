@@ -67,6 +67,9 @@ class Generation(BaseModel):
     sides: list[str] | None = None
     #: For `instruct`: what the image was told to change. `prompt` stays a description.
     instruction: str | None = None
+    #: For `inpaint` with `area`: the part that was found instead of painted, which
+    #: detector found it, and how many separate regions it found.
+    area: dict[str, Any] | None = None
     #: The earlier image this one was made to follow: {kind, generation_id, strength}.
     #: A list of two when it followed two at once.
     control: dict[str, Any] | list[dict[str, Any]] | None = None

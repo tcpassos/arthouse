@@ -52,12 +52,15 @@ from arthouse import (
 from arthouse import install as install_mod
 from arthouse import nodes as nodes_mod
 from arthouse.modelpkg import ModelPackage, PackageError, ParamSpec, list_packages, load_package
+from arthouse.render import areas as areas_mod
 from arthouse.render import control as control_mod
 from arthouse.render import edit as edit_mod
 from arthouse.render import generate as gen_mod
 from arthouse.render import library, pnginfo, progress
 from arthouse.render import workflow as workflow_mod
-from arthouse.render.client import ComfyClient, ComfyError, ComfyUnauthorized, ComfyUnreachable
+from arthouse.render.client import (ComfyClient, ComfyError, ComfyExecutionFailed, ComfyLost,
+                                    ComfyRejected, ComfyTimeout, ComfyUnauthorized,
+                                    ComfyUnreachable, images_of)
 from arthouse.render.generate import Generation, RenderInputError
 from arthouse.settings import PluginSettings, load_settings
 
@@ -466,6 +469,8 @@ def _report(gen: Generation, *, with_inputs: bool = False, compare: bool = False
             summary["strength"] = gen.strength
         if gen.instruction:
             summary["instruction"] = gen.instruction
+        if gen.area:
+            summary["area"] = gen.area
     if gen.control:
         summary["control"] = gen.control
     if gen.notes:
@@ -636,7 +641,11 @@ async def get_guide(package: str | None = None) -> str:
     lines += _variant_lines(pkg)
     lines += _library_lines(pkg)
     lines += _control_lines(pkg)
-    lines += _edit_lines(pkg)
+    try:
+        finds = (await _area_readiness())[0] if "inpaint" in pkg.edits() else {}
+    except (ComfyError, ValueError):  # the guide never needs it to answer
+        finds = {}
+    lines += _edit_lines(pkg, finds)
     lines += _import_lines(pkg)
     if pkg.vocabulary:
         lines += ["", f"## Tags (`{pkg.vocabulary}`)",
@@ -660,6 +669,8 @@ async def _object_info(client: Any = None) -> dict[str, Any]:
     client = client or _client()
     if hasattr(client, "object_info"):
         return await client.object_info()
+    if not hasattr(client, "node_types"):
+        return {}
     return {name: {} for name in await client.node_types()}
 
 
@@ -1300,6 +1311,7 @@ async def check_environment(wait_seconds: int = 0, package: str | None = None) -
                                       "before a ComfyUI exists.")
                 return json.dumps(report, ensure_ascii=False, indent=2)
             await asyncio.sleep(5)
+    report["areas"] = _area_report(info)
     names = await available()
     if target is None and names is not None and len(names) == 1:
         target = known[names[0]]
@@ -1411,6 +1423,35 @@ async def _package_report(pkg: ModelPackage, installed: set[str] | None) -> dict
     if weights_error:
         detail["weights_error"] = weights_error
     return detail
+
+
+#: Where each detector of `edit(..., area=...)` comes from, for a ComfyUI that lacks it.
+_AREA_SOURCES = {
+    "sam3": {"file": f"{areas_mod.SAM3_FOLDER}/{areas_mod.SAM3_FILE}", "url": areas_mod.SAM3_URL,
+             "nodes": "SAM3_Detect comes with ComfyUI itself (0.4 or later): update it"},
+    "face": {"file": f"ultralytics/bbox/{areas_mod.FACE_MODEL}",
+             "url": f"https://huggingface.co/Bingsu/adetailer/resolve/main/{areas_mod.FACE_MODEL}",
+             "nodes": "ComfyUI-Impact-Pack and ComfyUI-Impact-Subpack"},
+    "nsfw": {"file": f"ultralytics/segm/{areas_mod.NSFW_MODEL}",
+             "url": "https://civitai.com/models/1313556 (version v5.0-variant1, a zip with the .pt)",
+             "nodes": "ComfyUI-Impact-Pack and ComfyUI-Impact-Subpack"},
+}
+
+
+def _area_report(info: dict[str, Any]) -> dict[str, Any]:
+    """Which parts `edit` with `area` can find here. Never decides `ready`."""
+    ready, lacking = areas_mod.readiness(info)
+    report: dict[str, Any] = {}
+    for name in ("sam3", "face", "nsfw"):
+        if name in ready:
+            report[name] = "ready"
+        else:
+            report[name] = {"missing": lacking.get(name, []), **_AREA_SOURCES[name]}
+    report["note"] = ("`sam3` finds any part by name (eye, hand, shirt). `face` and `nsfw` "
+                      "are optional detectors that the person installs in ComfyUI; their "
+                      "nodes are GPL and run ultralytics (AGPL). Without `sam3` every area "
+                      "has to be painted with `mark_area`.")
+    return report
 
 
 async def _model_list(reason: str) -> str:
@@ -1555,8 +1596,26 @@ _EDIT_HELP = {
 }
 
 
-def _edit_lines(pkg: ModelPackage) -> list[str]:
-    """What `edit` can do with this model, for the guide."""
+def _area_line(finds: dict[str, str]) -> str:
+    """How `inpaint` finds an area by itself here, for the guide."""
+    extra = []
+    if "face" in finds:
+        extra.append("faces with a face detector")
+    if "nsfw" in finds:
+        extra.append(f"nudity with an NSFW detector (`area`: one of "
+                     f"{', '.join(sorted(areas_mod.NSFW_LABELS))})")
+    return ("  Parts can be found here: pass `area` with the part in one or two English "
+            "words (\"eye\", \"hand\", \"shirt\"" + (", \"face\"" if "face" in finds else "")
+            + ") and no `mark_area` is "
+            "needed" + (f"; {' and '.join(extra)}" if extra else "") + ". Every match is "
+            "repainted, so with several people every person's part changes: when the "
+            "user means one of them, use `mark_area`. When nothing is found, the result "
+            "says so: then `mark_area`.")
+
+
+def _edit_lines(pkg: ModelPackage, finds: dict[str, str] | None = None) -> list[str]:
+    """What `edit` can do with this model, for the guide. `finds` are the detectors
+    that can find an area for `inpaint` on this ComfyUI."""
     found, wider, told, cut = pkg.edits(), pkg.expand(), pkg.instruct(), pkg.cutout()
     if not found and not wider and not told and not cut:
         return ["", "## Changing an earlier image",
@@ -1565,7 +1624,12 @@ def _edit_lines(pkg: ModelPackage) -> list[str]:
     for name, spec in found.items():
         extra = (f"; {spec.scale:g}x, up to {spec.max_side} px on the longest side"
                  if name == "upscale" else "")
-        lines.append(f"- `{name}`: {_EDIT_HELP[name]} Default strength {spec.strength:g}{extra}.")
+        by_name = name == "inpaint" and bool(finds) and "sam3" in finds
+        helped = ("repaint only one area: a part found by its name (`area`), or an area "
+                  "the user paints after `mark_area`." if by_name else _EDIT_HELP[name])
+        lines.append(f"- `{name}`: {helped} Default strength {spec.strength:g}{extra}.")
+        if by_name:
+            lines.append(_area_line(finds))
     if wider:
         lines.append(
             f"- `{modelpkg.EXPAND}`: make the picture wider or taller and paint the new area "
@@ -3295,8 +3359,12 @@ def _done_generation(generation_id: str, *, editable: bool = False) -> Generatio
                 "ui/resourceUri": canvas.RESOURCE_URI}, structured_output=False)
 def mark_area(generation_id: str) -> CallToolResult:
     """Let the user paint the area of an earlier image that should change. Shows the
-    image in the chat with a brush. Call it when the user wants to change only part of
-    an image; then wait for them to say what goes there. The painted area is stored
+    image in the chat with a brush. Call it when only part of an image should change
+    and that part cannot be found by its name: `edit` with `inpaint` and `area` finds
+    a named part (an eye, a hand, a shirt) where `get_guide` says it can, with no
+    painting. Use this when nothing was found, when the part has no name, when only one
+    of several people should change, or when the user wants to paint it; then wait for
+    them to say what goes there. The painted area is stored
     with the generation and stays until they paint it again."""
     try:
         gen = _done_generation(generation_id, editable=True)
@@ -3767,8 +3835,10 @@ async def _cutout(pkg: ModelPackage, source: Generation, strength: float | None)
                                 timeout=cfg.render_wait)
 
 
-def _edit_image(kind: str, source: Generation, size: tuple[int, int], mask_file: Path) -> bytes:
-    """The file ComfyUI works on for `kind`. Runs off the event loop: it is image work."""
+def _edit_image(kind: str, source: Generation, size: tuple[int, int],
+                mask_file: Path | Any) -> bytes:  # Any: a PIL image
+    """The file ComfyUI works on for `kind`. Runs off the event loop: it is image work.
+    For `inpaint` the mask is the painted file, or the picture of a found area."""
     if kind == "inpaint":
         return canvas.masked_image(source.images[0], mask_file)
     return edit_mod.enlarged(source.images[0], size)
@@ -3782,14 +3852,17 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
                params: dict[str, Any] | None = None,
                instruction: str | None = None,
                sides: list[Literal["left", "right", "top", "bottom"]] | None = None,
+               area: str | None = None,
                ctx: Context | None = None) -> list[Any]:
     """Change an earlier image, with the model that made it. `get_guide` lists the
     operations that model has.
 
     Args:
         generation_id: The image to change.
-        operation: `inpaint` repaints the area the user marked (call `mark_area` first
-            and wait for them) and leaves the rest untouched. `redraw` makes the whole
+        operation: `inpaint` repaints one area and leaves the rest untouched: the
+            part named in `area`, found without the user (when `get_guide` says parts
+            can be found here), or else the area the user painted (call `mark_area`
+            first and wait for them). `redraw` makes the whole
             image again starting from it: same composition, new details. `upscale`
             enlarges it and redoes the fine detail. `expand` makes the picture wider
             or taller on the `sides` given and paints the new area; the old picture
@@ -3798,7 +3871,7 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
             the picture back with the background transparent; it takes nothing else.
         prompt: A full prompt for the image as it should be after the change, written
             the way `get_guide` says. For `inpaint`: the whole scene, with the marked
-            area described as it should now look. For `expand`: the whole picture as
+            or found area described as it should now look. For `expand`: the whole picture as
             it will be, saying what is in the new area. Omit to keep the image's own
             prompt (the usual choice for `upscale`). For `instruct` it is not what changes
             the image: pass it only to keep the description up to date.
@@ -3814,6 +3887,13 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
             order that names the thing ("Change the car's paint to matte blue.",
             "Remove the bowl of oranges from the table."). One change at a time.
         sides: For `expand` only, and required there: where the picture grows.
+        area: For `inpaint` only: the part to repaint, named in one or two plain English
+            words ("eye", "hand", "shirt"), found in the image instead of painted
+            by the user. Every match is repainted (both eyes, every hand of every
+            person): it cannot pick one. For a colour or a redo of a part that keeps
+            its outline; a new shape or a new thing goes to `instruct` or to a painted
+            area. When nothing is found, the result says so: call `mark_area`. The
+            result's `area.regions` counts the separate parts that changed.
 
     Returns the same as `render`: a new generation with its own id. The earlier image
     is kept.
@@ -3829,6 +3909,10 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
         merged = {**kept, **(params or {})}
         # An import kept for video (model "") is edited with the image model there is.
         pkg, _ = await active_package(merged, package=source.model or None)
+        if area is not None and operation != "inpaint":
+            raise RenderInputError("'area' is for the operation 'inpaint'")
+        if area is not None:
+            areas_mod.clean(area)
         if operation == modelpkg.CUTOUT:
             return _report(await _cutout(pkg, source, strength), compare=_shows_pages(ctx),
                            show=_shows_pages(ctx))
@@ -3849,7 +3933,12 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
         spec = pkg.edit(operation)
         used = edit_mod.check_strength(spec.strength if strength is None else strength)
         size, mask_file = (source.width, source.height), canvas.mask_path(cfg.data_dir, source.id)
-        if operation == "inpaint" and not mask_file.is_file():
+        found: areas_mod.Found | None = None
+        found_by: areas_mod.Route | None = None
+        if area is not None:
+            found, found_by = await _find_area(source, area)
+            mask_file = found.mask
+        elif operation == "inpaint" and not mask_file.is_file():
             raise canvas.MaskError("no area is marked on this image yet: call mark_area "
                                    "and wait for the user to paint it")
         if operation == "upscale":
@@ -3869,8 +3958,15 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
                     "width": size[0], "height": size[1],
                     "source_id": source.id, "strength": used})
         if operation == "inpaint":
-            kept_mask = mask_file.with_name(f"{gen.id}.used.png")
-            shutil.copyfile(mask_file, kept_mask)
+            kept_mask = canvas.mask_path(cfg.data_dir, source.id).with_name(f"{gen.id}.used.png")
+            if found is not None and found_by is not None:
+                kept_mask.parent.mkdir(parents=True, exist_ok=True)
+                found.mask.save(kept_mask, format="PNG")
+                gen.area = {"text": found_by.word, "detector": found_by.detector,
+                            "regions": len(found.boxes), "boxes": found.boxes,
+                            "marked_percent": found.percent}
+            else:
+                shutil.copyfile(mask_file, kept_mask)
             gen.mask = str(kept_mask)
             gen_mod.save_generation(cfg.generations_dir, gen)
         _identify_files(pkg, gen.params)
@@ -3879,6 +3975,68 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
     except (ComfyError, PackageError, RenderInputError, canvas.MaskError, ValueError, OSError) as exc:
         return _fail(exc)
     return _report(gen, compare=_shows_pages(ctx), show=_shows_pages(ctx))
+
+
+#: An area larger than this share of the picture is not "a part": repainting it all
+#: would redo most of the picture, which `instruct`, `redraw` or a new render do better.
+AREA_MAX_PERCENT = 30.0
+#: How long a search for an area may wait for ComfyUI, queue included.
+AREA_WAIT = 120.0
+
+
+#: How long what ComfyUI offers for areas is trusted: /object_info is large, and the
+#: guide and every area edit ask for it.
+AREA_READY_SECONDS = 60.0
+_area_ready_cache: dict[str, tuple[float, tuple[dict[str, str], dict[str, list[str]]]]] = {}
+
+
+async def _area_readiness(client: Any = None) -> tuple[dict[str, str], dict[str, list[str]]]:
+    """Which detectors can find an area on this ComfyUI, and what the others lack.
+    Kept for a minute per ComfyUI address."""
+    client = client or _client()
+    key = str(getattr(client, "base_url", id(client)))
+    kept = _area_ready_cache.get(key)
+    if kept and time.monotonic() - kept[0] < AREA_READY_SECONDS:
+        return kept[1]
+    answer = areas_mod.readiness(await _object_info(client))
+    _area_ready_cache[key] = (time.monotonic(), answer)
+    return answer
+
+
+async def _find_area(source: Generation, text: str) -> tuple[areas_mod.Found, areas_mod.Route]:
+    """Find the part of `source` that `text` names. Raises AreaError (a ValueError) when
+    no detector can look for it, nothing is found, or what is found is too large."""
+    client = _client()
+    ready, _ = await _area_readiness(client)
+    found_by = areas_mod.route(text, ready)
+    data = await asyncio.to_thread(Path(source.images[0]).read_bytes)
+    name = await client.upload_image(f"arthouse-area-{source.id}-{secrets.token_hex(3)}.png", data)
+    prompt_id = await client.submit(areas_mod.graph(found_by, name, ready))
+    try:
+        entry = await client.wait(prompt_id, timeout=AREA_WAIT, detect_lost=True)
+    except ComfyTimeout:
+        await client.cancel(prompt_id)
+        raise areas_mod.AreaError(
+            f"ComfyUI is busy and did not look for '{found_by.word}' within "
+            f"{AREA_WAIT:.0f} s: try again when it is free") from None
+    except (ComfyExecutionFailed, ComfyLost, ComfyRejected) as exc:
+        raise areas_mod.AreaError(
+            f"looking for '{found_by.word}' failed in ComfyUI ({exc}). Call `mark_area` "
+            "and ask the user to paint the area") from None
+    shown = images_of(entry)
+    if not shown:
+        raise areas_mod.AreaError(f"ComfyUI gave no mask for '{found_by.word}'")
+    mask = await client.download(shown[0])
+    found = await asyncio.to_thread(areas_mod.read_mask, mask, (source.width, source.height))
+    if found.percent < areas_mod.MIN_REGION_SHARE * 100 or not found.boxes:
+        raise areas_mod.AreaError(
+            f"nothing was found for '{found_by.word}' in this image. Try once with a "
+            "plainer word; otherwise call `mark_area` and ask the user to paint it")
+    if found.percent > AREA_MAX_PERCENT:
+        raise areas_mod.AreaError(
+            f"'{found_by.word}' covers {found.percent:.0f}% of the image, too much to "
+            "repaint as one part: use `instruct`, or `mark_area` for a smaller area")
+    return found, found_by
 
 
 def _let_the_page_send(public_url: str) -> None:
