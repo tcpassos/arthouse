@@ -438,11 +438,13 @@ def _on_checks(img: Any) -> Any:
     return back
 
 
-def _report(gen: Generation, *, with_inputs: bool = False) -> list[Any]:
+def _report(gen: Generation, *, with_inputs: bool = False, compare: bool = False) -> list[Any]:
     """Tool result for a generation: a JSON summary, plus a preview once it is done.
 
     `with_inputs` adds the prompt, negative prompt and scene sheet, for a caller that
-    is picking a generation back up rather than one that just sent them.
+    is picking a generation back up rather than one that just sent them. `compare`,
+    for a chat that shows pages, sends a finished edit to `compare_images` beside the
+    image it started from.
 
     The tools returning this opt out of structured output: the SDK can turn a mixed
     text + Image list into content blocks, but cannot serialize an Image into a schema."""
@@ -477,6 +479,8 @@ def _report(gen: Generation, *, with_inputs: bool = False) -> list[Any]:
     else:
         if gen.operation == IMPORT:
             summary["next"] = _IMPORT_NEXT if gen.model else _IMPORT_VIDEO_NEXT
+        elif compare and gen.source_id and gen.status == "done":
+            summary["next"] = _COMPARE_NEXT
         summary["image_path"] = gen.images[0]
         url = _image_url(gen.images[0])
         if url:
@@ -489,6 +493,11 @@ def _report(gen: Generation, *, with_inputs: bool = False) -> list[Any]:
         if preview is not None:
             result.append(preview)
     return result
+
+
+_COMPARE_NEXT = (
+    "Call compare_images with [source_generation_id, generation_id]: the chat shows the "
+    "change beside the image it started from, under one zoom.")
 
 
 def _add_progress(summary: dict[str, Any], gen: Generation) -> None:
@@ -1120,6 +1129,8 @@ async def get_generation(generation_id: str, ctx: Context | None = None) -> list
     gen = gen_mod.load_generation(cfg.generations_dir, generation_id)
     if gen is None:
         return _fail(LookupError(f"no generation with id '{generation_id}'"))
+    # A slow edit collected here goes on to the comparison; an old one picked back up does not.
+    collecting = gen.status == "running"
     try:
         if gen.workflow:
             pkg = packages().get(gen.model)
@@ -1132,7 +1143,7 @@ async def get_generation(generation_id: str, ctx: Context | None = None) -> list
                                    **_tagging(packages().get(gen.model)))
     except ComfyError as exc:
         return _fail(exc)
-    return _report(gen, with_inputs=True)
+    return _report(gen, with_inputs=True, compare=collecting and _shows_pages(ctx))
 
 
 #: Longest a single `check_environment` call waits for ComfyUI to come up. Kept under
@@ -2745,15 +2756,17 @@ async def connect(url: str | None = None) -> str:
     return json.dumps(report, ensure_ascii=False, indent=2)
 
 
-# ----- Watching a video -----------------------------------------------------------
-# `play_video` opens a player inside the conversation (mcp-media). The browser loads the
-# video from arthouse's own address, which the page's resource names at startup.
+# ----- Watching a video, comparing images ------------------------------------------
+# `play_video` opens a player inside the conversation, and `compare_images` the same page
+# with two to four images side by side (mcp-media). The browser loads them from
+# arthouse's own address, which the page's resource names at startup.
 
 PLAYER_URI = "ui://arthouse/player"
 
 
-@mcp.resource(PLAYER_URI, name="player", title="Video player",
-              description="A page that plays a finished video in the conversation.",
+@mcp.resource(PLAYER_URI, name="player", title="Video player and image comparison",
+              description="A page that plays a finished video, or compares finished "
+                          "images, in the conversation.",
               mime_type=mcp_media.RESOURCE_MIME)
 def player_page() -> str:
     return mcp_media.page()
@@ -2834,6 +2847,129 @@ def play_video(generation_id: str, ctx: Context | None = None) -> CallToolResult
         config, status="playing", generation_id=gen.id,
         next="The video is on screen with a player. Say so in a sentence; do not paste the "
              "link. If the person says it does not load, call play_video again.")
+    return CallToolResult(content=[TextContent(type="text", text=text)], meta=meta)
+
+
+#: What an edit made, for the label of its image beside the one it came from.
+_MADE_BY = {"upscale": "Upscale", "inpaint": "Inpaint", "redraw": "Redraw", modelpkg.INSTRUCT: "Edited",
+            modelpkg.EXPAND: "Expanded", modelpkg.CUTOUT: "Cut out"}
+
+
+def _compare_labels(gens: list[Generation]) -> list[str | None]:
+    """Labels for images the caller did not name: what an edit made, "Original" for the
+    image another one came from, the seed where seeds tell them apart."""
+    ids = {gen.id for gen in gens}
+    sources = {gen.source_id for gen in gens if gen.source_id}
+    seeds_differ = len({gen.seed for gen in gens}) == len(gens)
+    labels = []
+    for gen in gens:
+        if gen.source_id in ids and gen.operation in _MADE_BY:
+            labels.append(_MADE_BY[gen.operation])
+        elif gen.id in sources:
+            labels.append("Original")
+        elif seeds_differ:
+            labels.append(f"Seed {gen.seed}")
+        else:
+            labels.append(None)  # the page numbers it
+    # Two upscales of one original: "Upscale", "Upscale 2".
+    seen: dict[str, int] = {}
+    for n, label in enumerate(labels):
+        if label is not None:
+            seen[label] = seen.get(label, 0) + 1
+            if seen[label] > 1:
+                labels[n] = f"{label} {seen[label]}"
+    return labels
+
+
+def _picture_size(gen: Generation) -> tuple[int, int] | None:
+    """The image file's own size: after an upscale or an expand it is not the size asked."""
+    from PIL import Image as PILImage
+
+    try:
+        with PILImage.open(gen.images[0]) as img:
+            return img.size
+    except (OSError, ValueError):
+        return (gen.width, gen.height) if gen.width and gen.height else None
+
+
+@mcp.tool(meta={"ui": {"resourceUri": PLAYER_URI}, "ui/resourceUri": PLAYER_URI},
+          structured_output=False)
+def compare_images(generation_ids: list[str], labels: list[str] | None = None,
+                   title: str | None = None, ctx: Context | None = None) -> CallToolResult:
+    """Show two to four finished images side by side in the chat, numbered, with one
+    zoom for all of them, so the user can compare them closely and say which to keep.
+    Use it after an upscale or an edit (pass the image it came from first), and for
+    several seeds or variations to choose from. `labels`, one per image, are short and
+    in the user's language ("Original", "Upscale 2x", "Seed 42"); `title` says what is
+    compared."""
+    def told(text: str, *, error: bool = False) -> CallToolResult:
+        return CallToolResult(is_error=error, content=[TextContent(type="text", text=text)])
+
+    ids = list(dict.fromkeys(generation_ids or []))
+    if not mcp_media.COMPARE_MIN <= len(ids) <= mcp_media.COMPARE_MAX:
+        return told(f"give {mcp_media.COMPARE_MIN} to {mcp_media.COMPARE_MAX} different "
+                    "generation_ids", error=True)
+    if labels is not None and len(labels) != len(ids):
+        return told("give one label per image, or none", error=True)
+    cfg = settings()
+    gens: list[Generation] = []
+    for gen_id in ids:
+        try:
+            gen = gen_mod.load_generation(cfg.generations_dir, canvas.safe_id(gen_id))
+        except canvas.MaskError:
+            gen = None
+        if gen is None:
+            return told(f"no generation '{gen_id}'", error=True)
+        # Workflows run by run_workflow make videos, also while they are still running.
+        if gen.workflow or workflow_mod.kind_of(gen) != "image":
+            return told(f"generation '{gen.id}' is a video, not an image", error=True)
+        if gen.status == "running":
+            return told(json.dumps({
+                "status": "running", "generation_id": gen.id,
+                "next": "This image is not ready yet. Call get_generation with this "
+                        "generation_id to collect it, then compare_images."}))
+        if gen.status != "done" or not gen.images:
+            return told(f"generation '{gen.id}' has no image: it failed", error=True)
+        gens.append(gen)
+    names = [str(label).strip()[:60] or fallback for label, fallback in
+             zip(labels, _compare_labels(gens))] if labels else _compare_labels(gens)
+    urls = [_image_url(gen.images[0]) for gen in gens]
+    numbered = {str(n): {"generation_id": gen.id, **({"label": name} if name else {})}
+                for n, (gen, name) in enumerate(zip(gens, names), 1)}
+    if not all(urls):
+        for n, gen in enumerate(gens, 1):
+            numbered[str(n)]["image_path"] = gen.images[0]
+        return told(json.dumps({
+            "status": "no page", "images": numbered,
+            "next": "The chat cannot load these images (arthouse has no public address "
+                    "for them), so it cannot show them side by side. Give the person the "
+                    "paths, numbered, say in a line how they differ from what you saw, "
+                    "and ask which to keep."}, ensure_ascii=False))
+    if ctx is not None and not _shows_pages(ctx):
+        for n, url in enumerate(urls, 1):
+            numbered[str(n)]["image_url"] = url
+        return told(json.dumps({
+            "status": "no page", "images": numbered,
+            "next": "This chat shows no pages. Give the person the links, numbered, and "
+                    "ask which to keep."}, ensure_ascii=False))
+    pictures = []
+    for gen, name, url in zip(gens, names, urls):
+        size = _picture_size(gen)
+        pictures.append(mcp_media.compare_image(
+            url, name, meta=f"{size[0]} × {size[1]}" if size else None,
+            width=size[0] if size else None, height=size[1] if size else None,
+            filename=Path(gen.images[0]).name))
+    models = {gen.model for gen in gens}
+    pkg = packages().get(next(iter(models))) if len(models) == 1 else None
+    subtitle = (pkg.title if pkg and pkg.title else next(iter(models))) if len(models) == 1 else None
+    config = mcp_media.compare_config(pictures, title=(title or "").strip()[:200] or None,
+                                      subtitle=subtitle)
+    text, meta = mcp_media.tool_result(
+        config, status="comparing", images=numbered,
+        next="The images are on screen side by side, numbered as above. Say so in a "
+             "sentence and ask which to keep: the person answers with a number. Do not "
+             "paste links. Then go on from the generation_id of the one they choose. If "
+             "the person says the images do not load, call compare_images again.")
     return CallToolResult(content=[TextContent(type="text", text=text)], meta=meta)
 
 
@@ -3345,18 +3481,18 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
         # An import kept for video (model "") is edited with the image model there is.
         pkg, _ = await active_package(merged, package=source.model or None)
         if operation == modelpkg.CUTOUT:
-            return _report(await _cutout(pkg, source, strength))
+            return _report(await _cutout(pkg, source, strength), compare=_shows_pages(ctx))
         if source.operation == IMPORT and not (prompt or "").strip():
             raise RenderInputError(
                 "this image was brought in and has no prompt: pass `prompt` with a full "
                 "description of it as it should be, written the way get_guide says")
         if operation == modelpkg.INSTRUCT:
-            return _report(await _instruct(pkg, source, instruction, prompt, seed, strength,
+            return _report(compare=_shows_pages(ctx), gen=await _instruct(pkg, source, instruction, prompt, seed, strength,
                                            merged))
         if instruction is not None:
             raise RenderInputError(f"'instruction' is for the operation '{modelpkg.INSTRUCT}'")
         if operation == modelpkg.EXPAND:
-            return _report(await _expand(pkg, source, sides, prompt, negative_prompt, seed,
+            return _report(compare=_shows_pages(ctx), gen=await _expand(pkg, source, sides, prompt, negative_prompt, seed,
                                          strength, merged))
         if sides is not None:
             raise RenderInputError(f"'sides' is for the operation '{modelpkg.EXPAND}'")
@@ -3392,7 +3528,7 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
                                    timeout=cfg.render_wait, **_tagging(pkg))
     except (ComfyError, PackageError, RenderInputError, canvas.MaskError, ValueError, OSError) as exc:
         return _fail(exc)
-    return _report(gen)
+    return _report(gen, compare=_shows_pages(ctx))
 
 
 def _let_the_page_send(public_url: str) -> None:

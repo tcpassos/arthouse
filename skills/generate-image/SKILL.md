@@ -236,6 +236,8 @@ the operations `get_guide` lists for the model:
   it, then cut it out. Tell the user the file is a PNG with transparency.
 - **"Bigger" / "sharper" / "higher resolution":** `edit` with `upscale`, with no
   prompt. It runs once per image up to the model's limit.
+- **After any edit:** when the result's `next` says to call `compare_images`, call
+  it as it says, before you describe the result (see "Comparing images" below).
 - **"Same pose, another character" / "this drawing, but in watercolour" / "keep the
   composition and change everything else":** that is a new image that follows the old
   one, not an edit. When `get_guide` has "Following an earlier image", call `render`
@@ -280,3 +282,23 @@ renders one after another. Do not put several scenes in one prompt.
 
 "Four of the same" / "a few to choose from" means the same sheet and the same prompt,
 word for word, rendered that many times with no seed, one after another.
+
+## Comparing images
+
+`compare_images` shows two to four finished images side by side in the chat, numbered
+1 to 4, with one zoom for all of them. Only a chat that shows pages has it on screen,
+so call it when a result's `next` says to (a finished edit, beside the image it
+started from), and for several images to choose from when the chat has shown a page
+before in this conversation (a player, a comparison, a page to paint on):
+
+- after an edit: the image it started from first, then the result;
+- after "a few to choose from" or several variations: the images in the order they
+  were made (up to four; with more, compare the best four you see).
+
+This is the "show it" of checking a result: look at the result first as always, and
+fix what is off before comparing. Give short `labels` in the user's language
+("Original", "Upscale", "Seed 42", "Com chapéu"), or leave them out for the
+defaults, and a `title` for what is compared. The choice is not made on the page:
+after it, ask in one line which one they want, by number, and go on from their
+answer. When the result says there is no page, do what its `next` says instead. Do
+not call it for a single new image, nor for a video.
