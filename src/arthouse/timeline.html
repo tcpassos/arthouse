@@ -204,7 +204,7 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const okUrl=u=>{u=String(u||'');return /^(https?:|blob:|data:(image|video)\/)/i.test(u)||/^\/(?![\/\\])/.test(u)?u:''};
 const U=u=>esc(okUrl(u));
 const CU=u=>okUrl(u).replace(/["'()\\\s<>]/g,c=>'%'+c.charCodeAt(0).toString(16).padStart(2,'0'));
-let MODEL={label:'',size:'',fps:16,maxSecs:5,caps:{endFrame:true,loop:true,cont:true,text:false}};
+let MODEL={label:'',size:'',fps:16,maxSecs:5,caps:{endFrame:true,loop:true,cont:true,text:false,pace:{},motions:[],endMatch:false,rates:{}},motion:null};
 let FPS=16,MAXG=5;const GAP=12;
 const COL={video:'var(--cv)',prompt:'var(--cp)',image:'var(--ci)'};
 /* words: Portuguese when the chat is in Portuguese, English otherwise */
@@ -235,6 +235,26 @@ function plan(i,A=B){
  if(start==='text'&&MODEL.caps.text)end='free';
  const op=start==='text'&&!MODEL.caps.text?null:start==='text'?'text':end!=='free'?'first_last':start==='cont'?'continue':'image';
  return {start,end,op};
+}
+/* what kind of block the server makes (its `ops` key), to know what it takes */
+function kindOf(i){const b=B[i],pl=plan(i);if(!pl||!pl.op)return null;
+ if(pl.op==='first_last')return pl.start==='img'&&pl.end==='own'&&b.end===b.m&&MODEL.caps.loop?'loop':'image_end';
+ return pl.op==='continue'?'continue':pl.op}
+function endNear(i){const p=plan(i);return kindOf(i)==='image_end'&&MODEL.caps.endMatch&&p&&p.end==='own'}
+/* the pace and "ends near the image" of a block, where its kind takes them */
+function knobs(i){
+ const b=B[i],k=kindOf(i),pl=plan(i),out=[];
+ const ms=MODEL.caps.motions||[];
+ if(k&&MODEL.caps.pace[k]&&ms.length>1){
+  const cur=b.pace||MODEL.motion||ms[0];
+  const name=m=>m==='natural'?Lg('Natural','Natural'):m==='fast'?Lg('Rápido','Fast'):m;
+  const tip=m=>m==='natural'?Lg('Movimento no ritmo real; leva cerca de 3 vezes mais para gerar','Moves at a real pace; takes about 3 times as long to make'):m==='fast'?Lg('Gera rápido; o movimento sai um pouco lento','Quick to make; the motion comes out a little slow'):'';
+  out.push(`<div class="vers" role="group" aria-label="${Lg('Ritmo','Pace')}"><span class="lab" style="margin:0 4px 0 0">${Lg('Ritmo','Pace')}</span>${ms.map(m=>`<button type="button" class="b2 sm" data-pace="${esc(m)}" aria-pressed="${m===cur}" title="${tip(m)}"${m===cur?' style="border-color:var(--ac);color:var(--ac)"':''}>${name(m)}</button>`).join('')}</div>`);
+ }
+ if(endNear(i)){
+  out.push(`<label class="how" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="endm"${b.endm==='similar'?' checked':''}>${Lg('Terminar perto da imagem final, não exatamente nela','End near the end image, not exactly on it')}</label>`);
+ }
+ return out.join('');
 }
 function sentence(i){
  const pl=plan(i);
@@ -267,7 +287,8 @@ function state(i){
  return {ready:'ok',stale:'stale',none:'none',failed:'fail',invalid:'invalid'}[ps]||'none';
 }
 const todo=()=>B.map((b,i)=>i).filter(i=>['none','stale','fail'].includes(state(i)));
-const cost=i=>{const p=plan(i);return Math.round(({first_last:246,continue:130,text:152}[p.op]||165)*B[i].secs/5)};
+// What making a block takes: the server's seconds per second of video for its kind and pace.
+const cost=i=>{const k=kindOf(i),r=(MODEL.caps.rates||{})[k]||{},pace=B[i].pace||MODEL.motion||'';const v=r[pace]!=null?r[pace]:r['']!=null?r['']:Object.values(r)[0];return Math.round((v!=null?v:36)*B[i].secs)};
 const dirty=()=>JSON.stringify(B)!==JSON.stringify(BASE)||Object.keys(PK).length>0;
 const mins=t=>t<90?'1 min':Math.round(t/60)+' min';
 const fs=x=>{const t=(Math.round(x*10)/10).toString();return LANG==='pt'?t.replace('.',','):t};
@@ -381,12 +402,14 @@ function inspector(){
   el.innerHTML=`${head.replace('<button class="ib" id="del"',()=>vh+'<button class="ib" id="del"')}
    ${wells(i)}
    <div><label class="lab" for="tx">${Lg('O que acontece','What happens')}</label><textarea id="tx">${esc(b.text)}</textarea></div>
-   <p class="how">${sentence(i)} ${b.secs} s.</p>
+   <p class="how">${sentence(i)} ${b.secs} s.</p>${knobs(i)}
    ${st==='stale'?`<p class="warn">${Lg('Mudou desde a última geração. O vídeo no monitor é o antigo.','Changed since the last generation. The video in the monitor is the old one.')}</p>`:''}${(SVB(b.id)||{}).error&&st==='fail'?`<p class="warn">${Lg('Falhou','Failed')}: ${esc(SVB(b.id).error)}</p>`:''}${((SVB(b.id)||{}).plan||{}).warnings&&!CH[i]?SVB(b.id).plan.warnings.map(w=>`<p class="warn">${esc(w)}</p>`).join(''):''}
 `;
   const tx=$('tx');let first=true;tx.addEventListener('blur',()=>{if(!ptrDown)setTimeout(catchUp,0)});tx.addEventListener('input',()=>{if(first){save();first=false;$('undo').disabled=false}b.text=tx.value;lane();foot()});
   el.querySelectorAll('[data-v]').forEach(x=>x.onclick=()=>{const t=tk[+x.dataset.v];if(t&&!t.current&&!CH[B.indexOf(b)]){flash(Lg('Essa versão foi feita antes de o bloco mudar. Desfaça a mudança ou gere de novo.','That version was made before the block changed. Undo the change or generate again.'));return}PK[b.id]=+x.dataset.v;draw()});
   const ag=$('again');if(ag)ag.onclick=()=>act({render:[b.id]});
+  el.querySelectorAll('[data-pace]').forEach(x=>x.onclick=()=>{save();const v=x.dataset.pace;if(v===MODEL.motion)delete b.pace;else b.pace=v;draw()});
+  const em=$('endm');if(em)em.onchange=()=>{save();if(em.checked)b.endm='similar';else delete b.endm;draw()};
   el.querySelectorAll('[data-w]').forEach(w=>{
    w.onclick=e=>{if(e.target.closest('.wx'))return;if(w.classList.contains('info')||w.classList.contains('off'))return;openPop(w,{well:w.dataset.w,id:b.id})};
    w.addEventListener('dragover',e=>{if(w.classList.contains('off')||w.classList.contains('info'))return;e.preventDefault();w.classList.add('over')});
@@ -468,16 +491,20 @@ function foot(){
 /* talking to the server */
 function toMedia(x){return {k:x.kind==='image'?'img':'vid',src:x.url||'',img:x.thumb||'',len:Number(x.seconds)||5,name:x.name||''}}
 function fromServer(v){return v.blocks.map(x=>x.kind==='video'?{id:x.id,type:'video',m:x.media,in:Number(x.cut_in)||0,out:x.cut_out!=null?Number(x.cut_out):((MEDIA[x.media]||{}).len||5),cut:!x.joined}:
- {id:x.id,type:x.start?'image':'prompt',...(x.start?{m:x.start}:{}),...(x.end?{end:x.end}:{}),text:x.prompt||'',secs:Number(x.seconds)||1,cut:!x.joined})}
+ {id:x.id,type:x.start?'image':'prompt',...(x.start?{m:x.start}:{}),...(x.end?{end:x.end}:{}),text:x.prompt||'',secs:Number(x.seconds)||1,cut:!x.joined,
+  ...(x.motion?{pace:x.motion}:{}),...(x.end_match&&x.end_match!=='exact'?{endm:x.end_match}:{}),...(x.seed!=null?{seed:x.seed}:{})})}
 function toServer(){return B.map((b,i)=>b.type==='video'?{id:b.id,kind:'video',media:b.m,cut_in:b.in,cut_out:Math.abs(b.out-((MEDIA[b.m]||{}).len||0))<0.01?null:b.out,joined:!b.cut||i===0}:
- {id:b.id,kind:'gen',start:b.type==='image'?b.m:null,end:b.end||null,prompt:b.text||'',seconds:b.secs,joined:!b.cut||i===0})}
+ {id:b.id,kind:'gen',start:b.type==='image'?b.m:null,end:b.end||null,prompt:b.text||'',seconds:b.secs,joined:!b.cut||i===0,
+  // A pace or a near end only where this kind of block takes it (it may have changed kind).
+  motion:b.pace&&MODEL.caps.pace[kindOf(i)]?b.pace:null,end_match:b.endm&&endNear(i)?b.endm:'exact',seed:b.seed!=null?b.seed:null})}
 function apply(v,replace){
  const wasDirty=dirty();
  if(!replace&&wasDirty&&SV&&v.version!==SCENE.version&&!SCENE.told){SCENE.told=true;flash(Lg('A cena também mudou pela conversa. Ao salvar, a versão da conversa vai valer.','The scene also changed in the chat. On saving, the chat version wins.'))}
  if(v.join_error&&(!SV||SV.join_error!==v.join_error))setTimeout(()=>flash(Lg('Não deu para juntar: ','Could not join: ')+v.join_error),0);
  SV=v;if(replace||!wasDirty){SCENE.version=v.version;SCENE.told=false}
  const c=v.caps||{};MODEL={label:c.label||v.model,size:c.size_param&&v.size?`${c.size_param==='resolution'?v.size+'p':v.size}`:'',fps:c.fps||16,maxSecs:c.max_seconds||5,
-  caps:{endFrame:!!c.end_frame,loop:!!c.loop,cont:!!c.continue,text:!!c.text_start}};
+  caps:{endFrame:!!c.end_frame,loop:!!c.loop,cont:!!c.continue,text:!!c.text_start,pace:c.pace||{},motions:c.motions||[],endMatch:!!c.end_match,rates:c.rates||{}},
+  motion:v.pace_default||null};
  FPS=MODEL.fps;MAXG=MODEL.maxSecs;
  for(const [id,m] of Object.entries(v.media||{}))MEDIA[id]=toMedia(m);
  RECENT=v.recent||[];

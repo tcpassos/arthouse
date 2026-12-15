@@ -70,6 +70,12 @@ class Block(BaseModel):
     end: str | None = None
     prompt: str = Field(default="", max_length=PROMPT_MAX)
     seconds: float = 5.0
+    #: The seed it is made with (None: a new one each time), its pace when not the
+    #: scene's (an operation's `motion` value), and how closely it ends on its end
+    #: image (an operation's `end` value: exact, or similar).
+    seed: int | None = Field(default=None, ge=0, le=2**32 - 1)
+    motion: str | None = None
+    end_match: Literal["exact", "similar"] = "exact"
 
 
 class Take(BaseModel):
@@ -82,6 +88,10 @@ class Take(BaseModel):
     sig: str
     seed: int = 0
     frames: int = 0
+    #: The workflow that made it, and the frames of its start it blended over the clip
+    #: before (None: as the scene's plan says).
+    workflow: str | None = None
+    blend: int | None = None
     created_at: float = Field(default_factory=time.time)
 
 
@@ -93,6 +103,10 @@ class Scene(BaseModel):
     title: str = ""
     style: str = Field(default="", max_length=PROMPT_MAX)
     size: int | float | None = None
+    #: The pace of the blocks that set none, and the LoRAs every block is made with
+    #: (as run_workflow takes them: {name, strength, low?}).
+    motion: str | None = None
+    loras: list[dict[str, Any]] = Field(default_factory=list)
     blocks: list[Block] = Field(default_factory=list)
     #: Every take of a block, oldest first, and the one chosen (an index), by block id.
     takes: dict[str, list[Take]] = Field(default_factory=dict)
@@ -111,6 +125,8 @@ class Scene(BaseModel):
     result_key: str | None = None
     joining: bool = False
     join_error: str | None = None
+    #: What the join that failed was made from: it is not tried again by itself.
+    join_error_key: str | None = None
     #: The version the assistant last read, and the last version the page wrote.
     agent_seen: int = 0
     user_version: int = 0
@@ -191,6 +207,8 @@ def normalize(blocks: list[Block], tl: Timeline) -> list[str]:
                             f"{i + 2} was cut")
         else:
             b.start = b.end = None
+            b.seed = b.motion = None
+            b.end_match = "exact"
             b.cut_in = max(0.0, b.cut_in)
             if b.cut_out is not None and b.cut_out <= b.cut_in:
                 raise SceneError(f"block {i + 1}: cut_out must come after cut_in")
@@ -286,14 +304,70 @@ def plans(scene: Scene, pkg: ModelPackage, media_seconds: dict[str, float] | Non
         real = (secs * tl.fps + 1 - trim_before) / tl.fps if trim_before else secs
         if op == tl.ops.loop and op is not None:
             real = secs  # the repeated last frame is already left out
+        params = _params(scene, b, op_spec, end, warnings)
         sig = _sig(scene.model, scene.size, scene.style, op, b.prompt.strip(), secs,
                    start, start_ref, end, end_ref)
-        out.append({"op": op, "start": start, "end": end, "end_ref": end_ref,
+        signed = {k: v for k, v in params.items() if k != "seed"}
+        if signed:
+            # Only a block made with any of these values signs them, so the takes of a
+            # scene from before they existed stay current. The seed is not signed: a
+            # take is matched to it by the seed it was made with (current_take).
+            sig = _sig(sig, signed)
+        pace_spec = op_spec.params.get("motion") if op_spec is not None else None
+        pace = (str(params.get("motion") or pace_spec.default)
+                if pace_spec is not None and (params.get("motion") or pace_spec.default)
+                else None)
+        out.append({"op": op, "start": start, "end": end, "end_ref": end_ref, "params": params,
+                    "pace": pace,
                     "min_seconds": lo, "max_seconds": hi, "seconds": round(real, 3),
                     "trim_before": trim_before, "sig": sig, "warnings": warnings,
                     **({"problem": problem} if problem else {})})
     for i, b in enumerate(blocks):
         out[i]["state"] = state(scene, b, out[i])
+    return out
+
+
+def motions(pkg: ModelPackage) -> list[str]:
+    """The paces the scene's operations take (their `motion` values), in order."""
+    tl = pkg.timeline
+    found: list[str] = []
+    if tl is None:
+        return found
+    for name in (tl.ops.image, tl.ops.image_end, tl.ops.loop, tl.ops.continue_, tl.ops.text):
+        spec = pkg.workflows()[name].params.get("motion") if name in pkg.workflows() else None
+        for value in (spec.allowed or []) if spec else []:
+            if str(value) not in found:
+                found.append(str(value))
+    return found
+
+
+def _params(scene: Scene, b: Block, op_spec: Any, end: str,
+            warnings: list[str]) -> dict[str, Any]:
+    """What a block is sent with besides prompt, length, size and images: its pace,
+    how it ends, its seed and the scene's LoRAs, where its operation takes them."""
+    out: dict[str, Any] = {}
+    takes = op_spec.params if op_spec is not None else {}
+    motion = b.motion or scene.motion
+    if motion:
+        spec = takes.get("motion")
+        if spec is not None and motion in [str(v) for v in spec.allowed or []]:
+            if motion != str(spec.default):
+                out["motion"] = motion
+        elif spec is None and op_spec is not None and b.motion:
+            warnings.append(f"this kind of block has no pace to choose: it runs at its own, "
+                            f"not {motion}")
+    if b.end_match != "exact" and end in ("next_image", "next_video"):
+        warnings.append("ends exactly where the next block starts: a near end would jump "
+                        "at the seam")
+    elif b.end_match != "exact" and end == "own":
+        if "end" in takes:
+            out["end"] = b.end_match
+        else:
+            warnings.append("this kind of block ends exactly on its end image")
+    if b.seed is not None and op_spec is not None and "seed" in op_spec.slots:
+        out["seed"] = b.seed
+    if scene.loras:
+        out["loras"] = scene.loras
     return out
 
 
@@ -304,15 +378,24 @@ def _chosen_ref(scene: Scene, block: Block, plan: dict[str, Any]) -> Any:
     return take.generation_id if take else None
 
 
+def fits(scene: Scene, block_id: str, take: Take, sig: str) -> bool:
+    """Whether a take was made from what the block is now: its signature, and its seed
+    when the block keeps one."""
+    if take.sig != sig:
+        return False
+    block = next((b for b in scene.blocks if b.id == block_id), None)
+    return block is None or block.seed is None or take.seed == block.seed
+
+
 def current_take(scene: Scene, block_id: str, sig: str) -> Take | None:
     """The chosen take when it was made from what the block is now; otherwise the
     newest take that was. None when no take matches."""
     takes = scene.takes.get(block_id) or []
     pick = scene.picks.get(block_id)
-    if pick is not None and 0 <= pick < len(takes) and takes[pick].sig == sig:
+    if pick is not None and 0 <= pick < len(takes) and fits(scene, block_id, takes[pick], sig):
         return takes[pick]
     for take in reversed(takes):
-        if take.sig == sig:
+        if fits(scene, block_id, take, sig):
             return take
     return None
 

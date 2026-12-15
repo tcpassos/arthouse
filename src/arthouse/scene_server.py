@@ -28,6 +28,7 @@ from arthouse import images, imports, jobs, montage, scenes, video
 from arthouse import server as srv
 from arthouse.modelpkg import ModelPackage
 from arthouse.render import generate as gen_mod
+from arthouse.render import library
 from arthouse.render import workflow as workflow_mod
 from arthouse.render.client import ComfyError
 from arthouse.render.generate import Generation, RenderInputError
@@ -106,16 +107,91 @@ def _check_media(scene: Scene) -> list[str]:
     return problems
 
 
-def _typical_seconds(model: str, op: str, seconds: float) -> float:
+def _check_values(scene: Scene, pkg: ModelPackage) -> list[str]:
+    """The scene's pace, its blocks' and its LoRAs are values the package takes."""
+    problems = []
+    paces = scenes.motions(pkg)
+    if scene.motion is not None and scene.motion not in paces:
+        problems.append(f"motion is one of {paces}" if paces else
+                        f"{pkg.name} has no pace to choose: leave motion out")
+    for n, b in enumerate(scene.blocks, 1):
+        if b.kind == "gen" and b.motion is not None and b.motion not in paces:
+            problems.append(f"block {n}: motion is one of {paces}" if paces else
+                            f"block {n}: {pkg.name} has no pace to choose")
+    if scene.loras:
+        stacks = workflow_mod.stacks_of(pkg)
+        if "loras" not in stacks:
+            problems.append(f"{pkg.name} takes no LoRAs")
+        else:
+            try:
+                entry = stacks["loras"]
+                items = library.parse_stack(scene.loras, paired=isinstance(entry.insert.into, list),
+                                            strength_default=entry.strength_default)
+                if len(items) > workflow_mod.MAX_STACK:
+                    raise ValueError(f"at most {workflow_mod.MAX_STACK}")
+            except ValueError as exc:
+                problems.append(f"loras: {exc}")
+    return problems
+
+
+_runs_cache: tuple[float, str, list[Generation]] = (0.0, "", [])
+
+
+def _finished_runs() -> list[Generation]:
+    """The newest finished workflow runs, read at most every few seconds: the editor
+    reads the scene often, and each read estimates every block."""
+    global _runs_cache
+    now = time.monotonic()
     cfg = _cfg()
+    if now - _runs_cache[0] < RUNS_TTL and _runs_cache[1] == str(cfg.generations_dir):
+        return _runs_cache[2]
     page, _ = gen_mod.list_generations(cfg.generations_dir, limit=srv.GENERATION_LIMIT)
-    for row in page:
-        gen = _gen(row["generation_id"])
-        if (gen and gen.model == model and gen.workflow == op and gen.status == "done"
-                and gen.finished_at):
-            made = gen.params.get("seconds") or gen.params.get("add_seconds") or 5
-            return (gen.finished_at - gen.created_at) * seconds / max(float(made), 1.0)
-    return TYPICAL.get(op, 180.0) * seconds / 5.0
+    runs = [g for g in (_gen(row["generation_id"]) for row in page)
+            if g is not None and g.workflow and g.status == "done" and g.finished_at]
+    _runs_cache = (now, str(cfg.generations_dir), runs)
+    return runs
+
+
+RUNS_TTL = 5.0
+
+
+#: How much longer than the recipe a block takes, when nothing like it has run yet:
+#: 720 against 480 (14/12/2026, A40) and the natural pace against the fast one
+#: (15/12/2026, A40, 480).
+SIZE_FACTOR = {720: 2.3}
+PACE_FACTOR = {"natural": 3.2}
+
+
+def _typical_seconds(model: str, op: str, seconds: float, size: Any = None,
+                     pace: str | None = None) -> float:
+    """What a block of `op` lasting `seconds` takes to make: the median of the last
+    runs here of the same workflow, size and pace, per second of video; else the
+    typical time, scaled by size and pace."""
+    pkg = srv.packages().get(model)
+    size_key = pkg.timeline.size_param if pkg and pkg.timeline else None
+    spec = pkg.workflows()[op].params.get("motion") if pkg and op in pkg.workflows() else None
+    pace_default = str(spec.default) if spec is not None and spec.default is not None else None
+    rates: list[float] = []
+    for gen in _finished_runs():
+        if not (gen.model == model and gen.workflow == op):
+            continue
+        made_size = gen.params.get(size_key) if size_key else None
+        # A run from before the pace could be chosen ran at the recipe's own pace.
+        made_pace = gen.params.get("motion") or pace_default
+        if size is not None and made_size is not None and made_size != size:
+            continue
+        if pace is not None and made_pace is not None and made_pace != pace:
+            continue
+        made = gen.params.get("seconds") or gen.params.get("add_seconds") or 5
+        rates.append((gen.finished_at - gen.created_at) / max(float(made), 1.0))
+        if len(rates) >= 5:
+            break
+    if rates:
+        rates.sort()
+        return rates[len(rates) // 2] * seconds
+    base = TYPICAL.get(op, 180.0) * seconds / 5.0
+    return base * SIZE_FACTOR.get(int(size) if isinstance(size, (int, float)) else 0, 1.0) \
+        * PACE_FACTOR.get(pace or "", 1.0)
 
 
 def _thumb(gen: Generation | None) -> str | None:
@@ -151,6 +227,33 @@ def _media_entry(gen: Generation) -> dict[str, Any]:
     return entry
 
 
+def _rates(pkg: ModelPackage, size: Any) -> dict[str, dict[str, float]]:
+    """Seconds it takes to make one second of each kind of block, by pace ("" for an
+    operation that has none), at the scene's size: what the editor's estimate uses."""
+    tl = pkg.timeline
+    assert tl is not None
+    out: dict[str, dict[str, float]] = {}
+    for kind, name in (("image", tl.ops.image), ("image_end", tl.ops.image_end),
+                       ("loop", tl.ops.loop), ("continue", tl.ops.continue_),
+                       ("text", tl.ops.text)):
+        if not name or name not in pkg.workflows():
+            continue
+        spec = pkg.workflows()[name].params.get("motion")
+        paces = [str(v) for v in spec.allowed or []] if spec else [""]
+        out[kind] = {pace: round(_typical_seconds(pkg.name, name, 1.0, size,
+                                                  pace or None), 1) for pace in paces}
+    return out
+
+
+def _op_pace_default(pkg: ModelPackage) -> str | None:
+    tl = pkg.timeline
+    for name in (tl.ops.image, tl.ops.continue_) if tl else ():
+        spec = pkg.workflows()[name].params.get("motion") if name in pkg.workflows() else None
+        if spec is not None and spec.default is not None:
+            return str(spec.default)
+    return None
+
+
 def _caps(pkg: ModelPackage) -> dict[str, Any]:
     tl = pkg.timeline
     assert tl is not None
@@ -159,7 +262,15 @@ def _caps(pkg: ModelPackage) -> dict[str, Any]:
             "continue": bool(tl.ops.continue_), "carries": tl.carries,
             "text_start": bool(tl.ops.text), "audio": tl.audio,
             "size_param": tl.size_param, "size_allowed": tl.size_allowed,
-            "size_default": tl.size_default}
+            "size_default": tl.size_default, "motions": scenes.motions(pkg),
+            "motion_default": tl.motion_default,
+            # Which kinds of block take a pace, and whether a block can end near its
+            # end image rather than on it.
+            "pace": {kind: bool(name and "motion" in pkg.workflows()[name].params)
+                     for kind, name in (("image", tl.ops.image), ("image_end", tl.ops.image_end),
+                                        ("loop", tl.ops.loop), ("continue", tl.ops.continue_),
+                                        ("text", tl.ops.text))},
+            "end_match": bool(tl.ops.image_end and "end" in pkg.workflows()[tl.ops.image_end].params)}
 
 
 def _progress(scene: Scene, block_id: str) -> dict[str, Any] | None:
@@ -190,7 +301,10 @@ def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
             takes = scene.takes.get(b.id) or []
             cur = scenes.current_take(scene, b.id, p["sig"])
             item["takes"] = [{"index": k, "generation_id": t.generation_id,
-                              "current": t.sig == p["sig"], "chosen": cur is t,
+                              "current": scenes.fits(scene, b.id, t, p["sig"]),
+                              "chosen": cur is t, "seed": t.seed,
+                              **({"made_with": t.workflow} if t.workflow and p["op"]
+                                 and t.workflow != p["op"] else {}),
                               **({"url": srv._image_url(t.clip), "thumb": _thumb(_gen(t.clip_id))}
                                  if for_page else {})}
                              for k, t in enumerate(takes)]
@@ -207,14 +321,29 @@ def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
                 item["progress"] = _progress(scene, b.id)
         blocks.append(item)
     todo = scenes.to_render(scene, pl)
-    estimate = sum(_typical_seconds(scene.model, pl[i]["op"], scene.blocks[i].seconds)
-                   for i, b in enumerate(scene.blocks) if b.id in todo and pl[i]["op"])
+    cost = {b.id: _typical_seconds(scene.model, pl[i]["op"], b.seconds, scene.size,
+                                   pl[i].get("pace"))
+            for i, b in enumerate(scene.blocks)
+            if pl[i].get("op") and pl[i]["state"] in ("none", "stale", "failed", "queued",
+                                                       "running")}
+    estimate = sum(v for k, v in cost.items() if k in todo)
+    # What is left of a scene being generated: the queued blocks and the rest of the
+    # running one.
+    remaining = sum(v for k, v in cost.items() if k in scene.queue)
+    for bid in scene.running:
+        prog = _progress(scene, bid)
+        left = cost.get(bid, 0.0) - (prog["elapsed"] if prog else 0)
+        remaining += max(left, 30.0)
     out: dict[str, Any] = {
         "scene_id": scene.id, "version": scene.version, "title": scene.title,
         "model": scene.model, "style": scene.style, "size": scene.size,
+        "motion": scene.motion, "loras": scene.loras,
         "blocks": blocks, "seconds": round(sum(p["seconds"] for p in pl), 2),
         "to_generate": [scene.blocks[i].id for i, b in enumerate(scene.blocks) if b.id in todo],
         "estimate_seconds": round(estimate),
+        **({"remaining_seconds": round(remaining)} if scene.queue or scene.running else {}),
+        # The pace of a block that sets none: the scene's, else its operation's own.
+        "pace_default": scene.motion or _op_pace_default(pkg),
         "generating": bool(scene.queue or scene.running), "stopping": scene.stopping,
         "joining": scene.joining,
     }
@@ -226,7 +355,7 @@ def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
                          "current": scene.result_key == scenes.result_key(scene, pl),
                          **({"url": srv._image_url(result.images[0])} if for_page else {})}
     if for_page:
-        out["caps"] = _caps(pkg)
+        out["caps"] = {**_caps(pkg), "rates": _rates(pkg, scene.size)}
         ids = {b.media for b in scene.blocks} | {b.start for b in scene.blocks} | \
               {b.end for b in scene.blocks}
         recent = srv._recent_media("image")[:16] + srv._recent_media("video")[:12]
@@ -246,11 +375,13 @@ def _for_agent(scene: Scene) -> dict[str, Any]:
     out = view(scene, for_page=False)
     for item in out["blocks"]:
         if item["kind"] == "video":
-            for key in ("start", "end", "prompt", "seconds"):
+            for key in ("start", "end", "prompt", "seconds", "seed", "motion", "end_match"):
                 item.pop(key, None)
         else:
             for key in ("media", "cut_in", "cut_out"):
                 item.pop(key, None)
+        # The scene's LoRAs are told once, not in every block's plan.
+        item.get("plan", {}).get("params", {}).pop("loras", None)
     if scene.user_version > scene.agent_seen:
         out["changed_by_user"] = ("The user changed the scene in the editor since you last "
                                   "read it: go by the blocks here.")
@@ -357,12 +488,14 @@ def take_upload(name: str, data: bytes) -> dict[str, Any]:
 # --- tools -----------------------------------------------------------------------------
 
 _BLOCKS_HELP = (
-    "Each block is {id, kind: 'gen', prompt, seconds, start?, end?, joined?} (a clip to "
-    "generate: `start`/`end` are generation_ids of images) or {id, kind: 'video', media, "
-    "cut_in?, cut_out?, joined?} (a finished video, cut in seconds). `joined` (default "
-    "true) joins a block to the one before in one continuous shot; false is a cut. "
-    "`id` may be left out for a new block (one is given), and `kind` too: 'video' "
-    "when the block has `media`, else 'gen'.")
+    "Each block is {id, kind: 'gen', prompt, seconds, start?, end?, joined?, motion?, "
+    "end_match?, seed?} (a clip to generate: `start`/`end` are generation_ids of images; "
+    "`motion` sets this block's pace when not the scene's; `end_match` 'similar' lets it "
+    "end near its end image rather than on it; `seed` keeps it from changing when made "
+    "again) or {id, kind: 'video', media, cut_in?, cut_out?, joined?} (a finished video, "
+    "cut in seconds). `joined` (default true) joins a block to the one before in one "
+    "continuous shot; false is a cut. `id` may be left out for a new block (one is "
+    "given), and `kind` too: 'video' when the block has `media`, else 'gen'.")
 
 
 _PLAN_SCENE_DOC = """Lay out a scene of several clips as blocks on a track, and open the scene editor in
@@ -379,16 +512,24 @@ Args:
     blocks: The blocks in order. """ + _BLOCKS_HELP + """
     title: A short name for the scene, in the user's language.
     style: Words added to every block's prompt (look, light, camera).
-    size: The package's size value (wan22: resolution 480 or 720). Omit for its default.
+    size: The package's size value (wan22: resolution 480 or 720). Omit for its default
+        (480, a draft); 720 only when the user asks for it.
+    motion: The pace of every block that sets none (wan22: "natural", the default, or
+        "fast", about a third of the time with motion a little slow). Blocks that go
+        to an end image or loop run at their own pace.
+    loras: LoRAs of the video model every block is made with, as run_workflow takes
+        them: [{name, strength}]. Not a LoRA of a character: that goes on the images.
 
 Nothing is generated yet: the editor shows how long it will take. Generate with
-render_scene when the user asks; read the scene with get_scene before changing it."""
+render_scene when the user asks; read the scene with get_scene before changing it.
+When every block is made, the scene is joined into one video by itself."""
 
 
 @mcp.tool(meta={"ui": {"resourceUri": PAGE_URI}, "ui/resourceUri": PAGE_URI},
           description=_PLAN_SCENE_DOC, structured_output=False)
 def plan_scene(model: str | None = None, blocks: list[dict[str, Any]] | None = None,
                title: str = "", style: str = "", size: float | None = None,
+               motion: str | None = None, loras: list[dict[str, Any]] | None = None,
                package: str | None = None, ctx: Context | None = None) -> CallToolResult:
     cfg = _cfg()
     try:
@@ -408,10 +549,12 @@ def plan_scene(model: str | None = None, blocks: list[dict[str, Any]] | None = N
         if size is not None and tl.size_allowed and size not in tl.size_allowed:
             raise SceneError(f"size is one of {tl.size_allowed}")
         scene = Scene(id=scenes.new_id(), model=model, title=title.strip()[:120],
-                      style=style.strip(), size=size if size is not None else tl.size_default)
+                      style=style.strip(), size=size if size is not None else tl.size_default,
+                      motion=motion if motion is not None else tl.motion_default,
+                      loras=_loras(loras, pkg))
         said = scenes.replace_blocks(scene, scenes.blocks_from(blocks), pkg, version=None,
                                      by_user=False)
-        problems = _check_media(scene)
+        problems = _check_media(scene) + _check_values(scene, pkg)
         if problems:
             raise SceneError("; ".join(problems))
         _seen(scene)
@@ -441,13 +584,71 @@ async def get_scene(scene_id: str) -> CallToolResult:
     try:
         with scenes.lock():
             scene = scenes.load(cfg.data_dir, scene_id)
+            if _join_due(scene) and not _job_alive(f"join:{scene.id}"):
+                # Made from other takes since it was joined (or never joined): join it
+                # again, which takes seconds; the answer waits a little for it.
+                _join_start(scene)
+                scenes.save(cfg.data_dir, scene)
+                joining_now = True
+            else:
+                joining_now = False
+        if joining_now:
+            job = _start_join(scene.id)
+            end = time.monotonic() + JOIN_WAIT
+            while job.status == "running" and time.monotonic() < end:
+                await asyncio.sleep(0.2)
+        with scenes.lock():
+            scene = scenes.load(cfg.data_dir, scene_id)
             out = _for_agent(scene)
             _seen(scene)
             scenes.save(cfg.data_dir, scene)
         _resume_if_lost(scene)
+        out["next"] = _next_step(scene, out)
         return _told(out)
     except SceneError as exc:
         return _told({"status": "error", "error": str(exc)}, error=True)
+
+
+def _next_step(scene: Scene, out: dict[str, Any]) -> str:
+    """What to do now with the scene, worked out from what it is."""
+    blocks = out["blocks"]
+    failed = [f"block {b['n']} ({b.get('error', 'failed')})" for b in blocks
+              if b["kind"] == "gen" and b["plan"]["state"] == "failed"]
+    if out["generating"]:
+        left = len([b for b in blocks if b["plan"]["state"] in ("queued", "running")])
+        return (f"Still generating: {left} block(s) to go, about "
+                f"{max(1, round(out.get('remaining_seconds', 0) / 60))} min. The editor shows the "
+                "progress, and the blocks are joined into one video by themselves at the "
+                "end. Tell the user and stop; do not call get_scene again to wait.")
+    if out["joining"]:
+        return ("Joining the blocks into one video, which takes seconds. Tell the user it "
+                "shows in the editor; read the scene again when they ask.")
+    if failed:
+        return ("Not all made: " + "; ".join(failed) + ". Tell the user; render_scene with "
+                "those block ids tries them again.")
+    result = out.get("result")
+    if result and result["current"]:
+        return (f"The scene is one video: generation {result['generation_id']}. To show it, "
+                "call play_video with that id (once).")
+    if out.get("join_error"):
+        return (f"Joining failed: {out['join_error']}. Tell the user; scene_update with "
+                "action \"join\" tries again.")
+    invalid = [f"block {b['n']} ({b['plan'].get('problem', 'cannot be made')})"
+               for b in blocks if b["kind"] == "gen" and b["plan"]["state"] == "invalid"]
+    if invalid:
+        return "Cannot be made as it is: " + "; ".join(invalid) + ". Fix it with scene_update."
+    made = [b for b in blocks if b["kind"] == "gen" and b["plan"]["state"] == "ready"]
+    if len(blocks) == 1 and made:
+        shown = made[0]["takes"][made[0].get("shown_take", -1)]["generation_id"]
+        take = next((t for t in scene.takes.get(made[0]["id"], [])
+                     if t.generation_id == shown), None)
+        return (f"The scene is one clip: generation {take.clip_id if take else shown}. To "
+                "show it, call play_video with that id (once).")
+    if out["to_generate"]:
+        return (f"{len(out['to_generate'])} block(s) not generated yet, about "
+                f"{max(1, round(out['estimate_seconds'] / 60))} min. The user generates in the "
+                "editor, or asks you to (render_scene).")
+    return "Nothing to do: the scene is as the user left it."
 
 
 _SCENE_UPDATE_DOC = """Change a scene, or act on it. Call get_scene first: the user may have
@@ -459,7 +660,7 @@ Args:
     blocks: All the blocks, in order, in place of the scene's. """ + _BLOCKS_HELP + """
         A block keeps its generated clips by its id: give every block you keep the id
         get_scene shows for it. Only a new block may leave `id` out.
-    title, style, size: As in plan_scene.
+    title, style, size, motion, loras: As in plan_scene.
     action: "choose" (use take number `take` of block `block`), "stop" (stop
         generating, the block now running too) or "join" (join the generated
         blocks into one video, in the background: get_scene gives `result`)."""
@@ -469,6 +670,7 @@ Args:
 async def scene_update(scene_id: str, version: int | None = None,
                  blocks: list[dict[str, Any]] | None = None, title: str | None = None,
                  style: str | None = None, size: float | None = None,
+                 motion: str | None = None, loras: list[dict[str, Any]] | None = None,
                  action: str | None = None, block: str | None = None,
                  take: int | None = None) -> CallToolResult:
     cfg = _cfg()
@@ -480,7 +682,8 @@ async def scene_update(scene_id: str, version: int | None = None,
             by_user = False
             user_changed = scene.user_version > scene.agent_seen
             had_takes = any(scene.takes.values())
-            said = _apply(scene, pkg, version, blocks, title, style, size, by_user)
+            said = _apply(scene, pkg, version, blocks, title, style, size, by_user,
+                          motion=motion, loras=loras)
             fresh = [b for b in blocks or [] if isinstance(b, dict) and b.get("id") is None]
             if fresh and had_takes:
                 said.append(f"{len(fresh)} block(s) came with no id and got a new one: if "
@@ -572,30 +775,61 @@ def render_scene(scene_id: str, blocks: list[str] | None = None) -> CallToolResu
             scene = scenes.load(cfg.data_dir, scene_id)
             _queue(scene, blocks or [], again=bool(blocks))
             out = _for_agent(scene)
+            out["remaining_seconds"] = out.get("remaining_seconds", out["estimate_seconds"])
             _seen(scene)
             scenes.save(cfg.data_dir, scene)
         _start_job(scene.id)
         out["next"] = ("Generating has started. Tell the user how long it takes "
-                       "(estimate_seconds); the editor shows the progress. Do not wait for it.")
+                       "(remaining_seconds); the editor shows the progress, and the blocks "
+                       "are joined into one video by themselves at the end. Do not wait "
+                       "for it: when the user comes back, get_scene says what to show.")
         return _told(out)
     except SceneError as exc:
         return _told({"status": "error", "error": str(exc)}, error=True)
 
 
+def _loras(value: Any, pkg: ModelPackage | None = None) -> list[dict[str, Any]]:
+    """The LoRAs as run_workflow reads them, so the same LoRAs always sign the same."""
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(x, dict) for x in value):
+        raise SceneError("loras is a list of {name, strength}")
+    entry = workflow_mod.stacks_of(pkg).get("loras") if pkg is not None else None
+    if entry is None:
+        return [dict(x) for x in value]
+    try:
+        return library.parse_stack(value, paired=isinstance(entry.insert.into, list),
+                                   strength_default=entry.strength_default)
+    except ValueError as exc:
+        raise SceneError(f"loras: {exc}") from None
+
+
 def _apply(scene: Scene, pkg: ModelPackage, version: int | None, blocks: Any, title: Any,
-           style: Any, size: Any, by_user: bool) -> list[str]:
+           style: Any, size: Any, by_user: bool, *, motion: Any = None,
+           loras: Any = None) -> list[str]:
     said: list[str] = []
     if blocks is not None:
         old = scene.model_copy(deep=True)
         said = scenes.replace_blocks(scene, scenes.blocks_from(blocks), pkg, version=version,
                                      by_user=by_user)
-        problems = _check_media(scene)
+        problems = _check_media(scene) + _check_values(scene, pkg)
         if problems:
             scene.blocks = old.blocks
             raise SceneError("; ".join(problems))
     elif version is not None and version != scene.version and by_user:
         raise scenes.Outdated(f"the scene changed (version {scene.version}, not {version})")
     changed = False
+    if motion is not None or loras is not None:
+        before = (scene.motion, scene.loras)
+        if motion is not None:
+            scene.motion = str(motion)
+        if loras is not None:
+            scene.loras = _loras(loras, pkg)
+        problems = _check_values(scene, pkg)
+        if problems:
+            scene.motion, scene.loras = before
+            raise SceneError("; ".join(problems))
+        changed = changed or (scene.motion, scene.loras) != before
     if title is not None:
         scene.title, changed = str(title).strip()[:120], True
     if style is not None:
@@ -618,8 +852,16 @@ def _queue(scene: Scene, ids: list[str], *, again: bool = False) -> None:
             raise SceneError(f"no block '{bid}' to generate")
     wanted = set(ids) if ids else set(scenes.to_render(scene, pl))
     if again:
-        # A block asked for by name is made again even when it has a take.
+        # A block asked for by name is made again even when it has a take, and with a
+        # new seed: a seed it kept would make the same clip.
         scene.errors = {k: v for k, v in scene.errors.items() if k not in wanted}
+        for b, p in zip(scene.blocks, pl):
+            # Only where keeping it would make the same clip again: a block that failed
+            # or never ran keeps the seed it was given.
+            if b.id in wanted and b.seed is not None \
+                    and scenes.current_take(scene, b.id, p["sig"]) is not None:
+                b.seed = None
+                scenes.bump(scene, by_user=False)
     invalid = [f"block {n}: {p['problem']}" for n, (b, p) in enumerate(zip(scene.blocks, pl), 1)
                if b.id in wanted and p.get("problem")]
     if invalid:
@@ -642,7 +884,7 @@ _forced: set[tuple[str, str]] = set()
 def _is_current(scene: Scene, bid: str, take: scenes.Take) -> bool:
     """Whether a take was made from what the block is now."""
     sig = next((p["sig"] for b, p in zip(scene.blocks, _plans(scene)) if b.id == bid), None)
-    return sig is not None and take.sig == sig
+    return sig is not None and scenes.fits(scene, bid, take, sig)
 
 
 def _stop(scene: Scene) -> list[Generation]:
@@ -700,9 +942,15 @@ async def _work(scene_id: str, job: jobs.Job) -> None:
                     scenes.save(cfg.data_dir, scene)
                     continue
             elif scene.stopping or not scene.queue:
+                stopped = scene.stopping
                 scene.stopping = False
                 scene.queue = []
+                joins = not stopped and _join_due(scene, after_failure=True)
+                if joins:
+                    _join_start(scene)
                 scenes.save(cfg.data_dir, scene)
+                if joins:
+                    _start_join(scene_id)
                 break
             else:
                 bid, gen, sig = scene.queue[0], None, None
@@ -795,6 +1043,13 @@ async def _submit(scene_id: str, bid: str) -> tuple[Generation | None, str | Non
             inputs["video"] = source.id
         else:  # continues from the last frame, and ends at an image
             inputs["image"] = (await asyncio.to_thread(_frame_of, source, last=True)).id
+    for key, value in (p.get("params") or {}).items():
+        if key == "seed" and forced:
+            continue  # "another version": a new seed, even when the block keeps one
+        inputs[key] = value
+    if "motion" in spec and p.get("pace"):
+        # Always said, so a video it continues does not lend it its own pace.
+        inputs["motion"] = p["pace"]
     if "end_image" in spec:
         if p["end"] == "own":
             inputs["end_image"] = b.end
@@ -805,7 +1060,20 @@ async def _submit(scene_id: str, bid: str) -> tuple[Generation | None, str | Non
             if source is None:
                 raise SceneError(f"the video of block {nxt.id} is gone")
             inputs["end_image"] = (await asyncio.to_thread(_frame_of, source, at=nxt.cut_in)).id
-    gen = await _start_workflow(pkg, op, inputs)
+    try:
+        gen = await _start_workflow(pkg, op, inputs)
+    except _Lacking as lacking:
+        # The continuation that carries the motion needs files this machine lacks: the
+        # plainer one, from the last frame, when the package has one.
+        fallback = tl.ops.continue_fallback
+        if op != tl.ops.continue_ or not fallback or fallback not in pkg.workflows():
+            raise
+        takes = workflow_mod.inputs_of(pkg, fallback)
+        try:
+            gen = await _start_workflow(pkg, fallback, {k: v for k, v in inputs.items()
+                                                        if k in takes or k == "loras"})
+        except _Lacking:
+            raise lacking from None
     with scenes.lock():
         scene = scenes.load(cfg.data_dir, scene_id)
         if bid not in scene.queue:
@@ -840,9 +1108,13 @@ async def _start_workflow(pkg: ModelPackage, name: str, inputs: dict[str, Any]) 
              if spec.type in ("image", "video") and key in values}
     lacking = workflow_mod.missing(pkg, name, info, values)
     if lacking:
-        raise SceneError(" ".join(srv._lacking_lines(pkg, f"{pkg.name}.{name}", lacking)))
+        raise _Lacking(" ".join(srv._lacking_lines(pkg, f"{pkg.name}.{name}", lacking)))
     return await workflow_mod.start(client, pkg, name, cfg.generations_dir,
                                     values=values, media=media, notes=notes)
+
+
+class _Lacking(SceneError):
+    """A workflow this machine lacks files or nodes for."""
 
 
 async def _wait(gen: Generation) -> Generation:
@@ -893,6 +1165,7 @@ def _take_of(scene_id: str, bid: str, gen: Generation, sig: str | None) -> scene
     cfg = _cfg()
     path = Path(gen.images[0])
     first = 0
+    blend = 0
     source_id = gen.params.get("video") if isinstance(gen.params.get("video"), str) else None
     if source_id:
         # A continuation returns the whole video: the block's own clip starts where the
@@ -902,7 +1175,10 @@ def _take_of(scene_id: str, bid: str, gen: Generation, sig: str | None) -> scene
             raise SceneError("the video it continued is gone")
         _, _, _, frames = montage.info(Path(source.images[0]))
         pkg = srv.packages().get(gen.model)
-        blend = pkg.timeline.blend_frames if pkg and pkg.timeline else 0
+        # Only the continuation the timeline names blends over the clip before; the
+        # fallback starts on its last frame and leaves that frame out of its own.
+        blend = pkg.timeline.blend_frames if pkg and pkg.timeline \
+            and gen.workflow == pkg.timeline.ops.continue_ else 0
         first = max(0, frames - blend)
     if first:
         clip_path = path.with_name(f"{gen.id}_clip.mp4")
@@ -915,7 +1191,8 @@ def _take_of(scene_id: str, bid: str, gen: Generation, sig: str | None) -> scene
         pl = _plans(scene)
         current = next((p["sig"] for b, p in zip(scene.blocks, pl) if b.id == bid), None)
     return scenes.Take(generation_id=gen.id, clip=str(clip_path), clip_id=clip.id,
-                       sig=sig or current or "", seed=gen.seed,
+                       sig=sig or current or "", seed=gen.seed, workflow=gen.workflow,
+                       blend=blend if source_id else None,
                        frames=clip.duration_seconds and round(clip.duration_seconds * (clip.fps or 16)) or 0)
 
 
@@ -981,6 +1258,27 @@ def _frame_of(source: Generation, *, at: float | None = None, last: bool = False
 
 # --- joining ---------------------------------------------------------------------------
 
+def _join_due(scene: Scene, *, after_failure: bool = False) -> bool:
+    """Whether the scene is all made, has more than one block, and its joined video is
+    missing or was made from other takes: then it is joined by itself. A join that
+    failed is tried again only with `after_failure` (after generating)."""
+    if len(scene.blocks) < 2 or scene.joining or scene.queue or scene.running:
+        return False
+    if not any(b.kind == "gen" for b in scene.blocks):
+        return False  # the user's own videos are joined when they ask
+    try:
+        pl = _plans(scene)
+    except SceneError:
+        return False
+    if scene.join_error and not after_failure \
+            and scene.join_error_key == scenes.result_key(scene, pl):
+        return False
+    if any(p["state"] != "ready" for p in pl):
+        return False
+    return not (scene.result_id and scene.result_key == scenes.result_key(scene, pl)
+                and _gen(scene.result_id) is not None)
+
+
 def _join_start(scene: Scene) -> None:
     pl = _plans(scene)
     missing = [n for n, (b, p) in enumerate(zip(scene.blocks, pl), 1) if p["state"] != "ready"]
@@ -993,14 +1291,19 @@ def _join_start(scene: Scene) -> None:
     scene.join_error = None
 
 
-def _start_join(scene_id: str) -> None:
-    jobs.start(f"scene:join:{scene_id}", f"joining scene {scene_id}",
-               lambda job: _join(scene_id))
+def _start_join(scene_id: str) -> jobs.Job:
+    return jobs.start(f"scene:join:{scene_id}", f"joining scene {scene_id}",
+                      lambda job: _join(scene_id))
+
+
+#: How long get_scene waits for a join it started before answering.
+JOIN_WAIT = 30.0
 
 
 def _join(scene_id: str) -> None:
     cfg = _cfg()
     parts: list[montage.Part] = []
+    key: str | None = None
     try:
         with scenes.lock():
             scene = scenes.load(cfg.data_dir, scene_id)
@@ -1016,6 +1319,9 @@ def _join(scene_id: str) -> None:
             if nxt is not None and nxt.joined and nxt.kind == "gen" and nxt_plan:
                 if nxt_plan.get("start") == "continue":
                     drop = nxt_plan["trim_before"] or (1 if nxt_plan["op"] == tl.ops.image_end else 0)
+                    nxt_take = scenes.current_take(scene, nxt.id, nxt_plan["sig"])
+                    if nxt_take is not None and nxt_take.blend is not None:
+                        drop = nxt_take.blend  # as it was made (a fallback blends none)
                 elif b.kind == "gen" and p.get("end") == "next_image":
                     drop = 1
                     toward = Path(_gen(nxt.start).images[0])  # type: ignore[union-attr]
@@ -1050,9 +1356,10 @@ def _join(scene_id: str) -> None:
         scene.joining = False
         if result is not None:
             scene.result_id, scene.result_key = result.id, key
-            scene.join_error = None
+            scene.join_error = scene.join_error_key = None
         else:
             scene.join_error = error or "failed"
+            scene.join_error_key = key
         scenes.save(cfg.data_dir, scene)
 
 

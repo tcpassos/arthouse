@@ -558,6 +558,9 @@ class TimelineOps(BaseModel):
     loop: str | None = None
     continue_: str | None = Field(default=None, alias="continue")
     text: str | None = None
+    #: What continues the block before when `continue` cannot run here (its files or
+    #: nodes are missing): a plainer continuation, from the last frame.
+    continue_fallback: str | None = None
 
 
 class Timeline(BaseModel):
@@ -583,6 +586,8 @@ class Timeline(BaseModel):
     #: at frames along it (the whole of a continuous shot in one pass; not used yet).
     audio: bool = False
     multi_keyframe: bool = False
+    #: The pace (the operations' `motion` value) a new scene gets when none is given.
+    motion_default: str | None = None
 
     @property
     def end_frame(self) -> bool:

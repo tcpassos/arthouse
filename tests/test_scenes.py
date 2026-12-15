@@ -126,8 +126,11 @@ def test_every_package_with_a_timeline_names_its_own_workflows():
         if pkg.timeline is None:
             continue
         ops = pkg.timeline.ops
-        for name in (ops.image, ops.image_end, ops.loop, ops.continue_, ops.text):
+        for name in (ops.image, ops.image_end, ops.loop, ops.continue_, ops.text,
+                     ops.continue_fallback):
             assert name is None or name in pkg.workflows(), (pkg.name, name)
+        md = pkg.timeline.motion_default
+        assert md is None or md in scenes.motions(pkg), (pkg.name, md)
 
 
 # --- joining ----------------------------------------------------------------------------
@@ -365,3 +368,144 @@ def test_a_block_id_that_is_not_text_is_refused_readably():
 def test_model_and_package_naming_two_packages_is_refused():
     out = scene_server.plan_scene(model="clips", package="wan22", blocks=[])
     assert out.is_error and "give one" in _out(out)["error"]
+
+
+# --- what a block is made with (pace, end, seed, LoRAs) ----------------------------------
+
+def test_a_scene_paces_the_blocks_that_take_a_pace_and_signs_it(wan):
+    s = _scene(_gen("a", start="i1", prompt="runs"), _gen("b", prompt="jumps"),
+               _gen("c", start="i2", end="i3", prompt="lands", joined=False))
+    before = [p["sig"] for p in scenes.plans(s, wan)]
+    s.motion = "natural"
+    p = scenes.plans(s, wan)
+    assert [x["params"].get("motion") for x in p] == ["natural", "natural", None]
+    assert [x["pace"] for x in p] == ["natural", "natural", None]
+    assert p[0]["sig"] != before[0] and p[2]["sig"] == before[2]
+    s.motion = "fast"  # the recipe's own pace signs nothing: old takes stay current
+    assert [x["sig"] for x in scenes.plans(s, wan)] == before
+    s.blocks[2].motion = "natural"
+    assert any("own" in w for w in scenes.plans(s, wan)[2]["warnings"])
+
+
+def test_a_block_ends_near_its_image_only_where_it_ends_on_one(wan):
+    s = _scene(_gen("a", start="i1", end="i2", end_match="similar"),
+               _gen("b", start="i3", end_match="similar", joined=False))
+    p = scenes.plans(s, wan)
+    assert p[0]["params"] == {"end": "similar"} and "end" not in p[1]["params"]
+
+
+def test_keeping_the_seed_a_take_was_made_with_keeps_it_current(wan):
+    s = _scene(_gen("a", start="i1"))
+    p = scenes.plans(s, wan)
+    s.takes["a"] = [Take(generation_id="g1", clip="c", clip_id="c", sig=p[0]["sig"], seed=5)]
+    s.blocks[0].seed = 5
+    assert scenes.plans(s, wan)[0]["state"] == "ready"
+    s.blocks[0].seed = 6
+    assert scenes.plans(s, wan)[0]["state"] == "stale"
+
+
+def test_a_near_end_is_not_offered_where_the_next_block_starts(wan):
+    s = _scene(_gen("a", start="i1", end_match="similar"), _gen("b", start="i2"))
+    p = scenes.plans(s, wan)[0]
+    assert "end" not in p["params"] and any("seam" in w for w in p["warnings"])
+
+
+def test_seed_and_loras_go_with_every_block_that_takes_them(wan):
+    s = _scene(_gen("a", start="i1", seed=7), _gen("b"))
+    s.loras = [{"name": "move.safetensors", "strength": 0.8}]
+    p = scenes.plans(s, wan)
+    assert p[0]["params"]["seed"] == 7 and "seed" not in p[1]["params"]
+    assert p[1]["params"]["loras"] == s.loras
+
+
+def test_the_wan_package_makes_new_scenes_at_a_natural_pace(wan):
+    assert wan.timeline.motion_default == "natural"
+    assert scenes.motions(wan) == ["fast", "natural"]
+    assert wan.timeline.ops.continue_fallback in wan.workflows()
+
+
+@pytest.mark.asyncio
+async def test_a_block_seed_reaches_the_graph_and_a_bad_pace_is_refused(comfy):
+    image = _image()
+    out = scene_server.plan_scene("clips", [{"start": image, "prompt": "x", "seconds": 1}],
+                                  motion="natural")
+    assert out.is_error and "pace" in _out(out)["error"]
+    sid = _out(scene_server.plan_scene("clips", [
+        {"start": image, "prompt": "x", "seconds": 1, "seed": 4242}]))["scene_id"]
+    scene_server.render_scene(sid)
+    await _settled(sid)
+    assert comfy.graphs[-1]["4"]["inputs"]["seed"] == 4242
+
+
+@pytest.mark.asyncio
+async def test_a_scene_is_joined_by_itself_and_get_scene_says_to_play_it(comfy):
+    image = _image()
+    sid = _out(scene_server.plan_scene("clips", [
+        {"start": image, "prompt": "it stands", "seconds": 1},
+        {"prompt": "it flies", "seconds": 2}]))["scene_id"]
+    assert "joined" in _out(scene_server.render_scene(sid))["next"]
+    s = await _settled(sid)
+    assert s.result_id, (s.errors, s.join_error)
+    out = _out(await scene_server.get_scene(sid))
+    assert out["result"]["current"] and "play_video" in out["next"]
+    assert s.result_id in out["next"]
+
+
+@pytest.mark.asyncio
+async def test_get_scene_joins_again_when_a_take_changed_since(comfy):
+    image = _image()
+    sid = _out(scene_server.plan_scene("clips", [
+        {"id": "a", "start": image, "prompt": "it stands", "seconds": 1},
+        {"id": "b", "prompt": "it flies", "seconds": 2}]))["scene_id"]
+    scene_server.render_scene(sid)
+    first = (await _settled(sid)).result_id
+    with scenes.lock():
+        s = scenes.load(server.settings().data_dir, sid)
+        s.result_key = "old"  # as if the user chose another take after the join
+        scenes.save(server.settings().data_dir, s)
+    out = _out(await scene_server.get_scene(sid))
+    assert out["result"]["current"] and out["result"]["generation_id"] != first
+
+
+@pytest.mark.asyncio
+async def test_a_scene_of_one_clip_is_played_as_it_is(comfy):
+    image = _image()
+    sid = _out(scene_server.plan_scene("clips", [
+        {"start": image, "prompt": "x", "seconds": 1}]))["scene_id"]
+    scene_server.render_scene(sid)
+    s = await _settled(sid)
+    assert not s.result_id
+    out = _out(await scene_server.get_scene(sid))
+    assert "play_video" in out["next"] and s.takes[s.blocks[0].id][0].clip_id in out["next"]
+
+
+@pytest.mark.asyncio
+async def test_a_continuation_this_machine_cannot_run_falls_back(comfy, tmp_path):
+    root = tmp_path / "models" / "clips"
+    svi = {**SMOOTH, "2": {"class_type": "NotInstalled", "inputs": {}}}
+    (root / "svi.json").write_text(json.dumps(svi), encoding="utf-8")
+    yaml = (root / "model.yaml").read_text(encoding="utf-8")
+    yaml = yaml.replace("ops: {image: image_to_video, continue: smooth}",
+                        "ops: {image: image_to_video, continue: svi, continue_fallback: smooth}\n"
+                        "  blend_frames: 5")
+    yaml += """  svi:
+    workflow: svi.json
+    params:
+      video: {slot: "1.file", type: video, required: true, max_seconds: 30, fps: 16}
+    output: {node: "9", type: video}
+"""
+    (root / "model.yaml").write_text(yaml, encoding="utf-8")
+    server._packages = None
+    image = _image()
+    sid = _out(scene_server.plan_scene("clips", [
+        {"id": "a", "start": image, "prompt": "it stands", "seconds": 1},
+        {"id": "b", "prompt": "it flies", "seconds": 2}]))["scene_id"]
+    scene_server.render_scene(sid)
+    s = await _settled(sid)
+    assert s.takes.get("b"), s.errors
+    take = s.takes["b"][0]
+    assert (take.workflow, take.blend) == ("smooth", 0)
+    # The fallback blends nothing over block a: its clip starts after a's 16 frames.
+    assert montage.info(Path(take.clip))[3] == 24
+    result = gen_mod.load_generation(server.settings().generations_dir, s.result_id)
+    assert montage.info(Path(result.images[0]))[3] == 40
