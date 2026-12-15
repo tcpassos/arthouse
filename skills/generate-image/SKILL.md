@@ -180,8 +180,11 @@ her finger points at the other character, even if everything else is right. Say 
 you actually see before you decide it matches.
 
 - **It matches:** show it, and stop. Do not render again "to be sure" or with the same
-  prompt: one image that matches is the result. Mention the image path, and in one
-  line what you would try next if they want a variation.
+  prompt: one image that matches is the result. To show it: when the result has an
+  `image_url`, put it in the reply as a markdown image (`![](image_url)`); only when it
+  has none, give the image path. When "Comparing images" below applies, call
+  `compare_images` instead and do not also put the image in the reply. Add in one line
+  what you would try next if they want a variation.
 - **Something is off:** fix it before showing, at most two extra renders. Use the
   guide's troubleshooting table, change one thing, and pass the same `seed` so the
   composition holds. After two tries, show the best one and say plainly what is still
@@ -195,6 +198,7 @@ Never describe an image as matching when it does not.
   line of the scene sheet, rewrite only the matching part of the prompt, and render
   with the **same seed**.
 - **"Another one" / "a variation":** same sheet and prompt, **no seed**.
+- Then show the result beside the earlier image (see "Comparing images").
 - **"Different angle" / "a different moment":** new sheet, no seed.
 - If you no longer have the earlier prompt in context, `get_generation` returns the
   prompt, seed and scene sheet for any generation id.
@@ -288,12 +292,17 @@ word for word, rendered that many times with no seed, one after another.
 `compare_images` shows two to four finished images side by side in the chat, numbered
 1 to 4, with one zoom for all of them. Only a chat that shows pages has it on screen,
 so call it when a result's `next` says to (a finished edit, beside the image it
-started from), and for several images to choose from when the chat has shown a page
-before in this conversation (a player, a comparison, a page to paint on):
+started from), and, when the chat has shown a page before in this conversation (a
+player, a comparison, a page to paint or to bring a picture in), for a variation of
+one earlier image or for several images to choose from:
 
-- after an edit: the image it started from first, then the result;
+- after one new image made from one earlier image the user has already seen (made
+  here or imported): an edit, a "same but ...", "another one", a `render` with
+  `control`. The earlier image first, then the new one. Not for a re-render that fixes
+  a result you have not shown yet;
 - after "a few to choose from" or several variations: the images in the order they
-  were made (up to four; with more, compare the best four you see).
+  were made (up to four; with more, compare the best four you see); when they are
+  variations of an earlier image, that image first.
 
 This is the "show it" of checking a result: look at the result first as always, and
 fix what is off before comparing. Give short `labels` in the user's language
@@ -301,4 +310,4 @@ fix what is off before comparing. Give short `labels` in the user's language
 defaults, and a `title` for what is compared. The choice is not made on the page:
 after it, ask in one line which one they want, by number, and go on from their
 answer. When the result says there is no page, do what its `next` says instead. Do
-not call it for a single new image, nor for a video.
+not call it for a first image with no earlier image to set it beside, nor for a video.
