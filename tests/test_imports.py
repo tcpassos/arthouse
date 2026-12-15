@@ -148,10 +148,9 @@ async def test_import_image_stores_a_finished_generation(world):
     assert gen.prompt == "" and Image.open(gen.images[0]).size == (1168, 880)
     page, _ = gen_mod.list_generations(world.generations_dir)
     assert page[0]["operation"] == "import"
-    # The page shows what was brought in, and the user may give another picture.
-    config = result.meta["mcp-canvas"]
-    assert config["mode"] == "picture" and config["image"]["data"]
-    assert "saveUrl" not in config                      # over stdio there is nowhere to post
+    # No page: a chat shows one for every call of a tool that declares it.
+    assert result.meta is None
+    assert "ui" not in (server.mcp._tool_manager._tools["import_image"].meta or {})
 
 
 @pytest.mark.asyncio
@@ -173,13 +172,15 @@ async def test_an_edit_of_an_imported_image_needs_a_prompt(world):
 
 @pytest.mark.asyncio
 async def test_without_a_link_the_user_gives_the_picture_on_a_page(world):
-    result = await server.import_image(package="anima")
+    assert (await server.import_image(package="anima")).is_error   # nothing to reach
+    result = await server.ask_for_image(package="anima")
     told = _summary(result)
     import_id = told["generation_id"]
     assert told["status"] == "waiting" and len(result.content) == 1
     config = result.meta["mcp-canvas"]
     assert config["mode"] == "picture" and "image" not in config
-    assert "imageTool" not in config  # nothing to fetch yet: the page must not ask
+    assert "imageTool" not in config  # nothing to fetch: the page must not ask
+    assert "saveUrl" not in config    # over stdio there is nowhere to post
     assert config["saveTool"] == {"name": "save_picture", "arguments": {"import_id": import_id}}
     # Until the picture is there, the id says so instead of "no generation".
     waiting = _summary(await server.edit(import_id, "redraw", prompt="a cat"))
@@ -205,7 +206,7 @@ async def test_over_http_the_page_posts_the_picture_to_the_image_route(world, mo
     monkeypatch.setenv("ARTHOUSE_PUBLIC_URL", "https://pod.example")
     monkeypatch.setattr(server, "_settings", None)
     cfg = server.settings()
-    result = await server.import_image(package="anima")
+    result = await server.ask_for_image(package="anima")
     import_id = _summary(result)["generation_id"]
     save_url = result.meta["mcp-canvas"]["saveUrl"]
     assert save_url.startswith(f"https://pod.example/images/{import_id}.png?key=")

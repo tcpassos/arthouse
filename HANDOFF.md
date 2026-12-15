@@ -88,7 +88,8 @@ data/                                          ignorado pelo git (imagens, datas
 | `run_workflow` | Roda um workflow de vídeo que o `get_guide` lista (clipe a partir de imagem, continuar, cortar, juntar, suavizar, ampliar) |
 | `get_generation` | Retoma um render demorado ou reabre uma geração antiga |
 | `sketch` | Abre no chat uma folha em branco com caneta; o `render` segue o desenho pelo `control` |
-| `import_image` | Traz uma imagem que o arthouse não fez, para o `edit` mudar ou o `render` seguir: uma foto do usuário, escolhida numa página no chat, ou uma imagem online, pelo link |
+| `import_image` | Traz uma imagem que o arthouse não fez, para o `edit` mudar ou o `render` seguir: a foto anexada no chat (`attachment`), um arquivo do computador do usuário (`path`, só por stdio) ou uma imagem online, pelo link. Sem página |
+| `ask_for_image` | Mostra uma página no chat onde o usuário escolhe, cola ou arrasta uma foto, quando o `import_image` não alcança a imagem |
 | `edit` | Muda uma imagem pronta com o modelo que a fez: `inpaint`, `redraw`, `upscale`, `expand` (mais larga ou mais alta), `cutout` (fundo transparente) ou `instruct` (mudança por instrução escrita) |
 | `mark_area` | Mostra a imagem no chat com um pincel, para o usuário pintar a área do `inpaint` |
 | `list_generations` | Lista as gerações gravadas, com busca |
