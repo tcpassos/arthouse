@@ -157,7 +157,7 @@ grok plugin enable arthouse
 
 Start a new Grok session, then check that the `arthouse` server is connected with
 `grok mcp doctor arthouse`. If it fails to start, register the server from a clone
-instead: `grok mcp add arthouse -- uv run --project /path/to/arthouse python -m arthouse.server`.
+instead: `grok mcp add arthouse -- uv run --frozen --project /path/to/arthouse python -m arthouse.server`.
 Grok's editor reads `.cursor-plugin/` and `mcp.json`
 instead; there the two tokens are plugin variables (Plugins > Configure).
 
@@ -169,8 +169,8 @@ it), install the skills, and register the server. For Codex:
 ```bash
 git clone https://github.com/tcpassos/arthouse
 npx skills add tcpassos/arthouse --skill generate-image generate-video setup-environment -g -y -a codex
-codex mcp add arthouse --env ARTHOUSE_COMFYUI_AUTH="Bearer <token>" -- uv run --project /path/to/arthouse python -m arthouse.server
-codex mcp add danbooru -- uvx --from git+https://github.com/tcpassos/mcp-danbooru-characters@master mcp-danbooru
+codex mcp add arthouse --env ARTHOUSE_COMFYUI_AUTH="Bearer <token>" -- uv run --frozen --project /path/to/arthouse python -m arthouse.server
+codex mcp add danbooru -- uvx --from https://github.com/tcpassos/mcp-danbooru-characters/archive/refs/heads/master.tar.gz mcp-danbooru
 ```
 
 Codex passes only a few environment variables to MCP servers, so give arthouse's with
@@ -180,8 +180,8 @@ Codex passes only a few environment variables to MCP servers, so give arthouse's
 ```json
 {
   "mcpServers": {
-    "arthouse": { "command": "uv", "args": ["run", "--project", "/path/to/arthouse", "python", "-m", "arthouse.server"] },
-    "danbooru": { "command": "uvx", "args": ["--from", "git+https://github.com/tcpassos/mcp-danbooru-characters@master", "mcp-danbooru"] }
+    "arthouse": { "command": "uv", "args": ["run", "--frozen", "--project", "/path/to/arthouse", "python", "-m", "arthouse.server"] },
+    "danbooru": { "command": "uvx", "args": ["--from", "https://github.com/tcpassos/mcp-danbooru-characters/archive/refs/heads/master.tar.gz", "mcp-danbooru"] }
   }
 }
 ```
@@ -236,7 +236,7 @@ another machine, such as a cloud pod next to ComfyUI, serve it over streamable H
 export ARTHOUSE_TRANSPORT=http ARTHOUSE_HTTP_HOST=0.0.0.0 ARTHOUSE_HTTP_PORT=8765
 export ARTHOUSE_HTTP_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
 export ARTHOUSE_COMFYUI_URL=http://127.0.0.1:8188 ARTHOUSE_DATA_DIR=/workspace/arthouse-data
-uv run --project /path/to/arthouse python -m arthouse.server
+uv run --frozen --project /path/to/arthouse python -m arthouse.server
 ```
 
 The client connects to `http://<host>:8765/mcp` and sends `Authorization: Bearer <token>`.

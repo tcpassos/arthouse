@@ -56,8 +56,8 @@ requires-dist = [
     { name = "av", specifier = ">=14" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "mcp", specifier = ">=2.0" },
-    { name = "mcp-canvas", git = "https://github.com/tcpassos/mcp-canvas?subdirectory=python&rev=7fb4c1fd77220310f46c203a39bfd7f33cfbe4f6" },
-    { name = "mcp-media", git = "https://github.com/tcpassos/mcp-media?subdirectory=python&rev=f2ce952d301d90ca8592d163442260e831c785be" },
+    { name = "mcp-canvas", url = "https://github.com/tcpassos/mcp-canvas/archive/7fb4c1fd77220310f46c203a39bfd7f33cfbe4f6.tar.gz", subdirectory = "python" },
+    { name = "mcp-media", url = "https://github.com/tcpassos/mcp-media/archive/f2ce952d301d90ca8592d163442260e831c785be.tar.gz", subdirectory = "python" },
     { name = "pillow", specifier = ">=10.0" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.3" },
@@ -427,15 +427,32 @@ wheels = [
 [[package]]
 name = "mcp-canvas"
 version = "0.1.0"
-source = { git = "https://github.com/tcpassos/mcp-canvas?subdirectory=python&rev=7fb4c1fd77220310f46c203a39bfd7f33cfbe4f6#7fb4c1fd77220310f46c203a39bfd7f33cfbe4f6" }
+source = { url = "https://github.com/tcpassos/mcp-canvas/archive/7fb4c1fd77220310f46c203a39bfd7f33cfbe4f6.tar.gz", subdirectory = "python" }
 dependencies = [
     { name = "pillow" },
 ]
+sdist = { hash = "sha256:049e6cc0c5893e4febd2ea7690802685e41495665175d166c2a17f9df30973fb" }
+
+[package.metadata]
+requires-dist = [
+    { name = "mcp", marker = "extra == 'example'", specifier = ">=2" },
+    { name = "pillow", specifier = ">=10" },
+    { name = "pytest", marker = "extra == 'test'", specifier = ">=8" },
+]
+provides-extras = ["test", "example"]
 
 [[package]]
 name = "mcp-media"
 version = "0.2.0"
-source = { git = "https://github.com/tcpassos/mcp-media?subdirectory=python&rev=f2ce952d301d90ca8592d163442260e831c785be#f2ce952d301d90ca8592d163442260e831c785be" }
+source = { url = "https://github.com/tcpassos/mcp-media/archive/f2ce952d301d90ca8592d163442260e831c785be.tar.gz", subdirectory = "python" }
+sdist = { hash = "sha256:564891003d7e6215e59e23f8e6d6f7a4bbcc9690e2c73b4db74c89116004087f" }
+
+[package.metadata]
+requires-dist = [
+    { name = "mcp", marker = "extra == 'example'", specifier = ">=2" },
+    { name = "pytest", marker = "extra == 'test'", specifier = ">=8" },
+]
+provides-extras = ["test", "example"]
 
 [[package]]
 name = "mcp-types"
