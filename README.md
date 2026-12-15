@@ -5,67 +5,129 @@ Turn an idea from a chat into an image or a video, through your own ComfyUI.
 arthouse is an MCP server plus agent skills. The agent imagines the scene, writes the
 prompt and judges the result. arthouse gives it the three things it cannot do alone:
 the prompt rules of the model, a render through your workflow, and the image or the
-video back to look at.
+video back to look at. It works with any ComfyUI it can reach, on your own computer or
+on a cloud GPU.
 
 | Mark what to change | The area redone |
 | --- | --- |
 | ![A chat where the sky of a lighthouse picture is outlined with the lasso, inside the conversation](docs/chat-mark.jpg) | ![The same picture with a stormy sky, the cliff and the waves kept](docs/chat-edit.jpg) |
 
+## Examples
+
+Every picture and clip here was rendered with arthouse and its packages. The chat
+screenshots are Open WebUI with a local LLM, on the
+[chat image](https://github.com/tcpassos/comfyui-docker/tree/master/chat).
+
+**Images**
+
+| Anime from Danbooru tags (`anima`) | A picture from a plain description (`krea2`) |
+| --- | --- |
+| <img src="docs/examples/anima-rain.webp" alt="An anime girl with long silver hair under a clear umbrella, on a neon street at night in the rain" width="385"> | <img src="docs/examples/krea-bird.webp" alt="A round blue cartoon bird with big eyes standing on a dirt path" width="300"> |
+
+**Video**
+
+| The bird above, brought to life (`wan22`, image to video) | A clip that ends where it starts (`wan22`, loop) | A fox in the snow from a prompt alone (`ltx25`, text to video) |
+| --- | --- | --- |
+| <img src="docs/examples/wan-image-to-video.webp" alt="The blue bird spreads its wings, takes off and flies away" width="200"> | <img src="docs/examples/wan-loop.webp" alt="The blue bird shifts on the path and comes back to the same pose" width="200"> | <img src="docs/examples/ltx-text-to-video.webp" alt="A red fox trotting through a snowy pine forest at sunset" width="270"> |
+
+The clips here are silent previews; `ltx25` makes its video with sound.
+
+**In the chat**
+
+Draw, and the model follows (`sketch`):
+
 ![A rough drawing of two mountains, a sun and a house, and the watercolor landscape rendered from it](docs/sketch.jpg)
 
-The pictures are from Open WebUI with a local LLM, on the
-[chat image](https://github.com/tcpassos/comfyui-docker/tree/master/chat). The page to
-paint and draw on is [mcp-canvas](https://github.com/tcpassos/mcp-canvas).
+| A video player with frame by frame and slow motion (`play_video`) | Seeds or versions side by side (`compare_images`) |
+| --- | --- |
+| <img src="docs/examples/chat-player.jpg" alt="A Wan clip of a mountain sunset in the player, with frame and speed controls" width="420"> | <img src="docs/examples/chat-compare.jpg" alt="Two renders of the blue bird compared with a slider" width="300"> |
 
-Status: version 0.13.0, still young. Images (Anima, Krea 2), video (Wan 2.2) and video
+The drawing and masking pages come from [mcp-canvas](https://github.com/tcpassos/mcp-canvas),
+the player and the comparison from [mcp-media](https://github.com/tcpassos/mcp-media).
+
+## Status
+
+Version 0.13.0, still young. Images (Anima, Krea 2), video (Wan 2.2) and video
 finishing render against a real ComfyUI on Runpod pods, and a local LLM in the chat
 image has driven them from plain requests, including installing a missing model package
 from the chat. Video with sound (LTX 2.5) renders on a pod in every workflow, but the
 chat has not driven it yet. Each guide was corrected from those renders, but only a
 limited set of prompts has been tried.
 
-## The repositories
+## Quick start
 
-arthouse is the engine. Three other repositories turn it into something a person can
-start with a few clicks:
+You need [uv](https://docs.astral.sh/uv/) (it brings Python 3.12+) and a running
+ComfyUI ([which one](#a-comfyui-to-render-on)). The Civitai search server of the plugin
+also needs [Node](https://nodejs.org/) 20 or newer.
 
-| Repository | Role | What it holds |
-|---|---|---|
-| [arthouse](https://github.com/tcpassos/arthouse) (this one) | The engine | The MCP server, the skills and the model packages (`models/`). Also a Claude Code plugin on its own. |
-| [comfyui-docker](https://github.com/tcpassos/comfyui-docker) | The images | `tcpassos/comfyui-cloud`, ComfyUI ready for a cloud GPU, which installs the models and custom nodes of a `config.json` (`CONFIG_URL`) on boot. In [`chat/`](https://github.com/tcpassos/comfyui-docker/tree/master/chat), `tcpassos/comfyui-cloud-chat`: the same plus Open WebUI, a local LLM (llama-server) and arthouse, installed on boot at the version in `ARTHOUSE_REF`. |
-| comfyforge ([npm](https://www.npmjs.com/package/comfyforge), [site](https://comfyforge.app)) | Configuration | A CLI (`npx comfyforge`) and the site [comfyforge.app](https://comfyforge.app): build the `config.json` of a machine (models, custom nodes, workflows), publish it as a URL for `CONFIG_URL`, or bake it into an image. Its chat assistant card reads `models/index.json` from this repository. |
-| [comfyforge-plugin](https://github.com/tcpassos/comfyforge-plugin) | Deploy (optional) | An agent plugin that brings up a cloud GPU pod with the models of the packages picked from `models/index.json` (comfyforge builds and publishes the config, Runpod's tools create the pod) and hands its address to arthouse. Not needed when a ComfyUI already exists. |
-| [mcp-canvas](https://github.com/tcpassos/mcp-canvas) | The drawing page | The MCP App the chat shows for `mark_area`, `sketch` and `ask_for_image`: a brush to mark an area, a sheet to draw on, a picture of the user's. arthouse depends on it, pinned to a commit in `pyproject.toml`. |
-| [mcp-media](https://github.com/tcpassos/mcp-media) | The video player and image comparison | The MCP App the chat shows for `play_video` (a finished video with play, frame by frame, slow motion and loop), `compare_images` (two to four images side by side with one zoom) and `show_images` (one image large, or a grid). arthouse depends on it, pinned to a commit in `pyproject.toml`. |
+arthouse is a plugin: the MCP server, its skills, and the Danbooru, Civitai and Hugging
+Face servers it registers. With ComfyUI on the same computer at its default port
+(`http://127.0.0.1:8188`) nothing needs setting. For a ComfyUI elsewhere, set
+`ARTHOUSE_COMFYUI_URL`, and `ARTHOUSE_COMFYUI_AUTH` when it asks for a credential, in the
+environment the agent starts from (all the variables are under
+[Configuration](#configuration)).
 
-How they meet: on comfyforge.app a person picks the models and gets a config URL (or
-keeps the template's default, the Anima config from this repository); a Runpod
-template starts `comfyui-cloud-chat` with that `CONFIG_URL` and an `ARTHOUSE_REF`; the pod installs the models, starts ComfyUI, the LLM and arthouse; the
-person chats in Open WebUI, and the LLM calls arthouse, which renders through ComfyUI.
-Tags and characters for Anima come from a fifth, separate server,
-[mcp-danbooru-characters](#tags-the-mcp-danbooru-server).
+**Claude Code**
 
-A new arthouse version reaches the others by hand: the chat image's tag on Docker Hub
-and its docs, `ARTHOUSE_REF` in comfyforge's chat assistant card, `DEFAULT_REF` in the
-comfyforge plugin's `catalog.mjs` (when packages changed), and the Runpod template.
+```
+/plugin marketplace add tcpassos/arthouse
+/plugin install arthouse@arthouse
+```
 
-## How it fits together
+Or load a clone directly: `claude --plugin-dir .`
 
-| Part | Where | What it holds |
-|---|---|---|
-| Skill | `skills/generate-image/` | The working loop: when to ask, the scene sheet, rendering, comparing, revising. Names no model. |
-| Skill | `skills/generate-video/` | Video from an image: one prompt per clip, showing a clip before continuing it, collecting a slow run. Names no model. Driven by a local LLM in the chat image on a Runpod pod. |
-| Skill | `skills/setup-environment/` | Connecting arthouse to a ComfyUI (an address, or one on the user's computer), installing what a model lacks, proving it with a test render. Bringing up a cloud pod is the [comfyforge plugin](https://github.com/tcpassos/comfyforge-plugin)'s job. |
-| Skills | `skills/civitai/`, `skills/huggingface/` | Searching Civitai and Hugging Face for LoRAs and model versions, through their own MCP servers. See [Searching](#searching-civitai-and-hugging-face). |
-| Model package | `models/<name>/` | `guide.md` (how to prompt this model), `model.yaml` (slots, sizes, params), and the workflows. |
-| Server | `src/arthouse/` | Loads the package, fills the workflow's slots, talks to ComfyUI over HTTP, stores generations. |
-| Tag tools | [mcp-danbooru-characters](https://github.com/tcpassos/mcp-danbooru-characters) | A separate MCP server the plugin registers next to arthouse: checking and finding Danbooru tags, and looking up characters (filtered to appearance and ordinary clothing). A package names the vocabulary it uses (`vocabulary: danbooru`); a prose-only model names none. |
+**Grok Build**
 
-Supporting another image model means adding a folder under `models/`. No server code
-changes. [Adding an image model](docs/adding-a-model.md) says what the folder
-holds, what each capability promises and how to check a new model keeps the promise.
-[Image capabilities arthouse does not have yet](docs/capability-gaps.md) surveys what is
-missing and what could carry it.
+```
+grok plugin install tcpassos/arthouse --trust
+grok plugin enable arthouse
+```
+
+Start a new Grok session, then check that the `arthouse` server is connected with
+`grok mcp doctor arthouse`. If it fails to start, register the server from a clone
+instead: `grok mcp add arthouse -- uv run --frozen --project /path/to/arthouse python -m arthouse.server`.
+Grok's editor reads `.cursor-plugin/` and `mcp.json`
+instead; there the two tokens are plugin variables (Plugins > Configure).
+
+**Cursor**: add this repository as a plugin marketplace (`.cursor-plugin/`).
+
+**Codex, Gemini CLI and other agents**: clone the repository (the MCP server runs from
+it), install the skills, and register the server. For Codex:
+
+```bash
+git clone https://github.com/tcpassos/arthouse
+npx skills add tcpassos/arthouse --skill generate-image generate-video setup-environment -g -y -a codex
+codex mcp add arthouse --env ARTHOUSE_COMFYUI_AUTH="Bearer <token>" -- uv run --frozen --project /path/to/arthouse python -m arthouse.server
+codex mcp add danbooru -- uvx --from https://github.com/tcpassos/mcp-danbooru-characters/archive/refs/heads/master.tar.gz mcp-danbooru
+```
+
+Codex passes only a few environment variables to MCP servers, so give arthouse's with
+`--env` (repeat it for `ARTHOUSE_COMFYUI_URL` and others). Name another agent with `-a`
+(for example `-a gemini-cli`), and register the servers in its MCP settings:
+
+```json
+{
+  "mcpServers": {
+    "arthouse": { "command": "uv", "args": ["run", "--frozen", "--project", "/path/to/arthouse", "python", "-m", "arthouse.server"] },
+    "danbooru": { "command": "uvx", "args": ["--from", "https://github.com/tcpassos/mcp-danbooru-characters/archive/refs/heads/master.tar.gz", "mcp-danbooru"] }
+  }
+}
+```
+
+The `civitai` and `huggingface` skills need their own servers; to add them, register them
+as `.mcp.json` does and install those two skills too.
+
+### A ComfyUI to render on
+
+Any ComfyUI arthouse can reach will do: one on your own computer, or one on a remote
+machine. For a cloud GPU these are ready to use, and none is required:
+[`tcpassos/comfyui-cloud`](https://github.com/tcpassos/comfyui-docker) is ComfyUI for a
+pod that installs a list of models and custom nodes on boot, and its
+chat image, [`tcpassos/comfyui-cloud-chat`](https://github.com/tcpassos/comfyui-docker/tree/master/chat), adds Open WebUI,
+a local LLM and arthouse. [comfyforge.app](https://comfyforge.app) builds that list,
+and can start from the packages in `models/index.json`. The
+[comfyforge plugin](https://github.com/tcpassos/comfyforge-plugin) lets an agent bring
+up such a pod and hand its address to arthouse.
 
 ## Supported models
 
@@ -76,26 +138,6 @@ missing and what could carry it.
 | `wan22` | Wan 2.2 | Video from an image, in clips of up to 5 seconds that can be continued clip by clip | tested | 24 GB (ComfyUI peaked near 17 GB on a 48 GB card) |
 | `ltx25` | LTX 2.5 | Video with sound (speech, music, effects) from an image or a prompt, up to 10 seconds a call; between two images, in a loop, or continued | tested | 28 GB (ComfyUI peaked near 24 GB on a 48 GB card) |
 | `video` | Video tools | Smooths, upscales, cuts and joins videos, made here or uploaded | tested | 12 GB (ComfyUI peaked near 11 GB on a 48 GB card) |
-
-A package can name more than one file of its model (`variants` in `model.yaml`), each
-with the param defaults and the requirements that go with that file. A variant is named
-after its file, not with a label of its own. Which one a render uses, in order: the file
-the render's `params` or `use_file` names, the first one ComfyUI has installed, the
-first one declared.
-`check_environment` reports the one in effect and what decided it.
-
-Nothing names the model in arthouse's configuration. arthouse loads every package and
-asks ComfyUI which model files it has: with the files of one package installed, that
-package is used. With more than one, `get_guide` lists them, and the agent passes
-`package` to `get_guide`, `render` and the other tools, choosing by what the user asked
-for. With none, `check_environment` lists the files each package needs. Naming a
-`package` also works before a ComfyUI exists, to read what a machine needs.
-
-The table above mirrors each package's
-`model.yaml` (`title`, `description`, `status`, `operations`, `requirements`); a test
-fails when a package is missing from it. `models/index.json` is the same list for
-tools (comfyforge reads it); regenerate it with `python -m arthouse.catalog` after
-changing a package.
 
 ### What each package can do
 
@@ -116,6 +158,7 @@ package gains an operation, a control or a param, update the table.
 | Cut out the subject (transparent background) | ✓ | ✓ |
 | Upscale | ✓ | ✓ |
 | Control by lines | ✓ | ✓ |
+| From a drawing (`sketch`, through the lines control) | ✓ | ✓ |
 | Control by depth | ✓ | ✓ |
 | Control by pose | ✓ | ✓ |
 | Two controls in one render | ✓ | — |
@@ -178,74 +221,6 @@ fill the image gaps.
 | `install_package` | Install a package ComfyUI lacks: the model files and custom nodes of the package's own list. Describes first (size, room on the disk, each repository) and runs in the background once called with `confirm`; `check_environment` shows it under `installing`. Same shared disk as `install_file` |
 | `install_node` | Install a custom node from its repository (https, with an optional `ref` and `subdir`) in the `custom_nodes` folder beside ComfyUI's `models`, with its requirements, and restart ComfyUI when it is idle. Describes first, runs with `confirm`. Never replaces a node |
 | `use_file` | Make an installed file (such as another version of the image model) the one every later render uses; with no name, back to the package default. Stored in the data directory |
-
-## Setup
-
-Requires Python 3.12+, [uv](https://docs.astral.sh/uv/), git (one dependency is
-installed from GitHub) and a running ComfyUI. The Civitai search server of the plugin
-also needs [Node](https://nodejs.org/) 20 or newer.
-
-```bash
-uv sync --extra dev
-uv run python -m pytest
-```
-
-### Install in your agent
-
-arthouse is a plugin: the MCP server, its skills, and the Danbooru, Civitai and Hugging
-Face servers it registers. Set the [configuration](#configuration) variables (at least
-`ARTHOUSE_COMFYUI_URL`, and `ARTHOUSE_COMFYUI_AUTH` for a pod) in the environment the
-agent starts from.
-
-**Claude Code**
-
-```
-/plugin marketplace add tcpassos/arthouse
-/plugin install arthouse@arthouse
-```
-
-Or load a clone directly: `claude --plugin-dir .`
-
-**Grok Build**
-
-```
-grok plugin install tcpassos/arthouse --trust
-grok plugin enable arthouse
-```
-
-Start a new Grok session, then check that the `arthouse` server is connected with
-`grok mcp doctor arthouse`. If it fails to start, register the server from a clone
-instead: `grok mcp add arthouse -- uv run --frozen --project /path/to/arthouse python -m arthouse.server`.
-Grok's editor reads `.cursor-plugin/` and `mcp.json`
-instead; there the two tokens are plugin variables (Plugins > Configure).
-
-**Cursor**: add this repository as a plugin marketplace (`.cursor-plugin/`).
-
-**Codex, Gemini CLI and other agents**: clone the repository (the MCP server runs from
-it), install the skills, and register the server. For Codex:
-
-```bash
-git clone https://github.com/tcpassos/arthouse
-npx skills add tcpassos/arthouse --skill generate-image generate-video setup-environment -g -y -a codex
-codex mcp add arthouse --env ARTHOUSE_COMFYUI_AUTH="Bearer <token>" -- uv run --frozen --project /path/to/arthouse python -m arthouse.server
-codex mcp add danbooru -- uvx --from https://github.com/tcpassos/mcp-danbooru-characters/archive/refs/heads/master.tar.gz mcp-danbooru
-```
-
-Codex passes only a few environment variables to MCP servers, so give arthouse's with
-`--env` (repeat it for `ARTHOUSE_COMFYUI_URL` and others). Name another agent with `-a`
-(for example `-a gemini-cli`), and register the servers in its MCP settings:
-
-```json
-{
-  "mcpServers": {
-    "arthouse": { "command": "uv", "args": ["run", "--frozen", "--project", "/path/to/arthouse", "python", "-m", "arthouse.server"] },
-    "danbooru": { "command": "uvx", "args": ["--from", "https://github.com/tcpassos/mcp-danbooru-characters/archive/refs/heads/master.tar.gz", "mcp-danbooru"] }
-  }
-}
-```
-
-The `civitai` and `huggingface` skills need their own servers; to add them, register them
-as `.mcp.json` does and install those two skills too.
 
 ## Configuration
 
@@ -327,6 +302,25 @@ depends on the client; the comfyui-cloud-chat image patches Open WebUI to show i
 the reply. A "running" result carries the same line in `progress`. When the websocket
 cannot be opened, renders work as before, without progress.
 
+## How it fits together
+
+| Part | Where | What it holds |
+|---|---|---|
+| Skill | `skills/generate-image/` | The working loop: when to ask, the scene sheet, rendering, comparing, revising. Names no model. |
+| Skill | `skills/generate-video/` | Video from an image: one prompt per clip, showing a clip before continuing it, collecting a slow run. Names no model. Driven by a local LLM in the chat image on a Runpod pod. |
+| Skill | `skills/setup-environment/` | Connecting arthouse to a ComfyUI (an address, or one on the user's computer), installing what a model lacks, proving it with a test render. Bringing up a cloud pod is the [comfyforge plugin](https://github.com/tcpassos/comfyforge-plugin)'s job. |
+| Skills | `skills/civitai/`, `skills/huggingface/` | Searching Civitai and Hugging Face for LoRAs and model versions, through their own MCP servers. See [Searching](#searching-civitai-and-hugging-face). |
+| Model package | `models/<name>/` | `guide.md` (how to prompt this model), `model.yaml` (slots, sizes, params), and the workflows. |
+| Server | `src/arthouse/` | Loads the package, fills the workflow's slots, talks to ComfyUI over HTTP, stores generations. |
+| Chat pages | [mcp-canvas](https://github.com/tcpassos/mcp-canvas), [mcp-media](https://github.com/tcpassos/mcp-media) | The MCP Apps the chat shows: mcp-canvas for `mark_area`, `sketch` and `ask_for_image` (a brush to mark an area, a sheet to draw on, a picture of the user's), mcp-media for `play_video`, `compare_images` and `show_images`. arthouse depends on both, each pinned to a commit in `pyproject.toml`. |
+| Tag tools | [mcp-danbooru-characters](https://github.com/tcpassos/mcp-danbooru-characters) | A separate MCP server the plugin registers next to arthouse: checking and finding Danbooru tags, and looking up characters (filtered to appearance and ordinary clothing). A package names the vocabulary it uses (`vocabulary: danbooru`); a prose-only model names none. |
+
+Supporting another image model means adding a folder under `models/`. No server code
+changes. [Adding an image model](docs/adding-a-model.md) says what the folder
+holds, what each capability promises and how to check a new model keeps the promise.
+[Image capabilities arthouse does not have yet](docs/capability-gaps.md) surveys what is
+missing and what could carry it.
+
 ## A model package
 
 ```
@@ -364,6 +358,28 @@ With that, `check_environment` can tell a machine's user what to do about a miss
 node: install that custom node, or, for a type named nowhere, update ComfyUI, which is
 where the rest come from, and `install_package` and `install_node` know which commit
 and folder of the repository to take.
+
+### Which package and which file a render uses
+
+A package can name more than one file of its model (`variants` in `model.yaml`), each
+with the param defaults and the requirements that go with that file. A variant is named
+after its file, not with a label of its own. Which one a render uses, in order: the file
+the render's `params` or `use_file` names, the first one ComfyUI has installed, the
+first one declared.
+`check_environment` reports the one in effect and what decided it.
+
+Nothing names the model in arthouse's configuration. arthouse loads every package and
+asks ComfyUI which model files it has: with the files of one package installed, that
+package is used. With more than one, `get_guide` lists them, and the agent passes
+`package` to `get_guide`, `render` and the other tools, choosing by what the user asked
+for. With none, `check_environment` lists the files each package needs. Naming a
+`package` also works before a ComfyUI exists, to read what a machine needs.
+
+The table of supported models mirrors each package's
+`model.yaml` (`title`, `description`, `status`, `operations`, `requirements`); a test
+fails when a package is missing from it. `models/index.json` is the same list for
+tools ([comfyforge.app](https://comfyforge.app) reads it); regenerate it after changing a
+package, as [Development](#development) shows.
 
 ### Civitai resources in the image
 
@@ -432,6 +448,17 @@ variable, starter prompts). The chat image
 ([comfyui-cloud-chat](https://github.com/tcpassos/comfyui-docker/tree/master/chat))
 reads it to register the same server limited to those tools, and runs the Civitai one
 inside the pod.
+
+## Development
+
+```bash
+git clone https://github.com/tcpassos/arthouse && cd arthouse
+uv sync --extra dev
+uv run python -m pytest
+```
+
+After changing a package, regenerate `models/index.json` with
+`uv run python -m arthouse.catalog`.
 
 ## License
 
