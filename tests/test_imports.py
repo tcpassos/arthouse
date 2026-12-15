@@ -237,3 +237,28 @@ def test_the_page_may_connect_to_the_public_address_only(monkeypatch):
     assert resource.meta is None
     server._let_the_page_send("https://pod.example/base")
     assert resource.meta == {"ui": {"csp": {"connectDomains": ["https://pod.example"]}}}
+
+
+@pytest.mark.asyncio
+async def test_import_image_on_a_video_only_comfyui_needs_no_package(world, monkeypatch):
+    async def none_installed():
+        return []
+    monkeypatch.setattr(server, "available", none_installed)
+    told = _summary(await server.import_image("https://pics.example/a.jpg"))
+    assert told["status"] == "done" and told["model"] == ""
+    assert "video workflow" in told["next"]
+    # Once an image model is there, edit works on it with that model.
+    async def anima_installed():
+        return ["anima"]
+    monkeypatch.setattr(server, "available", anima_installed)
+    edited = _summary(await server.edit(told["generation_id"], "redraw"))
+    assert "prompt" in edited["error"] and "no model package" not in edited["error"]
+
+
+@pytest.mark.asyncio
+async def test_import_image_still_asks_which_model_when_comfyui_cannot_tell(world, monkeypatch):
+    async def unknown():
+        return None
+    monkeypatch.setattr(server, "available", unknown)
+    result = await server.import_image("https://pics.example/a.jpg")
+    assert result.is_error and "package" in _summary(result)["error"]

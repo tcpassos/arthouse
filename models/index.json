@@ -418,7 +418,7 @@
       "name": "ltx25",
       "title": "LTX 2.5",
       "description": "Video with sound (speech, music, effects) from an image or a prompt, up to 10 seconds a call, between two images, in a loop or continued.",
-      "status": "experimental",
+      "status": "tested",
       "operations": [
         "extend",
         "first_last",
@@ -435,7 +435,7 @@
       "requirements": {
         "min_vram_gb": 32,
         "container_disk_gb": 20,
-        "volume_gb": 60
+        "volume_gb": 80
       },
       "config": {
         "schemaVersion": 1,
