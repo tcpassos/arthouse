@@ -47,7 +47,7 @@ the player and the comparison from [mcp-media](https://github.com/tcpassos/mcp-m
 
 ## Status
 
-Version 0.13.0, still young. Images (Anima, Krea 2), video (Wan 2.2) and video
+Version 0.14.0, still young. Images (Anima, Krea 2), video (Wan 2.2) and video
 finishing render against a real ComfyUI on Runpod pods, and a local LLM in the chat
 image has driven them from plain requests, including installing a missing model package
 from the chat. Video with sound (LTX 2.5) renders on a pod in every workflow, but the
