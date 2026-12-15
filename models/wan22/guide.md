@@ -25,7 +25,7 @@ the size and the `motion` of the video they continue.
 
 A clip is always 16 frames a second: Wan was trained that way, and asking it for
 more frames only makes it repeat itself. For smoother motion, run
-`video.interpolate` at the very end (see that guide). For 1080p, make the clip at
+`video.interpolate` at the end (see that guide). For 1080p, make the clip at
 720 and run `video.upscale` with `scale` 1.5.
 
 Each `extend` drifts a little from the first image: colours get warmer and details
@@ -43,9 +43,9 @@ adds a little less.
 Ask for motion that comes back by itself: hair or cloth in the wind, breathing,
 water, smoke, a sway; a walk away comes out stiff. Its large contact-sheet
 frame should look like the image. Make a loop the last step: `extend` breaks it.
+If a loop is nearly still, say so and retry with more motion in the prompt.
 `wan22.first_last` moves from `image` to `end_image` of the same scene; the prompt
-says how one becomes the other. When a loop is nearly still, say so and retry with
-more motion in the prompt.
+says how one becomes the other. `end` similar ends near it, not on it.
 
 ## The prompt
 Write in plain English what happens, not what the image looks like: the image
@@ -67,8 +67,8 @@ Leave them alone unless the person asks, or comments on a result. Change one at 
 time.
 
 - `steps`: 4 is what the speed LoRA is made for. 6 or 8 took up to 60% longer and
-  looked the same in our tests.
-- `shift`: 5. Raising it to 8 changed nothing visible.
+  looked the same.
+- `shift`: 5. 8 changed nothing visible.
 - `cfg`: 1 with the speed LoRA. A checkpoint that is not distilled (its page says
   20 to 40 steps) runs with `speed_lora` 0, more steps and `cfg` 3 to 6, and takes
   far longer: `use_file` sets this from its page.

@@ -6,7 +6,7 @@
 - `ltx25.text_to_video`: no image, only the prompt; `aspect` sets the proportions.
   Prefer an image first when the look matters: the person sees it before the clip.
 - `ltx25.first_last`: from `image` to `end_image`, two different pictures of the
-  same scene.
+  same scene. `end` similar ends near the image (its pose and framing), not on it.
 - `ltx25.loop`: starts and ends on the same image, to play over and over. The
   picture closes; nothing guides the sound across the seam, so it may jump. A
   steady sound (wind) was seen to loop without one: ask for a steady sound (rain,

@@ -209,15 +209,29 @@ Never describe an image as matching when it does not.
 The cases above make a new image. To keep the image and change it, use `edit`, with
 the operations `get_guide` lists for the model:
 
-- **Only one part should change** (a hat, a hand, the background behind her): call
-  `mark_area`, ask the user to paint the area and say what goes there, then `edit`
-  with `inpaint`. Write the prompt for the whole scene as it should be afterwards,
-  not just for the new thing. The repainted thing has to fit inside the painted area:
-  if it came out cut off or too small, say so and ask for a larger area. When the new
-  thing goes onto something in the area that has to stay as it is (a hat on a head,
-  where the ears should not change), pass `strength: 0.8`; leave `strength` out when
-  it goes where there was nothing or replaces what was there. To change a different
-  area of the same image, call `mark_area` again first.
+- **A named part should change colour or be redone** ("make her eyes darker", "fix
+  the hands", "make the shirt red"): when `get_guide` says parts can be found here, call
+  `edit` with `inpaint` and `area` naming the part in one or two English words
+  (`"eye"`, `"hand"`, `"face"`, `"shirt"`). Nothing is painted and nothing is asked.
+  Write the prompt for the whole scene as it should be afterwards. Every match
+  changes: with several people, every person's eyes. The result's `area.regions` says
+  how many separate parts changed (touching parts count as one): tell the user, for
+  example "both eyes". When the user means one of them,
+  use `mark_area` instead. If the result says nothing was found, try once with a
+  plainer word, then `mark_area`; if it says the part is too large (hair on a close
+  portrait can be), use `mark_area` or `instruct`. The part keeps its outline: for a new shape or a new
+  thing, see the next items.
+- **Only one part should change, and it has no name or is one of several** (a hat on
+  the left man, this patch of wall, the background behind her): call `mark_area`, ask
+  the user to paint the area and say what goes there, then `edit` with `inpaint`.
+  Write the prompt for the whole scene as it should be afterwards, not just for the
+  new thing. The repainted thing has to fit inside the painted area: if it came out
+  cut off or too small, say so and ask for a larger area. When the new thing goes onto
+  something in the area that has to stay as it is (a hat on a head, where the ears
+  should not change), pass `strength: 0.8`; leave `strength` out when it goes where
+  there was nothing or replaces what was there. To change a different area of the same
+  image, call `mark_area` again first. Also use it when `get_guide` does not say parts
+  can be found here.
 - **"Make the car blue" / "add a hat" / "change the sign to say OPEN" / "make it
   night":** when `get_guide` lists `instruct` for the model, call `edit` with
   `instruct` and the change in `instruction`, written the way that model's guide
@@ -284,7 +298,7 @@ the operations `get_guide` lists for the model:
   and `control: {"generation_id": <sketch_id>}`. The prompt has to name what the lines
   are: a rough drawing says where things are, not what they are.
 - If the model has no such operation, or `mark_area` reports that the chat cannot
-  show it, say so and offer a new render instead.
+  show it and no `area` can be found, say so and offer a new render instead.
 
 ## Several images
 

@@ -319,12 +319,12 @@
       "sampler_name": "euler",
       "scheduler": "simple",
       "positive": [
-        "16",
+        "82",
         0
       ],
       "negative": [
-        "16",
-        1
+        "85",
+        0
       ],
       "latent_image": [
         "16",
@@ -358,12 +358,12 @@
       "sampler_name": "euler",
       "scheduler": "simple",
       "positive": [
-        "16",
+        "82",
         0
       ],
       "negative": [
-        "16",
-        1
+        "85",
+        0
       ],
       "latent_image": [
         "17",
@@ -441,6 +441,152 @@
         1
       ],
       "crop": "center"
+    }
+  },
+  "70": {
+    "inputs": {
+      "positive": [
+        "9",
+        0
+      ],
+      "negative": [
+        "10",
+        0
+      ],
+      "vae": [
+        "8",
+        0
+      ],
+      "width": [
+        "13",
+        0
+      ],
+      "height": [
+        "13",
+        1
+      ],
+      "length": [
+        "15",
+        1
+      ],
+      "batch_size": 1,
+      "start_image": [
+        "12",
+        0
+      ]
+    },
+    "class_type": "WanImageToVideo",
+    "_meta": {
+      "title": "Start image only (after the end image lets go)"
+    }
+  },
+  "86": {
+    "inputs": {
+      "value": 1.0
+    },
+    "class_type": "PrimitiveFloat",
+    "_meta": {
+      "title": "End image holds until (share of the schedule)"
+    }
+  },
+  "80": {
+    "inputs": {
+      "conditioning": [
+        "16",
+        0
+      ],
+      "start": 0.0,
+      "end": [
+        "86",
+        0
+      ]
+    },
+    "class_type": "ConditioningSetTimestepRange",
+    "_meta": {
+      "title": "With the end image"
+    }
+  },
+  "81": {
+    "inputs": {
+      "conditioning": [
+        "70",
+        0
+      ],
+      "start": [
+        "86",
+        0
+      ],
+      "end": 1.0
+    },
+    "class_type": "ConditioningSetTimestepRange",
+    "_meta": {
+      "title": "Without the end image"
+    }
+  },
+  "82": {
+    "inputs": {
+      "conditioning_1": [
+        "80",
+        0
+      ],
+      "conditioning_2": [
+        "81",
+        0
+      ]
+    },
+    "class_type": "ConditioningCombine",
+    "_meta": {
+      "title": "Positive"
+    }
+  },
+  "83": {
+    "inputs": {
+      "conditioning": [
+        "16",
+        1
+      ],
+      "start": 0.0,
+      "end": [
+        "86",
+        0
+      ]
+    },
+    "class_type": "ConditioningSetTimestepRange",
+    "_meta": {
+      "title": "With the end image"
+    }
+  },
+  "84": {
+    "inputs": {
+      "conditioning": [
+        "70",
+        1
+      ],
+      "start": [
+        "86",
+        0
+      ],
+      "end": 1.0
+    },
+    "class_type": "ConditioningSetTimestepRange",
+    "_meta": {
+      "title": "Without the end image"
+    }
+  },
+  "85": {
+    "inputs": {
+      "conditioning_1": [
+        "83",
+        0
+      ],
+      "conditioning_2": [
+        "84",
+        0
+      ]
+    },
+    "class_type": "ConditioningCombine",
+    "_meta": {
+      "title": "Negative"
     }
   }
 }
