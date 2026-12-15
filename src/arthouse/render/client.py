@@ -337,6 +337,14 @@ class ComfyClient:
         sub = info.get("subfolder") or ""
         return f"{sub}/{info['name']}" if sub else str(info["name"])
 
+    async def cancel(self, prompt_id: str) -> None:
+        """Take a job off ComfyUI's queue, or stop it if it is the one running."""
+        where = await self.queued(prompt_id)
+        if where == "pending":
+            await self._request("POST", "/queue", json={"delete": [prompt_id]})
+        elif where == "running":
+            await self._request("POST", "/interrupt", json={"prompt_id": prompt_id})
+
     async def system_stats(self) -> dict:
         """ComfyUI's version and devices (from /system_stats). A cheap "is it up" probe.
 

@@ -48,13 +48,15 @@ a fonte das regras de pose e de roupa.
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
 | comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge (privado) | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.13.0`) |
 | comfyui-docker | `C:\dev\comfyui-docker` | github.com/tcpassos/comfyui-docker | `master`; a imagem base e, em `chat/`, a imagem do chat |
+| comfyforge-plugin | — | github.com/tcpassos/comfyforge-plugin (público) | plugin de agente que sobe um pod com os pacotes escolhidos de `models/index.json`; `DEFAULT_REF` em `catalog.mjs` |
 | mcp-canvas | `C:\dev\mcp-canvas` | github.com/tcpassos/mcp-canvas | a página de pintar e desenhar no chat; o arthouse a fixa por commit no `pyproject.toml` |
-| mcp-media | `C:\dev\mcp-media` | github.com/tcpassos/mcp-media | `main`; o player de vídeo no chat (`play_video`); o arthouse o fixa por commit no `pyproject.toml` |
+| mcp-media | `C:\dev\mcp-media` | github.com/tcpassos/mcp-media | `main`; o player de vídeo (`play_video`), a comparação (`compare_images`) e a galeria (`show_images`) no chat; o arthouse o fixa por commit no `pyproject.toml` |
 
 Ao subir a versão do arthouse, propagar à mão: a tag da imagem do chat no Docker Hub
 (construir ou re-etiquetar; o `chat/Dockerfile` não fixa versão do arthouse),
 `chat/README.md` e `chat/TEMPLATE_README.md` do `comfyui-docker`, `ARTHOUSE_REF` no
-comfyforge e o template do chat no Runpod.
+comfyforge, a `DEFAULT_REF` do `catalog.mjs` do comfyforge-plugin (quando os pacotes
+mudaram) e o template do chat no Runpod.
 
 ### Estrutura do arthouse
 
@@ -1186,6 +1188,19 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
 8. **Pontos fracos conhecidos**: a busca de tags é por palavras, não por significado; a
    roupa das fichas é genérica para vários personagens; o negativo não tem efeito com o
    Anima-Turbo em CFG 1.
+
+- **Cenas (linha do tempo), o que ficou para depois da fase 1.** As cenas
+  (`plan_scene`, página `ui://arthouse/timeline`, `scene_server.py`) só valem para o
+  `wan22`. O `ltx25` ficou sem a seção `timeline` porque a montagem (PyAV) só grava
+  imagem: a cena juntada sairia muda e o `ltx25.extend` receberia um trecho sem som.
+  Quando o som for levado junto (mux do áudio em `montage.cut`/`join`), a seção é:
+  `max_seconds: 10`, `fps: 24`, `ops: {image: image_to_video, image_end: first_last,
+  loop: loop, continue: extend, text: text_to_video}`, `carries: last_frames`,
+  `audio: true`, `multi_keyframe: true`. Também falta: cair para `extend` quando o
+  pod não tem os arquivos do SVI; e o trabalho da cena roda num loop de eventos
+  próprio (`asyncio.run` numa thread), então a linha de progresso ao vivo de uma
+  cena e de uma geração do chat ao mesmo tempo disputam o mesmo ouvinte do ComfyUI.
+  A página está só em português.
 
 ### Medidas que esperam um pod
 

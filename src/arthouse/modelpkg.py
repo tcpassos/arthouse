@@ -548,6 +548,47 @@ class BaseModels(BaseModel):
     huggingface: list[str] = Field(default_factory=list)
 
 
+class TimelineOps(BaseModel):
+    """Which operation of the package makes each kind of block of a scene."""
+    model_config = ConfigDict(extra="forbid")
+    #: Starts at an image and ends free; starts at one image and ends at another; the
+    #: same image at both ends; continues the block before; starts from the prompt.
+    image: str
+    image_end: str | None = None
+    loop: str | None = None
+    continue_: str | None = Field(default=None, alias="continue")
+    text: str | None = None
+
+
+class Timeline(BaseModel):
+    """What the scene editor (`plan_scene`) may do with this model. The page reads it,
+    so nothing about a model is fixed in the page."""
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    #: The longest block one generation makes, and the frame rate of what it makes.
+    max_seconds: float = Field(gt=0)
+    fps: float = Field(gt=0)
+    ops: TimelineOps
+    #: How a block that continues the one before carries it on: `svi` (its last
+    #: frames and its first, for faces and colours), `last_frames` (its last frames)
+    #: or `last_frame` (its last frame only, like a start image).
+    carries: Literal["svi", "last_frames", "last_frame"] = "last_frame"
+    #: Frames of the new clip blended over the end of the video it continues
+    #: (extend_svi: 5). The video before loses that many frames in the scene.
+    blend_frames: int = Field(default=0, ge=0)
+    #: The param that sets the size, its default and the values it takes.
+    size_param: str | None = None
+    size_default: int | float | None = None
+    size_allowed: list[int | float] = Field(default_factory=list)
+    #: Whether the clips have sound, and whether one generation takes several images
+    #: at frames along it (the whole of a continuous shot in one pass; not used yet).
+    audio: bool = False
+    multi_keyframe: bool = False
+
+    @property
+    def end_frame(self) -> bool:
+        return self.ops.image_end is not None
+
+
 class Suggestion(BaseModel):
     """One starter prompt a chat can offer on an empty conversation."""
     model_config = ConfigDict(extra="forbid")
@@ -593,6 +634,8 @@ class ModelPackage(BaseModel):
     #: Starter prompts that suit this model, for a chat's empty screen. A chat front
     #: end reads them from model.yaml; arthouse itself does not use them.
     suggestions: list[Suggestion] = Field(default_factory=list)
+    #: What the scene editor may do with this model. Absent: no scenes.
+    timeline: Timeline | None = None
     #: Other files of this model the package knows, by name. The first is the one
     #: used when nothing else decides (see `with_variant`). Absent means the params'
     #: own defaults are the only set.

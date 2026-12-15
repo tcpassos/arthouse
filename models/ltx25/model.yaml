@@ -157,6 +157,20 @@ operations:
         min: 2
         max: 10
         help: Length of the clip. 24 frames a second.
+      end:
+        default: exact
+        allowed: [exact, similar]
+        help: "similar: the clip heads for the end image and ends close to it, not on it. If the end image barely shows, use exact."
+        # The end image's guide strength in both passes (nodes 425 and 428). Measured on
+        # an A40 (15/12/2026, 0.9 MP, two seeds, a bird standing to the bird in flight,
+        # SSIM of the last frame to the end image placed between no end image (0) and
+        # exact (1)): 0.3 0.05; 0.45 0.16 and 0.08, a pose like the image's in another
+        # scene; 0.52 0.55 and 0.38, the image's pose and framing with its own
+        # background and details; 0.6 0.84 and 0.85, all but the image. The curve is
+        # steep: another picture may need exact. No jump at the end.
+        sets:
+          similar:
+            slots: {"425.strength": 0.52, "428.strength": 0.52}
     output: {node: "75", type: video}
   # first_last with the same image at both ends; the last frame (the image again) is
   # left out and the sound cut to the same length. Nothing guides the sound; on the

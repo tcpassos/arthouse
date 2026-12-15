@@ -421,6 +421,46 @@ def test_wan22_natural_motion_runs_the_high_model_without_the_speed_lora():
     assert (graph["22"]["inputs"]["value"], graph["17"]["inputs"]["cfg"]) == (4, 1.0)
 
 
+def test_wan22_first_last_end_similar_lets_the_end_image_go_after_the_first_step(tmp_path):
+    """Both samplers read the end image's conditioning up to node 86's share of the
+    schedule and the start image's alone after it, one value for both edges so no step
+    is left without one. exact: 1.0 (the end image all the way, as before); similar:
+    0.15 (the first of 4 steps, measured). The single form has not got the nodes."""
+    from arthouse.render import workflow as workflow_mod
+
+    pkg = _wan22()
+    inputs = {"image": "a.png", "end_image": "b.png"}
+    for end, share in (("exact", 1.0), ("similar", 0.15)):
+        graph = workflow_mod.build(pkg, "first_last", {"prompt": "it flies", "end": end}, inputs)
+        assert graph["86"]["inputs"]["value"] == share
+        for sampler in ("17", "18"):
+            assert (graph[sampler]["inputs"]["positive"], graph[sampler]["inputs"]["negative"]) == (
+                ["82", 0], ["85", 0])
+            assert graph[sampler]["inputs"]["latent_image"] in (["16", 2], ["17", 0])
+        for with_end, without, combined, out in (("80", "81", "82", 0), ("83", "84", "85", 1)):
+            assert graph[with_end]["inputs"] == {"conditioning": ["16", out], "start": 0.0,
+                                                 "end": ["86", 0]}
+            assert graph[without]["inputs"] == {"conditioning": ["70", out], "start": ["86", 0],
+                                                "end": 1.0}
+            assert graph[combined]["inputs"] == {"conditioning_1": [with_end, 0],
+                                                 "conditioning_2": [without, 0]}
+        start_only = graph["70"]["inputs"]
+        assert start_only["start_image"] == ["12", 0] and "end_image" not in start_only
+        assert all(start_only[k] == graph["16"]["inputs"][k] for k in ("width", "height", "length"))
+    image, end_image = (Generation(id=name, model="krea2", operation="generate", status="done",
+                                   prompt_id="p", size="", prompt="x", seed=1, width=544,
+                                   height=784, images=[str(tmp_path / f"{name}.png")])
+                        for name in ("img", "end"))
+    base = {"prompt": "it flies", "image": "img", "end_image": "end"}
+    values, _ = _check(pkg, "first_last", {**base, "end": "similar"}, [image, end_image])
+    assert values["end"] == "similar"
+    values, _ = _check(pkg.single_form(), "first_last", base, [image, end_image])
+    assert values["end"] == "exact"
+    with pytest.raises(workflow_mod.InputProblems) as exc:
+        _check(pkg.single_form(), "first_last", {**base, "end": "similar"}, [image, end_image])
+    assert any("not available with the checkpoint in use" in p for p in exc.value.problems)
+
+
 def _check(pkg, name, inputs, gens=()):
     from arthouse.render import workflow as workflow_mod
     found = {gen.id: gen for gen in gens}
