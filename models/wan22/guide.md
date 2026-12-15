@@ -15,10 +15,13 @@ The same inputs with the same seed return the same clip at once.
 ## Size and frames a second
 `resolution` is 480 (the default) or 720. 480 is for trying a prompt; 720 gives the
 clip real detail that an upscale later does not have to invent, and takes about
-2.3 times as long (on an A40, about 2 minutes against 4.5 for 5 seconds). When the person wants a final clip, or a large one, make it at
-720 rather than upscaling a 480 one: a good way is to find the prompt at 480, then
-run it again at 720. `extend` and `extend_svi` keep the size of the video they
-continue.
+2.3 times as long. For a final clip make it at 720 rather than upscaling a 480 one:
+find the prompt at 480, then run it again at 720.
+
+`motion` is fast (the default; clips move a little slowly) or natural (a natural
+pace, about 3 times as long). Where the chat shows forms, a call that leaves
+`resolution` or `motion` out asks the person first. `extend` and `extend_svi` keep
+the size and the `motion` of the video they continue.
 
 A clip is always 16 frames a second: Wan was trained that way, and asking it for
 more frames only makes it repeat itself. For smoother motion, run
@@ -31,18 +34,17 @@ fresh image instead.
 
 `wan22.extend_svi` continues a video the same way, but holds on to how its first
 frame looks, so many clips in a row keep their faces and colours. Use it for a
-video longer than three clips, when the machine has it (`get_guide` lists it as
-ready). It takes the same inputs as `extend`; where the clips meet, a quarter second
-is shared, so each call adds a little less. It has not been tried on a real render
-yet: tell the person, and look at the contact sheet where the clips meet.
+video longer than three clips, when `get_guide` lists it as ready. Where the clips
+meet a quarter second is shared (look at the contact sheet there), so each call
+adds a little less.
 
 ## A loop, or a clip between two images
 `wan22.loop` starts and ends on the same image, to play over and over (3 to 5 s).
 Ask for motion that comes back by itself: hair or cloth in the wind, breathing,
-water, smoke, a slow sway; a walk away comes out stiff. Its large contact-sheet
+water, smoke, a sway; a walk away comes out stiff. Its large contact-sheet
 frame should look like the image. Make a loop the last step: `extend` breaks it.
 `wan22.first_last` moves from `image` to `end_image` of the same scene; the prompt
-says how one becomes the other. Both take `resolution`. When a loop is nearly still, say so and retry with
+says how one becomes the other. When a loop is nearly still, say so and retry with
 more motion in the prompt.
 
 ## The prompt
@@ -50,13 +52,15 @@ Write in plain English what happens, not what the image looks like: the image
 already shows that. One prompt describes one clip.
 
 - What moves and how: "she turns her head toward the window and smiles".
-- What the camera does, when it matters: "slow push in", "the camera pans left",
+- What the camera does, when it matters: "push in", "the camera pans left",
   "static shot".
 - Keep it to one or two actions. Five seconds is short.
+- No "slowly" or "slow" unless the person wants slow motion: in a test they
+  cut the clip's motion about in half.
 
 For `extend`, describe only the next few seconds, continuing from where the last
-clip ended. It keeps the LoRAs and the recipe values of the clip it continues;
-pass `loras: []` to go on without them.
+clip ended, at its pace. It keeps the LoRAs and the recipe values of the clip it
+continues; pass `loras: []` to go on without them.
 
 ## The values of the recipe
 Leave them alone unless the person asks, or comments on a result. Change one at a

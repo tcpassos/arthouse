@@ -126,6 +126,10 @@ library:
         - {class_type: ModelSamplingSD3, input: model, title: shift low}
 
 operations:
+  # Pace (15/12/2026, 480, one image, three seeds): the same prompt with "slowly" and
+  # "slow push-in" moved about half as much as without them (mean optical flow 0.73
+  # against 1.28) and took the whole 5 s for a push the other made in about half;
+  # hence the guide's rule against those words.
   image_to_video:
     workflow: image_to_video.json
     single: image_to_video_single.json
@@ -142,6 +146,8 @@ operations:
         slot: "60.value"
         default: 480
         allowed: [480, 720]
+        ask: Quality
+        labels: {"480": "480: a draft, about 1.5 min", "720": "720: a final clip, about 2.3 times as long"}
         help: "480 for a draft or a quick try; 720 for a final clip, with real detail, at about 2.3 times the time."
       seconds:
         slot: "14.value"
@@ -149,6 +155,25 @@ operations:
         min: 1
         max: 5
         help: One call makes up to 5 seconds. For more, run wan22.extend on the result.
+      motion:
+        default: fast
+        allowed: [fast, natural]
+        ask: Pace
+        labels: {fast: "Fast: about 1.5 min at 480, motion a little slow",
+                 natural: "Natural pace: about 3 times as long"}
+        help: "natural: the high-noise model runs without the speed LoRA, so the clip moves at a natural pace in about 3 times the time."
+        # The speed LoRA makes clips slow (its own makers say so). Measured on an A40
+        # (15/12/2026, 480, one image, three seeds, a neutral prompt; mean optical flow
+        # per frame): the recipe 1.28 in about 90 s; the high-noise model without it,
+        # cfg 2, 6 of 10 steps, the low-noise one as before, 1.9 to 2.05 in about 290 s,
+        # clean; no speed LoRA at all 2.76 in 760 s. cfg 3.5 with 4 of 8 steps moved
+        # like no LoRA (2.8, 223 s) but burnt out highlights. Another LoRA pair made
+        # for this (rzgar's Slow-Mo Fix) moved like the recipe (1.31).
+        sets: &natural
+          natural:
+            slots: {"3.strength_model": 0.0, "17.cfg": 2.0, "22.value": 10, "23.value": 6}
+            unless: {param: speed_lora, value: 0.0,
+                     help: "The checkpoint in use has no speed LoRA to take off; it runs at its own pace."}
     output: {node: "21", type: video}
   extend:
     workflow: extend.json
@@ -163,6 +188,14 @@ operations:
         min: 1
         max: 5
         help: One call adds up to 5 seconds. Run it again on the result for more.
+      motion:
+        default: fast
+        allowed: [fast, natural]
+        ask: Pace
+        labels: {fast: "Fast: about 1.5 min at 480, motion a little slow",
+                 natural: "Natural pace: about 3 times as long"}
+        help: "natural: the high-noise model runs without the speed LoRA, so the clip moves at a natural pace in about 3 times the time."
+        sets: *natural
     output: {node: "21", type: video}
   # First and last frame (ComfyUI's WanFirstLastFrameToVideo, the same six files as
   # image_to_video): the image is both the clip's first frame and its last, and the
@@ -186,6 +219,8 @@ operations:
         slot: "60.value"
         default: 480
         allowed: [480, 720]
+        ask: Quality
+        labels: {"480": "480: a draft, about 1.5 min", "720": "720: a final clip, about 2.3 times as long"}
         help: "480 for a draft or a quick try; 720 for a final clip, which takes over twice as long."
       seconds:
         slot: "14.value"
@@ -210,6 +245,8 @@ operations:
         slot: "60.value"
         default: 480
         allowed: [480, 720]
+        ask: Quality
+        labels: {"480": "480: a draft, about 1.5 min", "720": "720: a final clip, about 2.3 times as long"}
         help: "480 for a draft or a quick try; 720 for a final clip, which takes over twice as long."
       seconds:
         slot: "14.value"
@@ -240,6 +277,14 @@ operations:
         min: 1
         max: 5
         help: One call adds up to 5 seconds, a quarter second less where the clips meet.
+      motion:
+        default: fast
+        allowed: [fast, natural]
+        ask: Pace
+        labels: {fast: "Fast: about 1.5 min at 480, motion a little slow",
+                 natural: "Natural pace: about 3 times as long"}
+        help: "natural: the high-noise model runs without the speed LoRA, so the clip moves at a natural pace in about 3 times the time."
+        sets: *natural
     output: {node: "21", type: video}
 
 custom_nodes:

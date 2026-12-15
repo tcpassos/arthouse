@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from arthouse.modelpkg import PackageError, load_package
+from arthouse.render.generate import Generation
 
 I2V = {
     "1": {"class_type": "Loader", "inputs": {"unet_name": "hi"}},
@@ -142,7 +143,8 @@ def test_wan22_as_shipped():
         "image_to_video", "extend", "loop", "first_last", "extend_svi"]
     assert list(workflow_mod.inputs_of(pkg, "extend")) == [
         "prompt", "negative_prompt", "seed", "model_high", "model_low", "steps", "high_steps",
-        "shift", "sampler", "scheduler", "cfg", "nag", "speed_lora", "video", "add_seconds"]
+        "shift", "sampler", "scheduler", "cfg", "nag", "speed_lora", "video", "add_seconds",
+        "motion"]
     graph = workflow_mod.build(pkg, "image_to_video", {
         "prompt": "it walks", "seed": 5, "steps": 6, "shift": 8.0, "seconds": 3}, {"image": "a.png"})
     assert graph["9"]["inputs"]["text"] == "it walks" and graph["22"]["inputs"]["value"] == 6
@@ -399,3 +401,85 @@ def test_an_int_param_can_take_only_listed_values():
                 {"default": 480, "allowed": [True]}, {"default": 600, "allowed": [480, 720]}):
         with pytest.raises(ValueError):
             ParamSpec(slot="1.value", **bad)
+
+
+def test_wan22_natural_motion_runs_the_high_model_without_the_speed_lora():
+    """motion natural is a recipe chosen by name: the high-noise speed LoRA off, cfg 2
+    on that model only, 6 of 10 steps; fast leaves the recipe as it is."""
+    from arthouse.render import workflow as workflow_mod
+
+    pkg = _wan22()
+    graph = workflow_mod.build(pkg, "image_to_video", {"prompt": "it walks", "motion": "natural"},
+                               {"image": "a.png"})
+    assert graph["3"]["inputs"]["strength_model"] == 0.0
+    assert graph["4"]["inputs"]["strength_model"] == 1.0
+    assert (graph["17"]["inputs"]["cfg"], graph["18"]["inputs"]["cfg"]) == (2.0, 1.0)
+    assert (graph["22"]["inputs"]["value"], graph["23"]["inputs"]["value"]) == (10, 6)
+    graph = workflow_mod.build(pkg, "image_to_video", {"prompt": "it walks", "motion": "fast"},
+                               {"image": "a.png"})
+    assert graph["3"]["inputs"]["strength_model"] == 1.0
+    assert (graph["22"]["inputs"]["value"], graph["17"]["inputs"]["cfg"]) == (4, 1.0)
+
+
+def _check(pkg, name, inputs, gens=()):
+    from arthouse.render import workflow as workflow_mod
+    found = {gen.id: gen for gen in gens}
+    return workflow_mod.check(pkg, name, inputs, lookup=found.get, recent=lambda kind: [])
+
+
+def test_wan22_natural_motion_refuses_what_it_cannot_go_with(tmp_path):
+    from arthouse.render import workflow as workflow_mod
+
+    pkg = _wan22()
+    image = Generation(id="img", model="krea2", operation="generate", status="done", prompt_id="p", size="",
+                       prompt="x", seed=1, width=544, height=784, images=[str(tmp_path / "a.png")])
+    base = {"prompt": "it walks", "image": "img", "motion": "natural"}
+    values, _ = _check(pkg, "image_to_video", base, [image])
+    assert values["motion"] == "natural"
+    with pytest.raises(workflow_mod.InputProblems) as exc:
+        _check(pkg, "image_to_video", {**base, "steps": 6, "cfg": 3.0}, [image])
+    assert "motion natural sets cfg, steps itself" in exc.value.problems[0]
+    with pytest.raises(workflow_mod.InputProblems) as exc:
+        _check(pkg, "image_to_video", {**base, "speed_lora": 0.0}, [image])
+    assert any("does not go with speed_lora 0.0" in p for p in exc.value.problems)
+    with pytest.raises(workflow_mod.InputProblems) as exc:
+        _check(pkg.single_form(), "image_to_video", base, [image])
+    assert any("not available with the checkpoint in use" in p for p in exc.value.problems)
+
+
+def test_wan22_extend_keeps_the_motion_of_the_clip_it_continues(tmp_path):
+    pkg = _wan22()
+    clip = Generation(id="clip", model="wan22", operation="image_to_video",
+                      workflow="image_to_video", status="done", prompt_id="p", size="", prompt="x", seed=1,
+                      images=[str(tmp_path / "a.mp4")], params={"motion": "natural", "steps": 8},
+                      duration_seconds=5.06, fps=16.0, width=544, height=784)
+    values, notes = _check(pkg, "extend", {"prompt": "on", "video": "clip"}, [clip])
+    assert values["motion"] == "natural"
+    assert any("motion natural" in note for note in notes)
+    assert "steps" not in values and not any("steps 8" in note for note in notes)
+    values, _ = _check(pkg, "extend", {"prompt": "on", "video": "clip", "motion": "fast"}, [clip])
+    assert values["motion"] == "fast"
+
+
+def test_wan22_natural_motion_sent_again_and_what_it_offers(tmp_path):
+    """A failed natural call sent again (call_of carries every default) still runs and
+    keeps no steps of its own; the form offers natural only where it can run."""
+    from arthouse.render import workflow as workflow_mod
+
+    pkg = _wan22()
+    image = Generation(id="img", model="krea2", operation="generate", status="done", prompt_id="p",
+                       size="", prompt="x", seed=1, width=544, height=784,
+                       images=[str(tmp_path / "a.png")])
+    first, _ = _check(pkg, "image_to_video", {"prompt": "go", "image": "img", "motion": "natural"},
+                      [image])
+    assert "steps" not in first and "high_steps" not in first and first["cfg"] == 1.0
+    again, _ = _check(pkg, "image_to_video", {**first, "prompt": "go"}, [image])
+    assert again == first
+    assert workflow_mod.to_ask(pkg, "image_to_video", {"prompt": "go"}) == {
+        "resolution": ["480", "720"], "motion": ["fast", "natural"]}
+    assert workflow_mod.to_ask(pkg, "image_to_video", {"speed_lora": 0.0, "motion": "fast"}) == {
+        "resolution": ["480", "720"]}
+    assert workflow_mod.to_ask(pkg, "image_to_video", {"steps": 8}) == {
+        "resolution": ["480", "720"]}
+    assert workflow_mod.to_ask(pkg, "extend", {}) == {}
+    assert "motion" not in workflow_mod.to_ask(pkg.single_form(), "image_to_video", {})

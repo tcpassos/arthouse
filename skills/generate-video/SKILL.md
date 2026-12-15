@@ -28,8 +28,14 @@ told from still frames.
    when no image model is installed.
 2. **One prompt per clip.** Say what happens in the next few seconds: what moves,
    how, and what the camera does. Do not describe what the image already shows.
+   Do not write "slowly" or "slow" unless the user wants slow motion: in a test
+   they cut the clip's motion about in half.
 3. **Run it** with `run_workflow`: the workflow's name, and everything it takes
-   inside `inputs`.
+   inside `inputs`. When the guide lists choices for the person (quality, pace),
+   leave out the ones the user did not state: where the chat can show a form,
+   the call asks them there first. If the result says `not_run`, the user closed
+   that form: ask in words. If its notes do not say the person chose in the form,
+   the defaults ran: name the other choices when you show the clip.
 4. **Show the clip before going on.** When the result's `next` says to call
    `play_video`, call it: the chat shows the video with a player. Otherwise give the
    user the link or the path. Add one line on what the contact sheet shows, and wait
