@@ -58,7 +58,7 @@ requires-dist = [
     { name = "mcp", specifier = ">=2.0" },
     { name = "mcp-canvas", url = "https://github.com/tcpassos/mcp-canvas/archive/7fb4c1fd77220310f46c203a39bfd7f33cfbe4f6.tar.gz", subdirectory = "python" },
     { name = "mcp-media", url = "https://github.com/tcpassos/mcp-media/archive/c48e23fa8c4c76138248f45b4fcdad57bdc1b09b.tar.gz", subdirectory = "python" },
-    { name = "pillow", specifier = ">=10.0" },
+    { name = "pillow", specifier = ">=10.1" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.3" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.24" },

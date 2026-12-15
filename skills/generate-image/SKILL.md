@@ -63,7 +63,7 @@ Light:     where it comes from and what kind
 
 Rules for the sheet:
 
-- **One image, one moment.** No sequences, no before-and-after.
+- **One image, one moment.** No sequences or before-and-after inside one picture: a series is several renders (see "The same character or place again").
 - **Every line must be drawable.** "She misses home" is not; "she holds a letter
   against her chest and looks out of the window" is.
 - **Decide left and right** whenever there is more than one character. Leaving it
@@ -198,9 +198,11 @@ Never describe an image as matching when it does not.
 - **"Same but ..."** (different light, expression, outfit detail): edit the affected
   line of the scene sheet, rewrite only the matching part of the prompt, and render
   with the **same seed**.
-- **"Another one" / "a variation":** same sheet and prompt, **no seed**.
+- **"Another one" / "a variation":** same sheet and prompt, **no seed**. "One more
+  of her" in a new pose or place is not this: see "The same character or place again".
 - Then show the result beside the earlier image (see "Comparing images").
-- **"Different angle" / "a different moment":** new sheet, no seed.
+- **"Different angle" / "a different moment":** new sheet, no seed; when the same
+  character or place must stay, see "The same character or place again".
 - If you no longer have the earlier prompt in context, `get_generation` returns the
   prompt, seed and scene sheet for any generation id.
 
@@ -277,6 +279,8 @@ the operations `get_guide` lists for the model:
   the user asks for the same character as an image you have, use `character` even if
   you could describe them again: a description brings back someone alike, the
   reference brings back that one.
+  For any image that keeps a character or place from an earlier one, follow "The same
+  character or place again" below.
 - **"Edit this photo of mine" / "same pose as this picture" / "change this image:
   <link>":** the image is not one you rendered, so bring it in with `import_image`.
   When they attached the picture to the chat, call it with `attachment: "last"` (or
@@ -303,6 +307,54 @@ renders one after another. Do not put several scenes in one prompt.
 
 "Four of the same" / "a few to choose from" means the same sheet and the same prompt,
 word for word, rendered that many times with no seed, one after another.
+
+## The same character or place again
+
+Use this whenever a new image must keep someone or somewhere from an earlier one:
+"one more of her", "now she goes to the café", "a story in six pictures", "the same
+room at night". One extra image and a whole series are the same case; only the
+anchor (point 3) differs.
+
+1. **Keep a series card.** It is the scene sheet's lines that stay: the character's
+   look, the wardrobe, the setting and light, and the style. For a series, write it
+   before the first scene and show it to the user in a few lines; for one more image,
+   take it from the earlier image (`get_generation` returns its `scene`). Put the card
+   at the top of each new image's `scene` sheet, then that image's own lines.
+2. **Copy, do not rewrite.** Each new prompt carries the card's parts word for word,
+   in the place the guide puts them (for a tag-based model, the character's sentence
+   and the environment line). Write only what this image changes: the action, the
+   framing, the expression, and what the card says has changed.
+3. **Follow the character with an image,** when `get_guide` lists the `character`
+   kind. Pass `control: {"generation_id": <reference>, "kind": "character"}` and the
+   `size` of the new image, and still describe the character in the prompt. The
+   reference is, in order: an image the user gave of the character; the anchor of this
+   conversation, if you made one; else the earlier image itself. The reference is cut
+   to the new image's shape from its centre and shrunk, so a small face in a wide shot
+   or a group makes a weak one. Make an anchor when a series of three or more is
+   asked for, or when the earlier image is such a picture: a `square` render of the
+   character alone, head and shoulders, the face in the middle of the picture, facing
+   the viewer, plain background, in the card's wardrobe (a wide image keeps only the
+   middle band of it). Say what it is for, and keep its generation_id for the rest of the
+   conversation. Without the `character` kind, the card alone is the way.
+4. **Same seed.** Pass every new image the seed of the first image of the series (for
+   one more image, the seed of the earlier image). Leave it out only when the user asks
+   for another take of one image.
+5. **Carry what changed.** Add a line "Changed so far:" to the card when a scene
+   changes something that should last (the coat is off, she is wet, she now holds the
+   letter) and keep it in later scenes until the story undoes it. When something is
+   taken off, write what is there instead ("an open collar with no neckerchief", "a
+   bare white t-shirt"). A piece that belongs to an outfit (the neckerchief of a sailor
+   uniform, the tie of a suit) can still come back, with or without a reference, and a
+   lower strength does not stop it. Look for it in each result; when it is back, tell
+   the user and offer to take it off that image with an `edit` of that area.
+6. **Change one part.** "Another outfit" changes that line of the card, then the
+   images that use it are made again on request. "Redo the third" makes only that
+   image again, with a new seed; "the third, but without the hat" keeps its seed and
+   changes that one thing.
+7. **Show and hand over.** Show a series with `show_images`, labelled by scene. When
+   the user wants the series as one picture (to download, post, a storyboard), call
+   `make_board` with the images in order and short labels in their language. A board
+   is a finished picture: to change it, change an image and make the board again.
 
 ## Comparing images
 
