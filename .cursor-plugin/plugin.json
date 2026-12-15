@@ -20,6 +20,16 @@
         "type": "string",
         "title": "Hugging Face token",
         "description": "Optional. Hugging Face token the huggingface MCP server acts with. Prefer a read-only one."
+      },
+      "ARTHOUSE_COMFYUI_MODELS_DIR": {
+        "type": "string",
+        "title": "ComfyUI models folder",
+        "description": "Optional. ComfyUI's models folder on this computer, for installing models when arthouse cannot ask ComfyUI where it is (for example C:\\ComfyUI\\models)."
+      },
+      "ARTHOUSE_PAGES": {
+        "type": "string",
+        "title": "Pages in the chat",
+        "description": "Optional. on or off to force arthouse's pages (comparison, gallery, player) in the chat. Empty: arthouse decides; in Cursor it sends file links until Cursor shows pages."
       }
     }
   }

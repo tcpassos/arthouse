@@ -186,7 +186,8 @@ def _disposition_name(header: str | None) -> str | None:
 
 def _auth(host: str) -> dict[str, str]:
     token = os.environ.get(ALLOWED_HOSTS[host], "").strip()
-    return {"Authorization": f"Bearer {token}"} if token else {}
+    # A `${...}` the MCP client did not replace is no token.
+    return {"Authorization": f"Bearer {token}"} if token and "${" not in token else {}
 
 
 @dataclass(frozen=True)
