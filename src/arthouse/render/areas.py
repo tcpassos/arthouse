@@ -7,8 +7,7 @@ of detector do it, both run inside ComfyUI:
   on Anima pictures (15 December 2026, RTX 3070): "eye" found 20 of 20 eyes in seven
   pictures, "hand" 18 of 18 hands, "face" 8 of 10 faces (it missed faces in groups).
   A plain word gives only its best match: `:N` after it asks for up to N.
-- YOLO detectors run by the Impact Pack and its Subpack (optional, not installed with a
-  model): a face detector, which found 10 of 10 faces, and an anime NSFW detector, the
+- YOLO detectors run by the Impact Pack and its Subpack: a face detector, which found 10 of 10 faces, and an anime NSFW detector, the
   only one fit for nudity (SAM 3 marked faces and noses as nipples in dressed pictures).
 
 Every match is repainted: a word cannot choose one of them. arthouse counts the separate
@@ -108,15 +107,17 @@ def route(text: str, ready: dict[str, str]) -> Route:
     if word in NSFW_LABELS:
         if "nsfw" not in ready:
             raise AreaError(f"finding '{word}' needs the NSFW detector, and it is not "
-                            "installed here (check_environment, `areas`). Call `mark_area` "
-                            "and ask the user to paint it")
+                            "installed here. `check_environment` (`areas`, `to_install`) "
+                            "says how to add the detectors: offer that to the person. For "
+                            "now call `mark_area` and ask them to paint it")
         return Route("nsfw", word, ",".join(NSFW_LABELS[word]), NSFW_LABELS[word])
     if word in FACE_WORDS and "face" in ready:
         return Route("face", word, "face")
     if "sam3" not in ready:
         raise AreaError("finding an area by its name needs SAM 3, and it is not ready on "
-                        "this ComfyUI (check_environment, `areas`, says what is missing). "
-                        "Call `mark_area` and ask the user to paint the area")
+                        "this ComfyUI. `check_environment` (`areas`, `to_install`) says how "
+                        "to add the detectors: offer that to the person. For now call "
+                        "`mark_area` and ask them to paint the area")
     *before, last = word.split()
     query = " ".join([*before, SINGULAR.get(last, last)])
     return Route("sam3", word, f"{query}:{SAM3_MATCHES}")
