@@ -1124,9 +1124,10 @@ def _profiled(pkg: ModelPackage) -> ModelPackage:
     return pkg
 
 
-#: Generations arthouse makes for itself (a scene's cut clips and still frames): kept
+#: Generations arthouse makes for itself (a scene's cut clips and still frames, the
+#: portraits and tries of the Elements page): kept
 #: so workflows can take them, never offered as the user's recent media.
-INTERNAL_OPERATIONS = frozenset({"clip", "frame", "cast_ref"})
+INTERNAL_OPERATIONS = frozenset({"clip", "frame", "cast_ref", "cast_portrait", "cast_try"})
 
 
 def _recent_media(kind: str) -> list[str]:

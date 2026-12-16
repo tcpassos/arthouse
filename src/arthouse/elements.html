@@ -150,6 +150,41 @@ input.t:focus,textarea:focus{border-color:var(--ac);outline:none}
 .pend{box-shadow:inset 0 0 0 2px var(--wa)}
 .busy{opacity:.6;pointer-events:none}
 .err{font-size:12.5px;color:#f08891}
+.vs{display:flex;gap:6px;flex-wrap:wrap}
+.vs button{width:44px;height:44px;border-radius:9px;border:0;background:var(--b3) center/cover;opacity:.5;padding:0}
+.vs button[aria-pressed=true]{opacity:1;box-shadow:0 0 0 2px var(--ac)}
+.vs button:hover{opacity:1}
+.vs .add{background:var(--b2);color:var(--mu);opacity:1;font-size:12.5px;width:auto;padding:0 11px}
+.vs .add:hover{color:var(--tx)}
+.vs .add.ic{width:44px;padding:0;display:grid;place-items:center}
+.vs .wait{background:var(--b2);opacity:1;animation:pul 1s ease-in-out infinite alternate}
+@keyframes pul{from{opacity:.35}to{opacity:.9}}
+.adv2{display:flex;gap:28px;flex-wrap:wrap;align-items:flex-start}
+.adv2 .f{min-width:200px}
+.seg button small{margin-left:8px;font-size:12px;color:var(--mu)}
+.addl{border:0;background:var(--b2);color:var(--mu);border-radius:10px;min-height:46px;padding:0 14px;font-size:13.5px;display:inline-flex;align-items:center;gap:6px;align-self:flex-start}
+.addl:hover{color:var(--tx)}
+.try{display:flex;gap:8px;margin-top:18px}
+.try input{flex:1}
+.tries{display:flex;gap:8px;margin-top:10px;overflow-x:auto;padding-bottom:2px}
+.tries figure{margin:0;position:relative;width:148px;flex:none;display:flex;flex-direction:column;gap:4px}
+.tries .sl{aspect-ratio:16/10;border-radius:9px;background:var(--b2) center/cover}
+.tries .sl.wait{animation:pul 1s ease-in-out infinite alternate}
+.tries figcaption{font-size:12px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tries .ix{position:absolute;right:4px;top:4px;width:28px;height:28px;border:0;border-radius:8px;background:rgba(0,0,0,.6);color:#fff;display:grid;place-items:center;opacity:0}
+.tries figure:hover .ix,.tries .ix:focus-visible{opacity:1}
+.mn.inl{position:static;margin-top:6px;box-shadow:none;background:var(--b2)}
+.pic.wait{animation:pul 1s ease-in-out infinite alternate}
+.lb2{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.82);display:grid;place-items:center;padding:20px;border:0;width:100%}
+.lb2 img{max-width:100%;max-height:86vh;border-radius:12px}
+.chip{display:inline-flex;align-items:center;gap:8px;background:var(--b2);border-radius:10px;min-height:46px;padding:0 6px 0 14px;font-size:13.5px}
+.chip input{width:70px}
+.chip button{border:0;background:none;color:var(--mu);width:34px;height:34px;border-radius:8px}
+.tries figure .sl.fail{display:grid;place-items:center;font-size:12px;color:#f08891;padding:6px;text-align:center}
+.lb2{flex-direction:column;gap:12px;display:flex;align-items:center;justify-content:center}
+.lb2 .row{justify-content:center}
+@media(hover:none){.tries .ix{opacity:1}}
+@media(prefers-reduced-motion:reduce){.vs .wait,.tries .sl.wait{animation:none}}
 </style>
 </head>
 <body>
@@ -177,6 +212,7 @@ const IC={
 
 /* state: SV is what the server says; a draft holds only what the user changed */
 let SV={entries:[],recent:[],can_upload:false},LOADED=false,LOADERR='';
+let MODELS=null,TRY='',ZOOM=null,LM=false;
 let filter='all',sel=null,vsel='base',menu=false,adv=false,PK=null,NEW=null,BUSY=false,ERR='',toastT=null,undo=null;
 const DR={};   // by entry id: {seen, f:{field:value}, v:{key:{name?,look?,pic?}|null}, nv:[keys], pic, keep:[fields], cf:[{field,now}]}
 const ent=id=>SV.entries.find(e=>e.id===id);
@@ -186,9 +222,10 @@ const varOf=(e,k)=>(e.variants||[]).find(x=>x.key===k);
 function vval(e,k,f){const d=DR[e.id],c=d&&d.v[k];if(c&&f in c)return c[f];const x=varOf(e,k);return x?x[f]:''}
 function liveVars(e){const d=DR[e.id];const keys=(e.variants||[]).map(x=>x.key).filter(k=>!(d&&d.v[k]===null));if(!d)return keys;
  const gone=Object.keys(d.v).filter(k=>d.v[k]!==null&&!d.nv.includes(k)&&!keys.includes(k));return keys.concat(gone,d.nv.filter(k=>!keys.includes(k)))}
+const same=(a,b)=>JSON.stringify(a??null)===JSON.stringify(b??null);
 function changed(e,d=DR[e.id]){
  if(!d)return false;
- if(Object.keys(d.f).some(k=>d.f[k]!==e[k]))return true;
+ if(Object.keys(d.f).some(k=>!same(d.f[k],e[k])))return true;
  if(d.pic||d.nv.length)return true;
  return Object.entries(d.v).some(([k,c])=>{if(c===null)return !!varOf(e,k);const x=varOf(e,k);return !x||c.pic||('look' in c&&c.look!==x.look)||('name' in c&&c.name!==x.name)});
 }
@@ -197,7 +234,7 @@ function sinceChat(e,field){const d=DR[e.id];return d&&(e.field_versions||{})[fi
 function clash(e,field){
  const d=DR[e.id];if(!d)return null;
  const fromServer=d.cf.find(c=>c.field===field);if(fromServer)return fromServer;
- if(field in d.f&&d.f[field]!==e[field]&&sinceChat(e,field))return {field,now:e[field]};
+ if(field in d.f&&!same(d.f[field],e[field])&&sinceChat(e,field))return {field,now:e[field]};
  return null}
 function nameErr(name,self){const n=name.trim();if(!n)return Lg('Dê um nome.','Give it a name.');if(/[\[\]:@]/.test(n))return Lg('O nome não pode ter [ ] : ou @.','A name cannot hold [ ] : or @.');if(!/\p{L}/u.test(n))return Lg('O nome precisa de uma letra.','A name needs a letter.');
  if(SV.entries.some(x=>x!==self&&fold(x.name)===fold(n)))return Lg('Já existe um elemento com esse nome.','There is an element with that name already.');return ''}
@@ -206,7 +243,7 @@ function where(e){const n=e.scenes.length;return n===1?Lg(`da cena ${e.scenes[0]
 function affected(e){
  const d=DR[e.id],p=e.pictures||{};if(!d)return 0;
  const all=Object.values(p).reduce((a,b)=>a+b,0);
- if(['traits','kind'].some(k=>k in d.f&&d.f[k]!==e[k])||d.pic)return all;
+ if(['traits','kind','loras'].some(k=>k in d.f&&!same(d.f[k],e[k]))||d.pic)return all;
  let n=0;if('look' in d.f&&d.f.look!==e.look)n+=p['']||0;
  for(const [k,c] of Object.entries(d.v)){const x=varOf(e,k);if(!x)continue;if(c===null||c.pic||('look' in c&&c.look!==x.look))n+=p[k]||0}
  return n}
@@ -239,8 +276,8 @@ function list(){
 }
 function render(){
  const F=[['all',Lg('Todos','All')],['character',Lg('Personagens','Characters')],['style',Lg('Estilos','Styles')],['place',Lg('Lugares e objetos','Places and things')]];
- app.innerHTML=`<header class="hd"><button class="bk" data-a="back">${IC.back}${Lg('Elementos','Elements')}</button><h2>${Lg('Elementos','Elements')}</h2><div class="fl" role="group" aria-label="${Lg('Filtro','Filter')}">${F.map(([k,t])=>`<button data-f="${k}" aria-pressed="${filter===k}">${t}</button>`).join('')}</div><button class="b2" id="new">${IC.plus}${Lg('Novo','New')}</button></header>
- <div class="body"><nav class="ls" aria-label="${Lg('Elementos','Elements')}">${list()}</nav><section class="pn${BUSY?' busy':''}" id="pn">${sel==='new'?(PK?pickView():newForm()):PK?pickView():pane()}</section></div>`;
+ app.innerHTML=`<header class="hd"><button class="bk" data-a="back">${IC.back}${Lg('Elementos','Elements')}</button><h2>${Lg('Elementos','Elements')}</h2><div class="fl" role="group" aria-label="${Lg('Filtro','Filter')}">${F.map(([k,t])=>`<button data-f="${k}" aria-pressed="${filter===k}">${t}</button>`).join('')}</div>${host.resources?'':`<button class="b2" data-a="refresh">${Lg('Atualizar','Refresh')}</button>`}<button class="b2" id="new">${IC.plus}${Lg('Novo','New')}</button></header>
+ <div class="body"><nav class="ls" aria-label="${Lg('Elementos','Elements')}">${list()}</nav><section class="pn${BUSY?' busy':''}" id="pn">${sel==='new'?(PK?pickView():newForm()):PK?pickView():pane()}</section></div>${zoomView()}`;
 }
 function saveBar(e){
  if(!changed(e))return '';
@@ -253,7 +290,7 @@ function canSave(e){return changed(e)&&!BUSY&&!blockedBy(e)&&!nameErr(val(e,'nam
 function newVarErr(e){const d=DR[e.id];if(!d)return '';for(const k of liveVars(e)){if(!String(vval(e,k,'look')||'').trim())return Lg('Descreva a roupa e o penteado de cada visual.','Describe the clothes and hair of each look.')}return ''}
 function conflictBox(e,field){
  const c=clash(e,field);if(!c)return '';
- const gone=field.startsWith('variant:')&&c.now===null,now=typeof c.now==='object'&&c.now?(c.now.look||''):c.now;
+ const gone=field.startsWith('variant:')&&c.now===null,now=Array.isArray(c.now)?c.now.map(l=>String(l.name||'').replace(/\.safetensors$/,'')).join(', '):field==='portrait_model'?((MODELS&&(MODELS.packages.find(p=>p.name===c.now)||{}).title)||c.now||Lg('automático','automatic')):typeof c.now==='object'&&c.now?(c.now.look||''):c.now;
  return `<div class="cf"><div>${gone?Lg('O chat apagou este visual.','The chat deleted this look.'):`${Lg('O chat mudou para','The chat changed it to')} <b>${esc(now||Lg('(vazio)','(empty)'))}</b>`}</div><div class="row"><button class="b2" data-a="mine" data-field="${esc(field)}">${Lg('Usar a minha','Keep mine')}</button><button class="b2" data-a="theirs" data-field="${esc(field)}">${Lg('Usar a do chat','Use the chat\'s')}</button></div></div>`}
 function head(e,items=''){
  const inUse=e.scenes.length>0,name=String(val(e,'name')).trim();
@@ -273,7 +310,7 @@ function pane(){
  const d=draftOf(e);
  if(e.kind!=='character'){
   const label=e.kind==='style'?Lg('traço, cores, luz','lines, colours, light'):'';
-  return `<div class="solo">${head(e,e.kind==='style'?`<button data-a="pick">${Lg('Imagem de exemplo','Example picture')}</button>`:'')}${field('f-traits',Lg('Como é','What it is like'),label,val(e,'traits'),3)}${conflictBox(e,'traits')}${e.kind==='style'?styleExtras(e):''}</div>${saveBar(e)}`}
+  return `<div class="solo">${head(e,e.kind==='style'?`<button data-a="pick">${Lg('Imagem de exemplo','Example picture')}</button>`:'')}${field('f-traits',Lg('Como é','What it is like'),label,val(e,'traits'),3)}${conflictBox(e,'traits')}${tryBox(e)}${e.kind==='style'?styleExtras(e):''}</div>${saveBar(e)}`}
  const keys=liveVars(e);if(vsel!=='base'&&!keys.includes(vsel))vsel='base';
  const v=vsel!=='base'?vsel:null;
  let pic,un='';
@@ -281,12 +318,12 @@ function pane(){
  if(v){
   const main=photoStyle(e,'base');
   pic=p?`<div class="pic${p.pend?' pend':''}" style="${p.s}"></div>`:`<div class="pic ${main?'dim':'none'}" style="${main?main.s:''}">${main?`<span class="lb">${Lg('Usa a foto principal','Uses the main picture')}</span>`:esc((e.name||'?')[0])}</div>`;
-  if(!p)un=`<span class="hint mu">${Lg('Vale uma foto própria se o penteado muda.','Worth a picture of its own when the hair changes.')}</span>`;
+  un=portraits(e,v);
+  if(!p&&!un.includes('data-cand'))un+=`<span class="hint mu">${Lg('Vale uma foto própria se o penteado muda.','Worth a picture of its own when the hair changes.')}</span>`;
  }else{
   pic=p?`<div class="pic${p.pend?' pend':''}" style="${p.s}"></div>`:`<div class="pic none">${esc((e.name||'?')[0])}</div>`;
-  if(!p)un=`<button class="b2" data-a="pick">${Lg('Usar uma imagem','Use a picture')}</button><span class="hint mu">${Lg('Sem foto, pode sair diferente a cada imagem. O chat também faz um retrato, se você pedir.','Without a picture it may come out different each time. The chat can also make a portrait if you ask.')}</span>`;
+  un=portraits(e,null);
  }
- if(p&&p.pend)un+=`<span class="hint">${Lg('Foto nova, entra ao salvar.','New picture, kept when you save.')}</span>`;
  const vname=k=>{const n=vval(e,k,'name');return n||Lg('Sem nome','No name')};
  const pills=`<div class="pills" role="group" aria-label="${Lg('Visuais','Looks')}"><button aria-pressed="${!v}" data-vs="base"><i style="${(photoStyle(e,'base')||{}).s||''}"></i>${Lg('Padrão','Default')}</button>${keys.map(k=>`<button aria-pressed="${vsel===k}" data-vs="${esc(k)}"><i style="${(photoStyle(e,k)||photoStyle(e,'base')||{}).s||''}"></i>${esc(vname(k))}</button>`).join('')}${keys.length<12?`<button class="add" data-a="addvar" title="${Lg('Outra roupa ou penteado, mesmo rosto','Other clothes or hair, same face')}">${IC.plus}${Lg('Visual','Look')}</button>`:''}</div>`;
  const items=`<button data-a="pick">${v?Lg('Foto do visual a partir de uma imagem','Picture of the look from an image'):Lg('Foto a partir de uma imagem','Picture from an image')}</button>${v?`<button data-a="delvar">${esc(Lg(`Apagar visual ${vname(v)}`,`Delete look ${vname(v)}`))}</button>`:''}`;
@@ -295,7 +332,56 @@ function pane(){
   ${field('f-traits',Lg('Rosto e corpo','Face and body'),Lg('nunca muda','never changes'),val(e,'traits'))}${conflictBox(e,'traits')}
   ${v?`<label class="f"><span class="l">${Lg('Nome do visual','Name of the look')}</span><input class="t" id="f-vname" value="${esc(vval(e,v,'name'))}" placeholder="${Lg('ex.: Verão','e.g. Summer')}" autocomplete="off" maxlength="60"></label>${field('f-vlook',Lg('Roupa e penteado','Clothes and hair'),Lg('só neste visual','this look only'),vval(e,v,'look'),2,Lg('ex.: vestido leve, cabelo solto','e.g. light dress, hair down'))}${conflictBox(e,'variant:'+v)}`
     :`${field('f-look',Lg('Roupa e penteado','Clothes and hair'),keys.length?Lg('do visual Padrão','of the Default look'):Lg('pode mudar por visual','can change per look'),val(e,'look'))}${conflictBox(e,'look')}`}
-  </div></div></div>${saveBar(e)}`}
+  </div></div></div>${tryBox(e)}${charExtras(e)}${saveBar(e)}`}
+
+/* portraits: the candidates made for the entry or one look, and the one being made */
+function portraits(e,v){
+ const d=DR[e.id],x=v?varOf(e,v):null;
+ if(v&&!x)return `<span class="hint mu">${Lg('Salve o visual para fazer o retrato dele.','Save the look to make its portrait.')}</span>`;
+ const cands=(e.candidates||[]).filter(c=>(c.variant||null)===(v||null));
+ const job=e.job&&(e.job.variant||null)===(v||null)?e.job:null,other=e.job&&!job;
+ const pend=v?(d&&d.v[v]&&d.v[v].pic):(d&&d.pic);
+ const cur=pend?pend.generation_id:(v?x.photo_gen:e.photo_gen);
+ const has=v?!!x.photo:!!e.photo;
+ let h='';
+ if(cands.length||job){
+  h+=`<div class="vs">${cands.map(c=>`<button style="${bg(c.url)}" aria-pressed="${c.generation_id===cur}" data-cand="${esc(c.generation_id)}" aria-label="${Lg('Usar como foto','Use as the picture')}" title="${Lg('Usar como foto','Use as the picture')}"></button>`).join('')}${job?Array.from({length:Math.min(job.left,2)},()=>`<button class="wait" disabled aria-label="${Lg('Fazendo','Making')}"></button>`).join(''):other?'':`<button class="add ic" data-a="portrait" title="${v?Lg('Fazer outro retrato deste visual. Ficam os 6 mais novos e a foto.','Make another portrait of this look. The 6 newest and the picture are kept.'):Lg('Fazer outros 2 retratos. Ficam os 6 mais novos e a foto principal.','Make 2 more portraits. The 6 newest and the main picture are kept.')}" aria-label="${Lg('Fazer outros retratos','Make more portraits')}"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 10a6 6 0 1 1-1.8-4.3"/><path d="M16 3v3.5h-3.5"/></svg></button>`}</div>`;
+ }
+ if(job)h+=`<div class="row"><span class="prog">${job.waiting_video?Lg('Esperando o vídeo da cena terminar','Waiting for the scene video to finish'):Lg('Fazendo o retrato','Making the portrait')}</span><button class="lk" data-a="cancel">${Lg('Cancelar','Cancel')}</button></div>`;
+ else if(!cands.length&&!other){
+  h+=`<button class="${has?'b2':'b1'}" data-a="portrait">${has?Lg('Refazer retrato','Make a new portrait'):Lg('Fazer retrato','Make a portrait')}</button>`;
+  if(!v&&!has)h+=`<button class="lk" data-a="pick">${Lg('Usar uma imagem','Use a picture')}</button><span class="hint mu">${Lg('Sem foto, pode sair diferente a cada imagem.','Without a picture it may come out different each time.')}</span>`;
+ }
+ if(e.portrait_error&&!job)h+=`<span class="err">${esc(Lg('O retrato não saiu: ','The portrait failed: ')+e.portrait_error)}</span>`;
+ if(pend)h+=`<span class="hint">${Lg('Foto nova, entra ao salvar.','New picture, kept when you save.')}</span>`;
+ return h}
+function words(e,v){const o={traits:val(e,'traits'),look:val(e,'look')};if(v)o.variant_look=vval(e,v,'look');return o}
+/* a try: the entry in a scene the user writes, with what is on screen */
+function tryBox(e){
+ const tries=e.tries||[],busy=tries.some(t=>t.status==='waiting');
+ const ph=e.kind==='character'?Lg(`Ex.: ${e.name} lendo num café`,`E.g. ${e.name} reading in a café`):e.kind==='style'?Lg('Ex.: estação de trem à noite','E.g. a train station at night'):e.kind==='object'?Lg(`Ex.: ${e.name} numa mesa de café`,`E.g. ${e.name} on a café table`):Lg(`Ex.: ${e.name} ao entardecer`,`E.g. ${e.name} at dusk`);
+ const tip=Lg('Gera uma imagem com o que está na tela, mesmo sem salvar. Não fica guardada.','Makes a picture with what is on screen, even unsaved. It is not kept.');
+ let h=`${ERR&&!changed(e)?`<span class="err">${esc(ERR)}</span>`:''}<div class="try"><input class="t" id="f-try" autocomplete="off" maxlength="300" placeholder="${esc(ph)}" value="${esc(TRY)}" aria-label="${Lg('Experimentar em uma cena','Try it in a scene')}" title="${esc(tip)}"><button class="b2" data-a="try" ${TRY.trim()&&!busy?'':'disabled'} title="${esc(tip)}">${Lg('Experimentar','Try')}</button></div>`;
+ if(tries.length)h+=`<div class="tries">${tries.map(t=>{const w=t.status==='waiting',f=t.status==='failed';
+  const sl=w?`<div class="sl wait"></div>`:f?`<div class="sl fail">${Lg('Não saiu','Failed')}</div>`:`<button class="sl" data-zoom="${t.id}" style="${bg(t.url)}" aria-label="${Lg('Ampliar','Enlarge')}"></button>`;
+  return `<figure>${sl}<figcaption title="${esc(f?t.error:t.text)}">${esc(t.text)}</figcaption>${w?'':`<button class="ix" data-a="untry" data-t="${t.id}" aria-label="${Lg('Tirar','Remove')}"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>`}</figure>`}).join('')}</div>`;
+ return h}
+function zoomView(){
+ const e=ZOOM&&ent(ZOOM.entry),t=e&&(e.tries||[]).find(x=>x.id===ZOOM.id);if(!t||!t.url)return '';
+ return `<div class="lb2" role="dialog" aria-label="${esc(t.text)}"><img src="${esc(okUrl(t.url))}" alt=""><div class="row">${t.kept?`<span class="prog">${Lg('Está nas suas imagens.','It is in your pictures.')}</span>`:`<button class="b2" data-a="keeptry">${Lg('Guardar nas minhas imagens','Keep in my pictures')}</button>`}<button class="b2" data-a="unzoom">${Lg('Fechar','Close')}</button></div></div>`}
+function pkgOf(e){const m=val(e,'portrait_model');if(m)return m;const all=MODELS&&MODELS.packages||[],ps=all.filter(p=>p.follows);return ps.length?ps[0].name:all.some(p=>p.name===e.made_with)?e.made_with:(all[0]||{}).name||'anima'}
+function charExtras(e){
+ // Shown open or closed, with or without the models: a conflict here blocks the save.
+ let h=`<div class="ex"><button class="gh" data-a="adv" aria-expanded="${adv}">${Lg('Avançado','Advanced')}${IC.down}</button></div>${conflictBox(e,'portrait_model')}${conflictBox(e,'loras')}`;
+ if(!adv)return h;
+ if(!MODELS)return h+`<div class="box"><span class="prog">${host.resources?Lg('Carregando os modelos','Loading the models'):Lg('Este chat não deixa a página ler os modelos.','This chat does not let the page read the models.')}</span></div>`;
+ const pk=pkgOf(e),ps=MODELS.packages.filter(p=>p.follows||p.name===pk),title=(ps.find(p=>p.name===pk)||{}).title||pk;
+ const mine=(val(e,'loras')||[]).filter(l=>l.package===pk),files=(MODELS.loras[pk]||[]).filter(f=>!mine.some(l=>l.name===f));
+ h+=`<div class="box"><div class="adv2"><div class="f"><span class="l">${Lg('Modelo dos retratos','Portrait model')}<em>${Lg('vale para os próximos','for the next ones')}</em></span><div class="seg" role="group" aria-label="${Lg('Modelo dos retratos','Portrait model')}">${ps.map(p=>`<button data-model="${esc(p.name)}" aria-pressed="${p.name===pk}">${esc(p.title)}${p.seconds?`<small>${Math.round(p.seconds)} s</small>`:''}</button>`).join('')}</div></div>
+  <div class="f"><span class="l">LoRA<em>${esc(Lg(`do ${title}`,`for ${title}`))}</em></span>${mine.map(l=>`<span class="chip">${esc(l.name.replace(/\.safetensors$/,''))}<input type="range" min="0.1" max="1.5" step="0.1" value="${l.strength}" data-lora-w="${esc(l.name)}" aria-label="${Lg('Força','Strength')}"><button data-unlora="${esc(l.name)}" aria-label="${Lg('Tirar','Remove')}">×</button></span>`).join('')}
+  ${mine.length<4&&files.length?`<div class="mw"><button class="addl" data-a="loramenu" aria-expanded="${LM}">${IC.plus} ${Lg('Adicionar LoRA','Add a LoRA')}</button>${LM?`<div class="mn inl">${files.slice(0,40).map(f=>`<button data-lora="${esc(f)}">${esc(f.replace(/\.safetensors$/,''))}</button>`).join('')}</div>`:''}</div>`:mine.length?'':`<span class="prog">${Lg('Nenhuma LoRA instalada para este modelo.','No LoRA installed for this model.')}</span>`}</div></div></div>`;
+ return h}
+function setLoras(e,fn){const d=draftOf(e);d.f.loras=fn((val(e,'loras')||[]).map(l=>({...l})));rerender()}
 
 /* choosing a picture: recent images or one sent from the computer, then a square cut */
 function pickBody(){
@@ -311,7 +397,7 @@ function pickTitle(){
  if(vsel!=='base')return Lg(`Foto do visual ${vval(e,vsel,'name')}`,`Picture of the look ${vval(e,vsel,'name')}`);
  return Lg(`Nova foto de ${e.name}`,`New picture of ${e.name}`)}
 function pickView(){
- return `<div class="solo"><h3 class="ttl">${esc(pickTitle())}</h3>${pickBody()}<div class="row">${PK.stage==='crop'?`<button class="b1" data-a="usecrop">${Lg('Usar o recorte','Use this part')}</button><button class="lk" data-a="pickagain">${Lg('Outra imagem','Another picture')}</button>`:''}<button class="lk" data-a="nopick">${Lg('Cancelar','Cancel')}</button></div></div>`}
+ return `<div class="solo"><h3 class="ttl">${esc(pickTitle())}</h3>${pickBody()}<div class="row">${PK.stage==='crop'?`<button class="b1" data-a="usecrop">${Lg('Usar o recorte','Use this part')}</button>${sel!=='new'&&ent(sel)&&ent(sel).kind==='character'&&(vsel==='base'||varOf(ent(sel),vsel))?`<button class="b2" data-a="redo" title="${Lg('Gera um busto em fundo simples seguindo a imagem','Makes a bust on a plain background following the picture')}">${Lg('Refazer como busto','Redo as a bust')}</button>`:''}<button class="lk" data-a="pickagain">${Lg('Outra imagem','Another picture')}</button>`:''}<button class="lk" data-a="nopick">${Lg('Cancelar','Cancel')}</button></div></div>`}
 function newForm(){
  const N=NEW,ch=N.kind==='character',name=N.name.trim();
  const err=name?nameErr(name,null):'';
@@ -323,7 +409,7 @@ function newForm(){
   <label class="f"><span class="l">${Lg('Nome','Name')}</span><input class="t" id="n-name" value="${esc(N.name)}" autocomplete="off" maxlength="60" placeholder="${esc(ph)}"></label>${err?`<span class="hint">${esc(err)}</span>`:''}
   ${ch?field('n-traits',Lg('Rosto e corpo','Face and body'),Lg('nunca muda','never changes'),N.traits,2,Lg('ex.: mulher jovem, cabelo longo prateado, olhos verdes','e.g. young woman, long silver hair, green eyes'))+field('n-look',Lg('Roupa e penteado','Clothes and hair'),Lg('pode mudar depois','can change later'),N.look,2,Lg('ex.: blusa preta de gola alta','e.g. black turtleneck'))
      :field('n-traits',Lg('Como é','What it is like'),'',N.traits,3,N.kind==='style'?Lg('ex.: aquarela suave, contorno fino, cores pastel','e.g. soft watercolour, thin outlines, pastel colours'):N.kind==='object'?Lg('ex.: guarda-chuva vermelho de cabo curvo','e.g. red umbrella with a curved handle'):Lg('ex.: café pequeno de madeira, janelas grandes','e.g. small wooden café, large windows'))}
-  ${pic}${ERR?`<span class="err">${esc(ERR)}</span>`:''}<div class="row"><button class="b1" data-a="create" ${can?'':'disabled'}>${BUSY?Lg('Criando','Creating'):Lg('Criar','Create')}</button>${(ch||N.kind==='style')&&!N.pic?`<button class="b2" data-a="startpick">${ch?Lg('Partir de uma imagem','Start from a picture'):Lg('Imagem de exemplo','Example picture')}</button>`:''}</div></div>`}
+  ${pic}${ERR?`<span class="err">${esc(ERR)}</span>`:''}<div class="row"><button class="b1" data-a="create" ${can?'':'disabled'}>${BUSY?Lg('Criando','Creating'):ch&&!N.pic?Lg('Criar e fazer retrato','Create and make a portrait'):Lg('Criar','Create')}</button>${(ch||N.kind==='style')&&!N.pic?`<button class="b2" data-a="startpick">${ch?Lg('Partir de uma imagem','Start from a picture'):Lg('Imagem de exemplo','Example picture')}</button>`:''}</div></div>`}
 function cropInit(){
  const box=$('crop'),sq=$('sq');if(!box||!PK||PK.stage!=='crop')return;
  const im=box.querySelector('img');
@@ -349,12 +435,12 @@ function chosen(src){/* a picture from the recent list or just sent */
 
 /* the server */
 let SEQ=0;
-async function readView(){
+async function readView(force){
  const seq=SEQ;
  try{
   let j;
   if(host.resources){const t=await host.readResource('arthouse://elements/view');if(t===undefined)throw new Error('');j=JSON.parse(t)}
-  else{if(LOADED)return;j=parsed(await host.callTool('elements_page',{action:'view'}))}
+  else{if(LOADED&&!force)return;j=parsed(await host.callTool('elements_page',{action:'view'}))}
   if(!j||j.error){LOADERR=(j&&j.error)||'';throw new Error(LOADERR)}
   if(seq!==SEQ||BUSY)return;   /* a save went out meanwhile: its answer is newer */
   for(const id of Object.keys(DR)){const x=j.entries.find(e=>e.id===id);if(!x||!changed(x))delete DR[id]}
@@ -384,7 +470,7 @@ async function call(args){
  finally{BUSY=false}}
 function payload(e){
  const d=DR[e.id],out={action:'save',id:e.id,seen:d.seen,keep_mine:d.keep};
- const f={};for(const [k,v] of Object.entries(d.f))if(v!==e[k])f[k]=typeof v==='string'&&k!=='kind'?v.trim():v;
+ const f={};for(const [k,v] of Object.entries(d.f))if(!same(v,e[k]))f[k]=typeof v==='string'&&k!=='kind'?v.trim():v;
  if(Object.keys(f).length)out.fields=f;
  const vs={},taken=new Set((e.variants||[]).map(x=>x.key).concat(Object.keys(d.v).filter(k=>!d.nv.includes(k))));
  for(const [k,c] of Object.entries(d.v)){if(c===null){if(varOf(e,k))vs[k]=null;continue}
@@ -413,9 +499,21 @@ async function create(){
  const N=NEW,args={action:'save',fields:{name:N.name.trim(),kind:N.kind,traits:N.traits.trim()}};
  if(N.kind==='character')args.fields.look=N.look.trim();
  if(N.pic)args.picture={generation_id:N.pic.generation_id,rect:N.pic.rect};
+ else if(N.kind==='character')args.portraits=2;
  const r=await call(args);
- if(r.ok){NEW=null;mergeEntry(r.ok.entry);sel=r.ok.id;vsel='base';rerender();toast(Lg(`${r.ok.entry.name} entrou nos elementos.`,`${r.ok.entry.name} is in the elements now.`));return}
+ if(r.ok){NEW=null;mergeEntry(r.ok.entry);sel=r.ok.id;vsel='base';if(r.ok.portrait_error)ERR=r.ok.portrait_error==='busy'?Lg('Criado. Os retratos não começaram: já tem imagens esperando.','Created. The portraits did not start: pictures are waiting already.'):Lg('Criado, mas o retrato não começou: ','Created, but the portrait did not start: ')+r.ok.portrait_error;rerender();toast(Lg(`${r.ok.entry.name} entrou nos elementos.`,`${r.ok.entry.name} is in the elements now.`));return}
  ERR=told(r.err);rerender()}
+function doTry(e){
+ const t=TRY.trim();if(!t||(e.tries||[]).some(x=>x.status==='waiting'))return;
+ const v=e.kind==='character'&&vsel!=='base'?vsel:null;TRY='';clearTimeout(soft);
+ pictures(e,{action:'try',text:t,variant:v,draft:words(e,v)}).then(ok=>{if(!ok&&!TRY){TRY=t;rerender()}})}
+async function pictures(e,args){
+ const r=await call({...args,id:e.id});
+ if(r.ok){if(r.ok.entry)mergeEntry(r.ok.entry);else if(r.ok.tries){const x=ent(e.id);if(x)x.tries=r.ok.tries}rerender();return true}
+ ERR=r.err.code==='busy'?Lg('Já tem imagens esperando. Espere essas saírem.','Pictures are waiting already. Wait for these.'):r.err.code==='variant_unsaved'?Lg('Salve o visual antes de fazer o retrato.','Save the look before making its portrait.'):(CODES[r.err.code]?told(r.err):Lg('A imagem não saiu: ','The picture failed: ')+(r.err.error||Lg('sem resposta','no answer')));rerender();return false}
+async function loadModels(){
+ if(!host.resources)return;
+ try{const t=await host.readResource('arthouse://elements/models');const j=t&&JSON.parse(t);if(j&&j.packages){MODELS=j;rerender()}}catch(e){}}
 async function remove(e){
  const r=await call({action:'remove',id:e.id});
  if(!r.ok){ERR=told(r.err);rerender();return}
@@ -448,7 +546,7 @@ function dropInit(){const z=$('drop');if(!z)return;
  z.ondragover=ev=>{ev.preventDefault();z.classList.add('on')};z.ondragleave=()=>z.classList.remove('on');
  z.ondrop=ev=>{ev.preventDefault();z.classList.remove('on');upload(ev.dataTransfer.files[0])};
  const f=$('file');if(f)f.onchange=()=>upload(f.files[0])}
-function go(id){clearTimeout(toastT);app.querySelector('.toast')?.remove();undo=null;sel=id;PK=null;vsel='base';adv=false;menu=false;ERR='';app.dataset.view='pane';
+function go(id){TRY='';ZOOM=null;LM=false;clearTimeout(toastT);app.querySelector('.toast')?.remove();undo=null;sel=id;PK=null;vsel='base';adv=false;menu=false;ERR='';app.dataset.view='pane';
  if(id==='new'&&!NEW)NEW={kind:'character',name:'',traits:'',look:'',pic:null};
  if(id!=='new'){const e=ent(id);if(e&&DR[id]&&!changed(e))delete DR[id]}
  rerender()}
@@ -463,12 +561,20 @@ app.addEventListener('click',ev=>{
  if(b.dataset.k){NEW.kind=b.dataset.k;if(NEW.kind!=='character'&&NEW.kind!=='style')NEW.pic=null;rerender();return}
  if(b.dataset.src){const r=(SV.recent||[])[+b.dataset.src];if(r)chosen(r);return}
  if(b.dataset.vs){vsel=b.dataset.vs;ERR='';rerender();return}
+ if(b.dataset.zoom){ZOOM={entry:sel,id:+b.dataset.zoom};rerender();return}
+ if(b.dataset.cand||b.dataset.model||b.dataset.lora||b.dataset.unlora){const e=ent(sel);if(!e)return;const d=draftOf(e);
+  if(b.dataset.cand){const g=b.dataset.cand,c=(e.candidates||[]).find(x=>x.generation_id===g),v=vsel!=='base'?vsel:null,saved=v?(varOf(e,v)||{}).photo_gen:e.photo_gen;
+   const pic=g===saved?null:{generation_id:g,url:c&&c.url,rect:null};if(v){d.v[v]={...(d.v[v]||{})};if(pic)d.v[v].pic=pic;else delete d.v[v].pic}else d.pic=pic}
+  else if(b.dataset.model){d.f.portrait_model=b.dataset.model;LM=false}
+  else if(b.dataset.lora){const pk=pkgOf(e);LM=false;setLoras(e,ls=>[...ls,{package:pk,name:b.dataset.lora,strength:1,trigger:''}]);return}
+  else if(b.dataset.unlora){const pk=pkgOf(e);setLoras(e,ls=>ls.filter(l=>!(l.package===pk&&l.name===b.dataset.unlora)));return}
+  rerender();return}
  const e=sel&&sel!=='new'?ent(sel):null;
  const a=b.dataset.a;
  switch(a){
   case 'back':PK=null;app.dataset.view='list';rerender();break;
   case 'menu':menu=!menu;rerender();break;
-  case 'adv':adv=!adv;rerender();break;
+  case 'adv':adv=!adv;if(adv&&!MODELS)loadModels();rerender();break;
   case 'undo':if(undo){const f=undo;undo=null;app.querySelector('.toast')?.remove();f()}break;
   case 'discard':if(e){delete DR[e.id];ERR='';if(vsel!=='base'&&!varOf(e,vsel))vsel='base';rerender()}break;
   case 'save':if(e)save(e);break;
@@ -489,14 +595,26 @@ app.addEventListener('click',ev=>{
   case 'usecrop':if(PK&&PK.crop){setPicture({generation_id:PK.src.generation_id,url:PK.src.url,rect:cutOf()});PK=null;rerender()}break;
   case 'remove':if(e){menu=false;remove(e)}break;
   case 'create':create();break;
+  case 'portrait':if(e){const v=vsel!=='base'?vsel:null;pictures(e,{action:'portrait',portraits:v?1:2,variant:v,draft:words(e,v)})}break;
+  case 'redo':if(e&&PK&&PK.src){const v=vsel!=='base'?vsel:null,pic={generation_id:PK.src.generation_id,rect:PK.crop?cutOf():null};PK=null;pictures(e,{action:'portrait',portraits:v?1:2,variant:v,draft:words(e,v),picture:pic})}break;
+  case 'cancel':if(e)pictures(e,{action:'cancel'}).then(ok=>ok&&toast(Lg('O resto foi cancelado.','The rest was cancelled.')));break;
+  case 'try':if(e)doTry(e);break;
+  case 'untry':if(e)pictures(e,{action:'drop_try',try_id:+b.dataset.t});break;
+  case 'keeptry':if(e&&ZOOM)pictures(e,{action:'drop_try',try_id:ZOOM.id,keep:true}).then(ok=>ok&&toast(Lg('Guardada nas suas imagens.','Kept in your pictures.')));break;
+  case 'unzoom':ZOOM=null;rerender();break;
+  case 'loramenu':LM=!LM;rerender();break;
+  case 'refresh':LOADED=false;readView(true);break;
  }
 });
 document.addEventListener('click',ev=>{if(menu&&!ev.composedPath().includes(app)){menu=false;rerender()}});
-document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&menu){menu=false;rerender()}
+document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&(menu||ZOOM)){menu=false;ZOOM=null;rerender()}
+ if(ev.target&&ev.target.id==='f-try'&&ev.key==='Enter'){ev.preventDefault();const e=sel&&sel!=='new'?ent(sel):null;if(e&&!BUSY)doTry(e)}
  if((ev.ctrlKey||ev.metaKey)&&ev.key==='s'){const e=sel&&sel!=='new'?ent(sel):null;if(e&&canSave(e)){ev.preventDefault();save(e)}}});
 app.addEventListener('input',ev=>{
  const t=ev.target,id=t.id;
  if(id.startsWith('n-')){NEW[id.slice(2)]=t.value;ERR='';rerenderSoft();return}
+ if(id==='f-try'){TRY=t.value;rerenderSoft();return}
+ if(t.dataset.loraW){const e=ent(sel);if(!e)return;const pk=pkgOf(e),n=t.dataset.loraW,w=+t.value;const d=draftOf(e);d.f.loras=(val(e,'loras')||[]).map(l=>l.package===pk&&l.name===n?{...l,strength:w}:{...l});rerenderSoft();return}
  const e=sel&&sel!=='new'?ent(sel):null;if(!e)return;const d=draftOf(e);ERR='';
  if(id==='f-name')d.f.name=t.value;
  else if(id==='f-traits')d.f.traits=t.value;
@@ -535,7 +653,8 @@ host.on('ui/notifications/host-context-changed',p=>{if(p.theme)document.document
  const hc=r&&r.hostContext||{};if(hc.theme)document.documentElement.style.colorScheme=hc.theme;if(hc.locale)setLang(hc.locale);
  host.notify('ui/notifications/initialized')}catch(e){}
  await readView();if(OPENED&&ent(OPENED))go(OPENED);
- setInterval(()=>{if(!document.hidden&&host.resources&&!BUSY)readView()},2500)})();
+ // Quick while pictures are being made, slower otherwise (each read sends every entry).
+ let tick=0;setInterval(()=>{tick++;const making=SV&&SV.entries.some(x=>x.job||(x.tries||[]).some(t=>t.status==='waiting'));if(!document.hidden&&host.resources&&!BUSY&&(making||tick%4===0))readView()},2500)})();
 new ResizeObserver(()=>{const r=document.documentElement.getBoundingClientRect();host.notify('ui/notifications/size-changed',{width:Math.ceil(r.width),height:Math.ceil(r.height)})}).observe(document.documentElement);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)readView()});
 /* the chat's language: Portuguese for pt, English otherwise */

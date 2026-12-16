@@ -21,6 +21,7 @@ import io
 import json
 import logging
 import secrets
+import time
 from importlib import resources
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,7 @@ from PIL import Image as PILImage
 
 from arthouse import cast as cast_mod
 from arthouse import cast_server, images, imports, scene_server, scenes
+from arthouse import elements_work as work
 from arthouse import server as srv
 from arthouse.cast import CastError, Entry
 from arthouse.render import generate as gen_mod
@@ -42,13 +44,16 @@ mcp = srv.mcp
 
 PAGE_URI = "ui://arthouse/elements"
 VIEW_URI = "arthouse://elements/view"
+MODELS_URI = "arthouse://elements/models"
 UPLOAD_URI = "arthouse://elements/upload"
 #: Start of the name a file the page sends is taken under (see server._take_upload).
 UPLOAD_PREFIX = "elements-"
 #: How many of the latest images the page offers to take a picture from.
 RECENT_MAX = 24
 #: The fields of an entry a save may change, as `field_versions` names them.
-FIELDS = ("name", "kind", "traits", "look")
+FIELDS = ("name", "kind", "traits", "look", "portrait_model", "loras")
+#: Seconds the list of models and LoRAs is kept before ComfyUI is asked again.
+MODELS_TTL = 60.0
 #: The smallest side of a cut, in pixels.
 CROP_MIN = 64
 
@@ -79,17 +84,17 @@ class _Refused(CastError):
 _thumbs: dict[tuple[str, float], str] = {}
 
 
-def _data_thumb(path: Path) -> str | None:
+def _data_thumb(path: Path, side: int = 320) -> str | None:
     """A small JPEG of a file arthouse cannot link to, as a data URL (kept per file)."""
     try:
-        key = (str(path), path.stat().st_mtime)
+        key = (str(path), path.stat().st_mtime, side)
     except OSError:
         return None
     if key not in _thumbs:
         try:
             with PILImage.open(path) as img:
                 img = img.convert("RGB")
-                img.thumbnail((320, 320))
+                img.thumbnail((side, side))
                 buf = io.BytesIO()
                 img.save(buf, format="JPEG", quality=82)
         except (OSError, ValueError):
@@ -142,12 +147,42 @@ def _entry_view(data_dir: Path, entry: Entry, all_scenes: list[Scene]) -> dict[s
         "kind": entry.kind, "name": entry.name, "mention": cast_mod.mention(entry),
         "traits": entry.traits, "look": entry.look,
         "photo": _photo(data_dir, entry, cast_mod.anchor(entry)),
+        "photo_gen": entry.pictures[0].from_generation if entry.pictures else None,
         "variants": [{"key": k, "name": v.name or k.replace("-", " ").capitalize(), "look": v.look,
-                      "photo": _photo(data_dir, entry, v.pictures[0]) if v.pictures else None}
+                      "photo": _photo(data_dir, entry, v.pictures[0]) if v.pictures else None,
+                      "photo_gen": v.pictures[0].from_generation if v.pictures else None}
                      for k, v in entry.variants.items()],
         "scenes": used, "pictures": pictures,
         "updated_at": entry.updated_at,
+        "portrait_model": entry.portrait_model, "made_with": entry.made_with,
+        "loras": [lo.model_dump() for lo in entry.loras],
+        "candidates": _candidates(data_dir, entry),
+        **_work_state(entry.id),
     }
+
+
+#: Candidates are small tiles: read every few seconds, they are kept small when sent as data.
+CANDIDATE_SIDE = 160
+
+
+def _candidates(data_dir: Path, entry: Entry) -> list[dict[str, Any]]:
+    out = []
+    for c in work.candidates(data_dir, entry.id).get("portraits", []):
+        gen = cast_server._gen(c.get("generation_id"))
+        url = srv._image_url(gen.images[0]) if gen and gen.images else None
+        if url or (gen and gen.images):
+            out.append({"generation_id": gen.id, "variant": c.get("variant"),
+                        "url": url or _data_thumb(Path(gen.images[0]), CANDIDATE_SIDE)})
+    return out
+
+
+def _work_state(entry_id: str) -> dict[str, Any]:
+    out = work.state(entry_id)
+    for t in out["tries"]:
+        gen = cast_server._gen(t.get("generation_id"))
+        if gen and gen.images:
+            t["url"] = srv._image_url(gen.images[0]) or _data_thumb(Path(gen.images[0]))
+    return out
 
 
 def _recent() -> list[dict[str, Any]]:
@@ -163,6 +198,7 @@ def _recent() -> list[dict[str, Any]]:
 def view() -> dict[str, Any]:
     """Everything the page shows: each entry, and the images it can take a picture from."""
     data_dir = _cfg().data_dir
+    work.collect_after_restart()
     all_scenes = scenes.recent(data_dir, limit=10_000)
     return {"entries": [_entry_view(data_dir, e, all_scenes) for e in cast_mod.entries(data_dir)],
             "recent": _recent(), "kinds": list(cast_mod.KINDS),
@@ -185,6 +221,36 @@ def elements_view() -> str:
         return json.dumps(view(), ensure_ascii=False)
     except (CastError, SceneError, OSError) as exc:
         return json.dumps({"error": str(exc)})
+
+
+_models: tuple[float, dict[str, Any]] | None = None
+
+
+@mcp.resource(MODELS_URI, name="elements-models", title="Elements models",
+              mime_type="application/json",
+              description="For the Elements page, not for the assistant: the image models "
+                          "a portrait can be made with, and their LoRAs.")
+async def elements_models() -> str:
+    global _models
+    if _models is not None and time.monotonic() - _models[0] < MODELS_TTL:
+        return json.dumps(_models[1], ensure_ascii=False)
+    installed = await srv.available()
+    out: dict[str, Any] = {"packages": [], "loras": {}}
+    for name, pkg in srv.image_packages().items():
+        if installed is not None and name not in installed:
+            continue
+        out["packages"].append({"name": name, "title": pkg.title or name,
+                                "follows": "character" in pkg.controls,
+                                "seconds": work.seconds(name)})
+        if "lora" in pkg.library:
+            try:
+                listed = json.loads(await srv.list_library("lora", limit=200, package=name))
+            except (TypeError, ValueError):
+                listed = {}
+            out["loras"][name] = listed.get("files", [])
+    if installed is not None:
+        _models = (time.monotonic(), out)
+    return json.dumps(out, ensure_ascii=False)
 
 
 @mcp.resource(UPLOAD_URI, name="elements-upload", title="Elements upload",
@@ -256,13 +322,17 @@ def elements_studio(name: str | None = None, kind: str | None = None,
 
 
 @mcp.tool(meta={"ui": {"visibility": ["app"]}}, structured_output=False)
-def elements_page(action: str, id: str | None = None, seen: int | None = None,
-                  fields: dict[str, Any] | None = None,
-                  variants: dict[str, Any] | None = None,
-                  picture: dict[str, Any] | None = None,
-                  keep_mine: list[str] | None = None,
-                  removed: str | None = None,
-                  scene_ids: list[str] | None = None) -> CallToolResult:
+async def elements_page(action: str, id: str | None = None, seen: int | None = None,
+                        fields: dict[str, Any] | None = None,
+                        variants: dict[str, Any] | None = None,
+                        picture: dict[str, Any] | None = None,
+                        keep_mine: list[str] | None = None,
+                        removed: str | None = None,
+                        scene_ids: list[str] | None = None,
+                        portraits: int = 0, variant: str | None = None,
+                        text: str | None = None, draft: dict[str, Any] | None = None,
+                        generation_id: str | None = None, try_id: int | None = None,
+                        keep: bool = False) -> CallToolResult:
     """For the Elements page, not for the assistant. `save` creates (no `id`) or changes
     an entry: `fields` among name, kind, traits, look; `variants` by key, each
     {name?, look?, picture?} or null to delete it; `picture` {generation_id, rect?}
@@ -270,19 +340,47 @@ def elements_page(action: str, id: str | None = None, seen: int | None = None,
     page read; `keep_mine` the fields to save over a change made since. `remove` takes
     the entry out of every scene and aside; `restore` puts back what `removed` names,
     in `scene_ids`. `view` is what the view resource gives, for a chat program that
-    lets the page call tools but not read resources."""
+    lets the page call tools but not read resources.
+
+    Pictures: `portrait` makes `portraits` (1 or 2) busts of the entry or its `variant`,
+    from the words in `draft` ({traits, look, variant_look}) and following the image
+    `generation_id` (or the part of one: `picture` {generation_id, rect}) when given; `try` makes one picture of `text` with the entry;
+    `cancel` stops the entry's pictures; `drop_try` takes `try_id` off the list (with
+    `keep`, the picture becomes one of the user's images); `forget` deletes the
+    candidate portrait `generation_id`. A `save` with `portraits` asks for them too."""
     data_dir = _cfg().data_dir
     try:
         if action == "save":
-            return _told(_save(data_dir, id, seen, fields or {}, variants or {}, picture,
-                               set(keep_mine or [])))
+            if portraits and not 1 <= portraits <= 2:
+                raise CastError("portraits is 1 or 2")
+            if portraits and (fields or {}).get("kind", None if id else "character") \
+                    not in (None, "character"):
+                raise CastError("portraits are for characters")
+            out = _save(data_dir, id, seen, fields or {}, variants or {}, picture,
+                        set(keep_mine or []))
+            if portraits:
+                # Saved already: a portrait that cannot be asked for now is a note.
+                try:
+                    _portraits(data_dir, out["id"], None, portraits, {}, None)
+                except (work.WorkRefused, _Refused, CastError) as exc:
+                    out["portrait_error"] = getattr(exc, "code", None) or str(exc)
+                out["entry"] = _entry_view(data_dir, cast_mod.load(data_dir, out["id"]),
+                                           scenes.recent(data_dir, limit=10_000))
+            return _told(out)
+        if action in ("portrait", "try", "cancel", "drop_try", "forget"):
+            return _told(await _pictures(data_dir, action, cast_mod.safe_id(id), portraits,
+                                         variant, text, draft or {},
+                                         picture or generation_id, try_id, keep))
         if action == "view":
             return _told(view())
         if action == "remove":
             return _told(_remove(data_dir, cast_mod.safe_id(id)))
         if action == "restore":
             return _told(_restore(data_dir, removed or "", scene_ids or []))
-        raise CastError("action is view, save, remove or restore")
+        raise CastError("action is view, save, remove, restore, portrait, try, cancel, "
+                       "drop_try or forget")
+    except work.WorkRefused as exc:
+        return _told({"status": "error", "error": str(exc), "code": exc.code}, error=True)
     except _Refused as exc:
         return _told({"status": "error", "error": str(exc), "code": exc.code, **exc.more},
                      error=True)
@@ -396,12 +494,19 @@ def _save(data_dir: Path, entry_id: str | None, seen: int | None, fields: dict[s
             elif field == "kind":
                 if value not in cast_mod.KINDS:
                     raise CastError(f"kind is one of: {', '.join(cast_mod.KINDS)}")
+            elif field == "portrait_model":
+                if value is not None and value not in srv.image_packages():
+                    raise CastError(f"'{value}' makes no images")
+            elif field == "loras":
+                value = _loras_in(value)
             else:
                 value = _text(value, field)
-            if value == getattr(entry, field):
+            now = getattr(entry, field)
+            if value == now:
                 continue
             if _conflict(entry, seen, field, keep_mine):
-                conflicts.append({"field": field, "now": getattr(entry, field)})
+                conflicts.append({"field": field, "now": [lo.model_dump() for lo in now]
+                                  if field == "loras" else now})
             wanted[field] = value
         changes: dict[str, dict[str, Any] | None] = {}
         for given, change in variants.items():
@@ -472,6 +577,88 @@ def _save(data_dir: Path, entry_id: str | None, seen: int | None, fields: dict[s
     if rewrites:
         out["renamed_in"] = [s.id for s in rewrites]
     return out
+
+
+def _loras_in(value: Any) -> list[cast_mod.Lora]:
+    if not isinstance(value, list) or len(value) > 8:
+        raise CastError("loras is a list of up to 8 {package, name, strength}")
+    out = []
+    for lo in value:
+        if not isinstance(lo, dict) or lo.get("package") not in srv.image_packages() \
+                or not isinstance(lo.get("name"), str) or not lo["name"].strip():
+            raise CastError("a LoRA is {package, name, strength}, for an image model")
+        try:
+            strength = float(lo.get("strength", 1.0))
+        except (TypeError, ValueError):
+            raise CastError("a LoRA's strength is a number") from None
+        if not 0 < strength <= 2:
+            raise CastError("a LoRA's strength is above 0, up to 2")
+        out.append(cast_mod.Lora(package=lo["package"], name=lo["name"].strip(),
+                                 strength=round(strength, 2),
+                                 trigger=str(lo.get("trigger") or "")[:200]))
+    return out
+
+
+# --- pictures -----------------------------------------------------------------------------
+
+def _portraits(data_dir: Path, entry_id: str, variant: str | None, count: int,
+               draft: dict[str, Any], picture: str | dict[str, Any] | None) -> None:
+    entry = cast_mod.load(data_dir, entry_id)
+    if entry.kind != "character":
+        raise CastError("portraits are for characters")
+    if not 1 <= count <= 2:
+        raise CastError("portraits is 1 or 2")
+    if variant is not None:
+        variant = cast_mod.check_variant(variant)
+        if variant not in entry.variants:
+            raise _Refused("save the look before making its portrait", "variant_unsaved")
+    if isinstance(picture, dict):  # the part of an image the user marked
+        picture = _cut(*_picture_in(picture)).id
+    elif picture is not None:
+        picture = cast_server._picture_from(picture).id
+    shown = work.with_draft(entry, draft, variant)
+    made_from = work.words_hash(shown, variant)
+    work.ask([work.Item(kind=work.PORTRAIT, entry_id=entry.id, variant=variant, draft=draft,
+                        picture=picture, promote=True, made_from=made_from)
+              for _ in range(count)])
+
+
+async def _pictures(data_dir: Path, action: str, entry_id: str, count: int,
+                    variant: str | None, text: str | None, draft: dict[str, Any],
+                    picture: str | dict[str, Any] | None, try_id: int | None,
+                    keep: bool) -> dict[str, Any]:
+    generation_id = picture if isinstance(picture, str) else None
+    if action == "portrait":
+        _portraits(data_dir, entry_id, variant, count or 2, draft, picture)
+    elif action == "try":
+        words = " ".join(str(text or "").split())
+        if not words:
+            raise CastError("say what the picture shows (`text`)")
+        if len(words) > 300:
+            raise CastError("a try takes up to 300 characters")
+        entry = cast_mod.load(data_dir, entry_id)
+        if variant is not None:
+            variant = cast_mod.check_variant(variant)
+            if variant not in entry.variants:
+                variant = None if not draft.get("variant_look") else variant
+        work.ask([work.Item(kind=work.TRY, entry_id=entry.id, variant=variant, text=words,
+                            draft=draft)])
+    elif action == "cancel":
+        await work.cancel(entry_id)
+    elif action == "drop_try":
+        if try_id is None:
+            raise CastError("give try_id")
+        kept = work.drop_try(entry_id, int(try_id), keep=keep)
+        if keep and kept:
+            return {"status": "done", "generation_id": kept,
+                    **_work_state(entry_id)}
+    elif action == "forget":
+        if not generation_id:
+            raise CastError("give generation_id")
+        work.forget_candidate(data_dir, entry_id, generation_id)
+    entry = cast_mod.load(data_dir, entry_id)
+    return {"status": "done", "id": entry.id,
+            "entry": _entry_view(data_dir, entry, scenes.recent(data_dir, limit=10_000))}
 
 
 def _unchanged(var: cast_mod.Variant | None, key: str, change: dict[str, Any] | None) -> bool:

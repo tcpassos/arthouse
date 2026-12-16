@@ -94,6 +94,9 @@ class Entry(BaseModel):
     variants: dict[str, Variant] = Field(default_factory=dict)
     #: The image package its anchor was made with.
     made_with: str | None = None
+    #: The image package its portraits are made with (None: the one its anchor was
+    #: made with, else the first installed that follows a character).
+    portrait_model: str | None = None
     #: Its words changed and its tags were dropped: the assistant should write new ones.
     tags_stale: bool = False
     #: The entry's `version` when each field last changed ("name", "traits", "look",
@@ -214,7 +217,7 @@ def save(data_dir: Path, entry: Entry) -> None:
 
 def changed_fields(before: Entry, after: Entry) -> list[str]:
     """The fields (as `field_versions` names them) that differ between two versions."""
-    out = [f for f in ("name", "kind", "traits", "look", "made_with") if
+    out = [f for f in ("name", "kind", "traits", "look", "made_with", "portrait_model") if
            getattr(before, f) != getattr(after, f)]
     if before.pictures[:1] != after.pictures[:1]:
         out.append("picture")

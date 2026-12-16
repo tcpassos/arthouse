@@ -2,6 +2,7 @@
 picture cut from an image, a new name written in the scenes, taking out and back."""
 from __future__ import annotations
 
+import asyncio
 import json
 
 import pytest
@@ -14,12 +15,16 @@ from arthouse.scenes import Block, Scene, Take
 from tests.test_edit import world  # noqa: F401  (a fixture)
 
 
+def _page(*args, **kw):
+    return asyncio.run(elements_page.elements_page(*args, **kw))
+
+
 def _out(result) -> dict:
     return json.loads(result.content[0].text)
 
 
 def _save(**kw) -> dict:
-    return _out(elements_page.elements_page("save", **kw))
+    return _out(_page("save", **kw))
 
 
 def _mira(source=None) -> cast_mod.Entry:
@@ -76,10 +81,10 @@ def test_the_page_creates_an_entry_and_reads_it_back(world):  # noqa: F811
                 variants={"Inverno": {"name": "Inverno", "look": "wool hat"}})
     assert out["status"] == "done" and out["entry"]["name"] == "Nora"
     assert out["entry"]["variants"] == [{"key": "inverno", "name": "Inverno", "look": "wool hat",
-                                         "photo": None}]
+                                         "photo": None, "photo_gen": None}]
     seen = json.loads(elements_page.elements_view())
     assert [e["name"] for e in seen["entries"]] == ["Nora"]
-    taken = _out(elements_page.elements_page("save", fields={"name": "nora"}))
+    taken = _out(_page("save", fields={"name": "nora"}))
     assert taken["code"] == "name_taken"
 
 
@@ -163,10 +168,10 @@ def test_taking_out_leaves_the_scenes_and_undo_puts_it_back(world):  # noqa: F81
     _, cfg, _ = world
     mira = _mira()
     scenes.save(cfg.data_dir, Scene(id="scene-test-0001", model="wan22", cast=[mira.id]))
-    out = _out(elements_page.elements_page("remove", id=mira.id))
+    out = _out(_page("remove", id=mira.id))
     assert out["scene_ids"] == ["scene-test-0001"] and cast_mod.entries(cfg.data_dir) == []
     assert scenes.load(cfg.data_dir, "scene-test-0001").cast == []
-    back = _out(elements_page.elements_page("restore", removed=out["removed"],
+    back = _out(_page("restore", removed=out["removed"],
                                             scene_ids=out["scene_ids"]))
     assert back["entry"]["name"] == "Mira"
     assert scenes.load(cfg.data_dir, "scene-test-0001").cast == [mira.id]
@@ -215,7 +220,7 @@ def test_the_page_does_not_delete_what_a_block_still_names(world):  # noqa: F811
     mira = _mira()
     scenes.save(cfg.data_dir, Scene(id="scene-test-0001", model="wan22", blocks=[
         Block(id="a", kind="gen", prompt="@Mira waves")]))
-    refused = _out(elements_page.elements_page("remove", id=mira.id))
+    refused = _out(_page("remove", id=mira.id))
     assert refused["code"] == "mentioned" and cast_mod.entries(cfg.data_dir)
 
 
@@ -241,3 +246,162 @@ def test_a_look_the_chat_deleted_is_asked_about(world):  # noqa: F811
     cast_server.cast("remove", name="Mira", variant="winter")
     out = _save(id=mira.id, seen=seen, variants={"winter": {"look": "long coat"}})
     assert out["code"] == "conflict" and out["conflicts"] == [{"field": "variant:winter", "now": None}]
+
+
+# --- pictures made for the page -------------------------------------------------------------
+
+def _settle(entry_id: str) -> dict:
+    import time as _t
+
+    from arthouse import elements_work as work
+    for _ in range(200):
+        st = work.state(entry_id)
+        if "job" not in st and all(t["status"] != "waiting" for t in st["tries"]) \
+                and not work._alive:
+            return st
+        _t.sleep(0.05)
+    raise AssertionError(f"the pictures did not settle: {work.state(entry_id)}")
+
+
+def test_the_first_portrait_becomes_the_picture_and_stays_out_of_recent(world):  # noqa: F811
+    _, cfg, _ = world
+    mira = _mira()
+    out = _page("portrait", id=mira.id, portraits=2)
+    assert out.is_error is False, _out(out)
+    _settle(mira.id)
+    mira = cast_mod.find(cfg.data_dir, "Mira")
+    seen = json.loads(elements_page.elements_view())["entries"][0]
+    assert len(seen["candidates"]) == 2 and mira.pictures
+    assert mira.pictures[0].from_generation in [c["generation_id"] for c in seen["candidates"]]
+    hidden = {c["generation_id"] for c in seen["candidates"]}
+    assert not hidden & set(server._recent_media("image"))
+    _page("forget", id=mira.id, generation_id=seen["candidates"][1]["generation_id"])
+    assert len(json.loads(elements_page.elements_view())["entries"][0]["candidates"]) == 1
+
+
+def test_a_portrait_of_unsaved_words_is_not_made_the_picture(world):  # noqa: F811
+    _, cfg, _ = world
+    mira = _mira()
+    _page("portrait", id=mira.id, portraits=1, draft={"traits": "blue eyes"})
+    _settle(mira.id)
+    assert cast_mod.find(cfg.data_dir, "Mira").pictures == []
+    assert len(json.loads(elements_page.elements_view())["entries"][0]["candidates"]) == 1
+
+
+def test_a_try_is_shown_and_kept_only_when_asked(world):  # noqa: F811
+    _, cfg, _ = world
+    mira = _mira()
+    _page("try", id=mira.id, text="Mira reading in a café")
+    st = _settle(mira.id)
+    t = st["tries"][0]
+    assert t["status"] == "done" and t["generation_id"] not in server._recent_media("image")
+    gen = gen_mod.load_generation(cfg.generations_dir, t["generation_id"])
+    assert "Mira" not in gen.prompt and "green eyes" in gen.prompt
+    _page("drop_try", id=mira.id, try_id=t["id"], keep=True)
+    assert t["generation_id"] in server._recent_media("image")
+
+
+def test_too_many_pictures_at_once_are_refused(world):  # noqa: F811
+    from arthouse import elements_work as work
+    mira = _mira()
+    with work._lock:
+        work._alive = True          # no worker: the queue only fills
+    try:
+        for _ in range(2):
+            _page("portrait", id=mira.id, portraits=2)
+        assert _out(_page("try", id=mira.id, text="x"))["code"] == "busy"
+        asyncio.run(work.cancel(mira.id))
+        assert "job" not in work.state(mira.id)
+    finally:
+        with work._lock:
+            work._queue.clear()
+            work._alive = False
+
+
+def test_the_portrait_model_and_loras_are_saved_like_the_words(world):  # noqa: F811
+    mira = _mira()
+    out = _save(id=mira.id, seen=mira.version, fields={
+        "portrait_model": "anima", "loras": [{"package": "anima", "name": "niji.safetensors",
+                                             "strength": 0.7}]})
+    assert out["entry"]["portrait_model"] == "anima"
+    assert out["entry"]["loras"][0]["strength"] == 0.7
+    assert "makes no images" in _save(id=mira.id, fields={"portrait_model": "wan22"})["error"]
+
+
+def test_cancel_stops_the_render_in_comfyui_and_keeps_nothing(world, monkeypatch):  # noqa: F811
+    import time as _t
+
+    import httpx
+
+    from arthouse import elements_work as work
+    from arthouse.render.client import ComfyClient
+    fake, cfg, _ = world
+    asked: list[str] = []
+
+    def held(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/history/pid-1":
+            return httpx.Response(200, json={})          # still running
+        if path == "/queue":
+            return httpx.Response(200, json={"queue_running": [[0, "pid-1"]],
+                                             "queue_pending": []})
+        if path == "/interrupt":
+            asked.append(path)
+            return httpx.Response(200, json={})
+        return fake(request)
+    monkeypatch.setattr(server, "_client", lambda: ComfyClient(
+        "http://comfy.test", transport=httpx.MockTransport(held)))
+    monkeypatch.setattr(work, "POLL", 0.2)
+    mira = _mira()
+    _page("portrait", id=mira.id, portraits=1)
+    for _ in range(100):
+        with work._lock:
+            gen_id = work._current.gen_id if work._current else None
+        if gen_id:
+            break
+        _t.sleep(0.05)
+    assert gen_id and work.candidates(cfg.data_dir, mira.id).get("pending")
+    asyncio.run(work.cancel(mira.id))
+    _settle(mira.id)
+    assert asked  # ComfyUI was told to stop
+    assert gen_mod.load_generation(cfg.generations_dir, gen_id) is None
+    drafts = work.candidates(cfg.data_dir, mira.id)
+    assert not drafts.get("pending") and not drafts.get("portraits")
+
+
+def test_a_new_character_is_created_even_when_its_portraits_must_wait(world):  # noqa: F811
+    from arthouse import elements_work as work
+    _, cfg, _ = world
+    with work._lock:
+        work._alive = True          # no worker: the queue only fills
+        work._queue.extend(work.Item(kind=work.TRY, entry_id=f"x{k}")
+                           for k in range(work.QUEUE_MAX))
+    try:
+        out = _save(fields={"name": "Lia", "traits": "short hair"}, portraits=2)
+        assert out["status"] == "done" and out["portrait_error"] == "busy"
+        assert cast_mod.find(cfg.data_dir, "Lia") is not None
+        assert "portraits is 1 or 2" in _save(fields={"name": "Ana"}, portraits=-1)["error"]
+        assert cast_mod.find(cfg.data_dir, "Ana") is None
+    finally:
+        with work._lock:
+            work._queue.clear()
+            work._alive = False
+
+
+def test_a_bust_redone_from_a_marked_part_follows_that_part(world):  # noqa: F811
+    from arthouse import elements_work as work
+    _, cfg, source = world
+    mira = _mira()
+    with work._lock:
+        work._alive = True
+    try:
+        _page("portrait", id=mira.id, portraits=1,
+              picture={"generation_id": source.id, "rect": [0.1, 0.1, 0.5, 0.5]})
+        with work._lock:
+            followed = work._queue[0].picture
+            work._queue.clear()
+    finally:
+        with work._lock:
+            work._alive = False
+    cut = gen_mod.load_generation(cfg.generations_dir, followed)
+    assert followed != source.id and cut.operation == cast_server.CAST_REF
