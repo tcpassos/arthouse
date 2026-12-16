@@ -1074,8 +1074,8 @@ async function tellDone(v){
  if(retired()||!EPOCH||v.stopping||v.join_error)return;
  const out=outOf(v);if(!out||out===RUNFROM)return;
  try{const r=parse(await host.callTool('scene_edit',{scene_id:v.scene_id,action:'tell',block:out}));if(!r.tell)return}catch(e){return}
- const name=v.title?`"${v.title}" `:'';
- const text=Lg(`O vídeo da cena ${name}ficou pronto. Mostre ele aqui no chat (scene_id ${v.scene_id}).`,`The video of the scene ${name}is ready. Show it here in the chat (scene_id ${v.scene_id}).`);
+ // Fixed words and the id only: nothing the model wrote (a title) goes in as the user's.
+ const text=Lg(`O vídeo da cena ficou pronto. Mostre ele aqui no chat (scene_id ${v.scene_id}).`,`The scene's video is ready. Show it here in the chat (scene_id ${v.scene_id}).`);
  host.request('ui/message',{role:'user',content:[{type:'text',text}]}).catch(()=>{});
 }
 function retired(){if(!(SV&&EPOCH&&SV.page_epoch>EPOCH))return false;

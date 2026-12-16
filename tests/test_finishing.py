@@ -322,3 +322,31 @@ async def test_a_chosen_quality_that_cannot_be_made_is_told(video_pkg, monkeypat
 
 def test_a_run_of_a_process_that_is_gone_is_lost_soon():
     assert finishing._running(os.getpid()) and not finishing._running(None)
+
+
+@pytest.mark.asyncio
+async def test_a_quality_this_comfyui_cannot_make_is_said_before_promising(video_pkg,
+                                                                          monkeypatch):
+    sid, video = await _scene()
+    lacks = {"types": [], "values": [{"node": "1", "input": "unet_name",
+                                      "value": "seedvr2_3b_fp8_e4m3fn.safetensors"}]}
+
+    async def states():
+        return {"video.upscale": lacks, "video.interpolate": {}}
+    monkeypatch.setattr(server, "_workflow_states", states)
+    monkeypatch.setattr(server, "_lacks_package_files", lambda pkg, lacking: True)
+    monkeypatch.setattr(server, "_package_remedy", lambda pkg: "ask, then install_package")
+    out = _out(await finishing.improve_video(video, sharper=True, smoother=True,
+                                             user_confirmed="yes"))
+    assert out["status"] == "error" and out["install_package"] == "video"
+    assert "a sharper picture" in out["error"] and not finishing.entry(video).get("finalizing")
+    # A smoother video alone needs none of it: it goes on to ask, as before.
+    out = _out(await finishing.improve_video(video, smoother=True))
+    assert out["status"] == "needs_yes"
+    # Choosing a sharper picture in the editor says so at once, and saves nothing.
+    refused = _out(await scene_server.scene_edit(sid, quality={"sharper": True, "x": 1}))
+    assert "a sharper picture" in refused["error"] and "Leave it off" in refused["error"]
+    from arthouse import scenes
+    assert not any(scenes.load(server.settings().data_dir, sid).quality.values())
+    ok = _out(await scene_server.scene_edit(sid, quality={"smoother": True}))
+    assert "error" not in ok

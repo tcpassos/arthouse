@@ -1106,6 +1106,28 @@ async def scene_edit(scene_id: str, version: int | None = None,
         if first:
             _told_done[scene_id] = str(block)
         return _told({"tell": first})
+    if action == "improve" or (render is None and isinstance(quality, dict)):
+        # A quality this ComfyUI cannot make yet is said when it is chosen or applied,
+        # not after: choosing it saves nothing then.
+        try:
+            with scenes.lock():
+                now = scenes.load(cfg.data_dir, scene_id)
+            asked = quality if isinstance(quality, dict) else now.quality
+            q = {k: bool(asked.get(k)) for k in finishing.QUALITIES}
+            source = _final_source(now)
+            short = None
+            if source is not None or action != "improve":
+                want = finishing.wanted(source, **q) if source is not None else q
+                short = await finishing.lacking(source, want)
+        except SceneError as exc:
+            return _told({"status": "error", "error": str(exc)}, error=True)
+        except Exception:  # ComfyUI could not be asked: the run says what is wrong
+            logger.exception("checking what improving scene %s needs", scene_id)
+            short = None
+        if short is not None:
+            return _told({"status": "error", "error": short["error"] + (
+                " Leave it off, or ask in the chat to install package video first."
+                if short.get("install_package") else " Leave it off.")}, error=True)
     try:
         with scenes.lock():
             scene = scenes.load(cfg.data_dir, scene_id)

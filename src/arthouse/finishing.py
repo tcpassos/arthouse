@@ -167,11 +167,11 @@ def _seconds_of(op: str, source: Generation) -> float:
                                          history=False)
 
 
-def cost(source: Generation, want: dict[str, bool]) -> float:
-    """What raising `source` to `want` takes, in seconds, from what is made already:
-    a figure that stays put. A sharper picture is made from the video as generated,
-    so a smoother one already made is made again on top of it."""
-    made = _made(source)
+def _ops(source: Generation | None, want: dict[str, bool]) -> list[str]:
+    """The workflows raising `source` to `want` runs (a video still to make: None). A
+    sharper picture is made from the video as generated, so a smoother one already made
+    is made again on top of it."""
+    made = _made(source) if source is not None else {}
     ops = []
     if want.get("sharper") and not made.get("sharper"):
         ops.append("upscale")
@@ -179,7 +179,38 @@ def cost(source: Generation, want: dict[str, bool]) -> float:
             ops.append("interpolate")
     elif want.get("smoother") and not made.get("smoother"):
         ops.append("interpolate")
-    return sum(_seconds_of(op, source) for op in ops)
+    return ops
+
+
+def cost(source: Generation, want: dict[str, bool]) -> float:
+    """What raising `source` to `want` takes, in seconds, from what is made already:
+    a figure that stays put."""
+    return sum(_seconds_of(op, source) for op in _ops(source, want))
+
+
+async def lacking(source: Generation | None, want: dict[str, bool]) -> dict[str, Any] | None:
+    """What to answer when this ComfyUI cannot run what raising `source` to `want`
+    takes (a model file of the package not installed), before anything is promised;
+    None when it can, or when ComfyUI cannot be asked (the run then says)."""
+    states = await srv._workflow_states()
+    pkg = tools()
+    if states is None or pkg is None:
+        return None
+    short = [op for op in _ops(source, want) if states.get(f"{PKG}.{op}")]
+    if not short:
+        return None
+    what = {"upscale": "a sharper picture", "interpolate": "a smoother video"}
+    out: dict[str, Any] = {
+        "status": "error",
+        "error": f"{' and '.join(what.get(op, op) for op in short)} cannot be made here yet: "
+                 "this ComfyUI lacks what it needs. Nothing ran.",
+    }
+    if any(srv._lacks_package_files(pkg, states[f"{PKG}.{op}"]) for op in short):
+        out["install_package"] = PKG
+        out["next"] = srv._package_remedy(pkg)
+    else:
+        out["next"] = "`check_environment` says what is missing; tell the user."
+    return out
 
 
 def _made(source: Generation) -> dict[str, bool]:
@@ -567,6 +598,9 @@ async def improve_video(video: str, sharper: bool = False, smoother: bool = Fals
     found = problem(source, want)
     if found:
         return _told({"status": "error", "error": found}, error=True)
+    short = await lacking(source, want)
+    if short is not None:
+        return _told(short, error=True)
     out = _asks(source, want, ctx, user_confirmed)
     if out is not None:
         return _told(out, error=bool(out.pop("is_error", False)))
