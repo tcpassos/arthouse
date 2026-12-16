@@ -110,11 +110,14 @@ def new_generation_id() -> str:
 
 def build_graph(pkg: ModelPackage, *, prompt: str, negative_prompt: str | None = None,
                 seed: int, size: str | None = None,
-                params: dict[str, Any] | None = None) -> tuple[dict, dict[str, Any]]:
+                params: dict[str, Any] | None = None,
+                swap: dict[str, str] | None = None) -> tuple[dict, dict[str, Any]]:
     """A ready-to-submit copy of the package's `generate` workflow with every slot filled.
 
     Returns (graph, resolved) where `resolved` records what was actually used: the size
-    name, width/height and the full param set including defaults."""
+    name, width/height and the full param set including defaults. `swap` names, by
+    LoRA, the file the graph loads in its place (a renumbered copy, see
+    `arthouse.lora_layout`); `resolved` keeps the names the caller gave."""
     op = pkg.operation(OPERATION)
     if not prompt or not prompt.strip():
         raise RenderInputError("prompt is empty")
@@ -159,7 +162,9 @@ def build_graph(pkg: ModelPackage, *, prompt: str, negative_prompt: str | None =
             slots.apply(graph, where, value)
             found[name] = (where, value)
         for name, items in resolved_stacks.items():
-            library.apply_stack(graph, stacks[name].insert, items)
+            library.apply_stack(graph, stacks[name].insert,
+                                [{**item, "name": (swap or {}).get(item["name"], item["name"])}
+                                 for item in items])
         library.apply_loaders(graph, found, [e for e in pkg.library.values() if e.loaders])
     except slots.SlotError as exc:  # unreachable for a loaded package; kept as a guard
         raise PackageError(str(exc)) from None
@@ -255,16 +260,17 @@ async def start(client: ComfyClient, pkg: ModelPackage, generations_dir: Path, *
                 size: str | None = None, params: dict[str, Any] | None = None,
                 scene: str | None = None, operation: str = OPERATION,
                 edit: Callable[[dict], None] | None = None,
-                record: dict[str, Any] | None = None) -> Generation:
+                record: dict[str, Any] | None = None,
+                swap: dict[str, str] | None = None) -> Generation:
     """Submit a generation to ComfyUI and persist it as "running".
 
     `edit` changes the filled graph before it is sent, for an operation built on the
     `generate` workflow (see `render.edit`); `record` then holds what the generation
     stores in place of the workflow's own values: `size`, `width`, `height`,
-    `source_id`, `strength`, `control`."""
+    `source_id`, `strength`, `control`. `swap` is passed to `build_graph`."""
     used_seed = random_seed() if seed is None else int(seed)
     graph, resolved = build_graph(pkg, prompt=prompt, negative_prompt=negative_prompt,
-                                  seed=used_seed, size=size, params=params)
+                                  seed=used_seed, size=size, params=params, swap=swap)
     if edit is not None:
         edit(graph)
     record = dict(record or {})

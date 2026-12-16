@@ -44,6 +44,7 @@ from arthouse import (
     connection,
     images,
     imports,
+    lora_layout,
     jobs,
     modelpkg,
     pages,
@@ -937,10 +938,10 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
                                           negative_prompt=negative_prompt, seed=seed,
                                           size=size, params=merged or None, scene=scene,
                                           **follow)
-        gen = await gen_mod.start(client, pkg, cfg.generations_dir, prompt=prompt,
+        gen = await _start(client, pkg, cfg.generations_dir, prompt=prompt,
                                   negative_prompt=negative_prompt, seed=seed, size=size,
                                   params=merged or None, scene=scene, **follow)
-        gen.notes = _trigger_notes(pkg, gen.params, prompt)
+        gen.notes = [*(gen.notes or []), *_trigger_notes(pkg, gen.params, prompt)]
         if gen.notes:
             gen_mod.save_generation(cfg.generations_dir, gen)
         _identify_files(pkg, gen.params)
@@ -949,6 +950,18 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
     except (ComfyError, PackageError, RenderInputError, ValueError, OSError) as exc:
         return _fail(exc)
     return _report(gen, show=_shows_pages(ctx))
+
+
+async def _start(client: ComfyClient, pkg: ModelPackage, generations_dir: Path,
+                 **kwargs: Any) -> Generation:
+    """`gen_mod.start`, with the LoRAs made for a smaller model swapped for their
+    renumbered copies (`_lora_swap`), and a note on the generation for each."""
+    swap, notes = await _lora_swap(client, pkg, kwargs.get("params"))
+    gen = await gen_mod.start(client, pkg, generations_dir, swap=swap or None, **kwargs)
+    if notes:
+        gen.notes = [*(gen.notes or []), *notes]
+        gen_mod.save_generation(generations_dir, gen)
+    return gen
 
 
 #: The most versions one render makes: what compare_images shows side by side.
@@ -968,7 +981,7 @@ async def _render_versions(client: ComfyClient, pkg: ModelPackage, count: int, *
     notes: list[str] | None = None
     for one in seeds:
         try:
-            gen = await gen_mod.start(client, pkg, cfg.generations_dir, seed=one, **start)
+            gen = await _start(client, pkg, cfg.generations_dir, seed=one, **start)
         except (ComfyError, RenderInputError, ValueError, OSError) as exc:
             if not gens:
                 raise  # nothing sent: the same error as one render
@@ -977,7 +990,7 @@ async def _render_versions(client: ComfyClient, pkg: ModelPackage, count: int, *
         if notes is None:  # the same for all: read once
             notes = _trigger_notes(pkg, gen.params, start["prompt"])
         if notes:
-            gen.notes = list(notes)
+            gen.notes = [*(gen.notes or []), *notes]
             gen_mod.save_generation(cfg.generations_dir, gen)
         gens.append(gen)
     _identify_files(pkg, gens[0].params)
@@ -2304,7 +2317,7 @@ async def _entry_files(entry: Any) -> list[str]:
     other format of it is listed under (GGUF files are listed apart). A folder the
     ComfyUI does not have, because the node that adds it is not installed, has none."""
     client = _client()
-    files = list(await client.model_files(entry.folder))
+    files = [f for f in await client.model_files(entry.folder) if not lora_layout.is_copy(f)]
     for loader in entry.loaders.values():
         if loader.list:
             try:
@@ -2403,6 +2416,141 @@ def _fits_on_disk(pkg: ModelPackage, entry: Any, name: str) -> str:
             verdict = "no"
     _fit_cache[key] = verdict
     return verdict
+
+
+def _render_model(pkg: ModelPackage, params: dict[str, Any] | None) -> tuple[Any, str] | None:
+    """(library entry, file name) of the model a render of `pkg` with `params` uses:
+    the one the params name, else the generate workflow's default."""
+    entry = next((e for e in pkg.library.values() if e.insert is None and not e.single), None)
+    if entry is None or gen_mod.OPERATION not in pkg.operations:
+        return None
+    name = (params or {}).get(entry.param)
+    if not isinstance(name, str) or not name:
+        spec = pkg.operation(gen_mod.OPERATION).params.get(entry.param)
+        name = str(spec.default) if spec is not None and spec.default else None
+    return (entry, name) if name else None
+
+
+def _lora_plan(pkg: ModelPackage, params: dict[str, Any] | None,
+               entry: Any, items: list[dict[str, Any]]) -> tuple[dict[str, str], list[str]]:
+    """The file work of `_lora_swap` for one LoRA kind, off the event loop: read the
+    headers, write the copies. Returns {name: copy name under the LoRA folder} and
+    notes."""
+    copies: dict[str, str] = {}
+    notes: list[str] = []
+    used = _render_model(pkg, params)
+    root = _models_dir()
+    if root is None or used is None:
+        return copies, notes
+    model_path = _model_file(root, used[0].folder, used[1])
+    model = _shapes_on_disk(model_path) if model_path else None
+    count = weights.model_blocks(model) if model else None
+    if count is None:
+        return copies, notes
+    places = _model_places(root, entry.folder)
+    for item in items:
+        src = _model_file(root, entry.folder, item["name"])
+        shapes = _shapes_on_disk(src) if src else None
+        # Judged by the highest block the LoRA changes: one made for the larger model
+        # that changes none past the smaller one's count cannot be told apart.
+        verdict, bm = lora_layout.fit(count, weights.lora_last_block(shapes or {}),
+                                      entry.block_maps)
+        if verdict == "larger":
+            raise RenderInputError(
+                f"The LoRA '{item['name']}' was made for a model with {bm.target} "
+                f"blocks, and '{used[1]}' has {count}: it would change the wrong "
+                "layers. Use it with a model of that size, or pick the LoRA's version "
+                "for this model.")
+        if verdict != "remap" or src is None or not item["name"].endswith(".safetensors"):
+            continue
+        place = next((pl for pl in places if _holds(pl, item["name"], src)), places[0])
+        try:
+            copies[item["name"]] = lora_layout.ensure_copy(place, item["name"], src, bm)
+        except (OSError, weights.HeaderError) as exc:
+            notes.append(f"The LoRA '{item['name']}' was made for a model with "
+                         f"{bm.source} blocks and '{used[1]}' has {bm.target}, but its "
+                         f"renumbered copy could not be written ({exc}): it was used as "
+                         "it is and may change little.")
+    return copies, notes
+
+
+def _holds(place: Path, name: str, src: Path) -> bool:
+    """Whether `name` under the folder `place` is the file `src`."""
+    try:
+        return (place / name).resolve() == src
+    except OSError:
+        return False
+
+
+async def _lora_swap(client: ComfyClient, pkg: ModelPackage,
+                     params: dict[str, Any] | None) -> tuple[dict[str, str], list[str]]:
+    """LoRAs of a render that were made for a model with fewer blocks than the one it
+    uses, by the package's `block_maps`: {name: name of the renumbered copy} to render
+    with, and notes for the result. A LoRA made for a model with more blocks is
+    refused. Only when arthouse reads ComfyUI's disk; otherwise nothing changes."""
+    swap: dict[str, str] = {}
+    notes: list[str] = []
+    for entry in pkg.library.values():
+        if entry.insert is None or not entry.block_maps or not (params or {}).get(entry.param):
+            continue
+        try:
+            items = library.parse_stack(params[entry.param],
+                                        strength_default=entry.strength_default)
+        except ValueError:
+            continue  # build_graph says what is wrong with it
+        for item in items:
+            if lora_layout.is_copy(item["name"]):
+                raise RenderInputError(f"'{item['name']}' is a copy arthouse made; pass "
+                                       "the LoRA's own name")
+        copies, said = await asyncio.to_thread(_lora_plan, pkg, params, entry, items)
+        notes += said
+        if not copies:
+            continue
+        listed = {f.replace("\\", "/"): f for f in await client.model_files(entry.folder)}
+        for name, rel in copies.items():
+            if rel in listed:
+                swap[name] = listed[rel]
+                notes.append(f"The LoRA '{name}' was made for a model with fewer blocks "
+                             "than this one, so a renumbered copy of it was used.")
+            else:
+                notes.append(f"The LoRA '{name}' was made for a model with fewer blocks "
+                             "than this one, and ComfyUI does not list its renumbered "
+                             "copy: it was used as it is and may change little.")
+    return swap, notes
+
+
+def _block_maps(pkg: ModelPackage) -> list[Any]:
+    return [bm for e in pkg.library.values() if e.insert is not None for bm in e.block_maps]
+
+
+def _blocks_of(pkg: ModelPackage, entry: Any, path: Path | None) -> dict[str, Any]:
+    """For a package whose LoRAs can be renumbered (`block_maps`): how many blocks the
+    model file at `path` has, or the model a LoRA there was made for, and what that
+    means for using it. Nothing when the file cannot be read or no map applies."""
+    maps = _block_maps(pkg)
+    shapes = _shapes_on_disk(path) if maps and path is not None else None
+    if not shapes:
+        return {}
+    if entry.insert is None:
+        count = weights.model_blocks(shapes)
+        bm = next((m for m in maps if m.target == count), None)
+        if bm is None:
+            return {"blocks": count} if count else {}
+        return {"blocks": count, "blocks_note": (
+            f"A model with {bm.target} blocks, made from one with {bm.source}. A LoRA made "
+            f"for the {bm.source}-block model is renumbered for it when rendering. A LoRA "
+            f"made for it only works with a {bm.target}-block model.")}
+    if not entry.block_maps:
+        return {}
+    count = lora_layout.layout_of(weights.lora_last_block(shapes), entry.block_maps)
+    bm = next((m for m in entry.block_maps if m.target == count), None)
+    if bm is None:
+        return {"blocks": count} if count else {}
+    return {"blocks": count, "blocks_note": (
+        f"Made for a model with {bm.target} blocks (one made from a {bm.source}-block "
+        f"model, such as a 2.9B fine-tune of it). It only works with such a model: "
+        f"pass that model in the render, or arthouse refuses it on a {bm.source}-block "
+        "one.")}
 
 
 PAGE_WAIT = 20.0
@@ -2510,6 +2658,10 @@ async def _detail(pkg: ModelPackage, kind: str, entry: Any, name: str,
         named = profiles.suggest(name, _recipe_specs(pkg))
         if named:
             detail["suggested"] = named
+    root = _models_dir()
+    if root is not None:
+        detail.update(await asyncio.to_thread(
+            lambda: _blocks_of(pkg, entry, _model_file(root, entry.folder, name))))
     return detail
 
 @mcp.tool()
@@ -2973,6 +3125,7 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
         files = []
     listed = library.file_installed(files, done.name)
     report["listed"] = listed
+    report.update(await asyncio.to_thread(_blocks_of, pkg, entry, folder / done.name))
     if page is not None:
         summary = pages.summary(page, _recipe_specs(pkg) if entry.insert is None else None,
                                 accepted=_accepted(pkg))
@@ -4779,7 +4932,7 @@ async def _instruct(pkg: ModelPackage, source: Generation, instruction: str | No
     data = await asyncio.to_thread(control_mod.fitted, source.images[0], size)
     name = await client.upload_image(f"arthouse-{source.id}-{secrets.token_hex(3)}.png", data)
     operation = pkg.operation(gen_mod.OPERATION)
-    gen = await gen_mod.start(
+    gen = await _start(
         client, pkg, cfg.generations_dir, prompt=prompt or source.prompt,
         negative_prompt=(source.negative_prompt if negative_prompt is None
                          else negative_prompt) if pkg.negative else None,
@@ -4819,7 +4972,7 @@ async def _expand(pkg: ModelPackage, source: Generation, sides: list[str] | None
     client = _client()
     name = await client.upload_image(f"arthouse-{source.id}-{secrets.token_hex(3)}.png", data)
     anchors = pkg.operation(gen_mod.OPERATION).anchors
-    gen = await gen_mod.start(
+    gen = await _start(
         client, pkg, cfg.generations_dir, prompt=prompt or source.prompt,
         negative_prompt=(source.negative_prompt if negative_prompt is None
                          else negative_prompt) if pkg.negative else None,
@@ -4976,7 +5129,7 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
         name = await client.upload_image(f"arthouse-{source.id}-{secrets.token_hex(3)}.png", data)
         anchors = pkg.operation(gen_mod.OPERATION).anchors
         same_size = size == (source.width, source.height)
-        gen = await gen_mod.start(
+        gen = await _start(
             client, pkg, cfg.generations_dir, prompt=prompt or source.prompt,
             negative_prompt=(source.negative_prompt if negative_prompt is None
                              else negative_prompt) if pkg.negative else None,
