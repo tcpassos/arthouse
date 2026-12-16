@@ -403,7 +403,7 @@ ways, and keeps the first two in `sources.json` in the data directory:
 library:
   model:
     civitai_versions:
-      anima-turbo-v1.1.safetensors: 3263843   # the id in the file's Civitai download link
+      anima-turbo-v1.2b.safetensors: 3499121   # the id in the file's Civitai download link
 ```
 
 Upload such an image to Civitai and it shows the model and the LoRAs as linked

@@ -195,7 +195,7 @@ async def test_the_image_is_cropped_to_the_size_asked_for(world):  # noqa: F811
 @pytest.mark.asyncio
 async def test_a_missing_file_is_said_before_anything_is_sent(world, monkeypatch):  # noqa: F811
     fake, _, source = world
-    monkeypatch.setattr(fake, "files", ["anima-turbo-v1.1.safetensors"])
+    monkeypatch.setattr(fake, "files", ["anima-turbo-v1.2b.safetensors"])
     summary = _summary(await server.render("p", control={"generation_id": source.id}))
     assert summary["status"] == "error" and FILE in summary["error"]
     assert not fake.uploaded and not fake.submitted
@@ -466,7 +466,7 @@ def test_a_pair_names_two_controls_that_can_share_a_graph(tmp_path):
 async def test_render_follows_two_and_records_both(world):  # noqa: F811
     fake, _, source = world
     fake.files = [FILE, "anima-lllite-depth-1.safetensors", "depth_anything_3_small.safetensors",
-                  "anima-turbo-v1.1.safetensors"]
+                  "anima-turbo-v1.2b.safetensors"]
     both = [{"generation_id": source.id, "kind": "lines"}, {"generation_id": source.id, "kind": "depth"}]
     done = _summary(await server.render("1boy, armor", control=both))
     assert done["status"] == "done", done

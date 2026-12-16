@@ -61,7 +61,7 @@
         "models": [
           {
             "category": "diffusion_models",
-            "url": "https://huggingface.co/circlestone-labs/Anima/resolve/main/split_files/diffusion_models/anima-turbo-v1.1.safetensors"
+            "url": "https://huggingface.co/circlestone-labs/Anima/resolve/main/split_files/diffusion_models/anima-turbo-v1.2b.safetensors"
           },
           {
             "category": "text_encoders",
@@ -139,13 +139,13 @@
           "loaders": {},
           "max_mb": null,
           "replaces": [
-            "diffusion_models/anima-turbo-v1.1.safetensors"
+            "diffusion_models/anima-turbo-v1.2b.safetensors"
           ]
         }
       ],
       "identity": [
         [
-          "diffusion_models/anima-turbo-v1.1.safetensors"
+          "diffusion_models/anima-turbo-v1.2b.safetensors"
         ]
       ]
     },
