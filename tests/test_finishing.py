@@ -75,7 +75,7 @@ async def _scene(blocks: int = 2) -> tuple[str, str]:
     specs = [{"start": image, "prompt": "it stands", "seconds": 1},
              {"prompt": "it flies", "seconds": 2}][:blocks]
     sid = _out(scene_server.plan_scene("clips", specs))["scene_id"]
-    scene_server.render_scene(sid)
+    await scene_server.render_scene(sid)
     s = await _settled(sid)
     source = s.result_id or s.takes[s.blocks[0].id][0].clip_id
     return sid, source
@@ -123,6 +123,9 @@ async def test_the_chat_asks_and_a_yes_counts_only_from_a_later_message(video_pk
     # The scene shows it too, and says to play it.
     view = _out(await scene_server.get_scene(sid))
     assert view["improved"]["generation_id"] == better.id and better.id in view["next"]
+    # It says what the video is now, so a larger size is not offered again.
+    assert "raised from" in view["next"] and "do not offer" in view["next"]
+    assert "raised from" in out["next"]
     refused = await finishing.improve_video(better.id, smoother=True)
     assert refused.is_error and "already improved" in _out(refused)["error"]
 
@@ -322,3 +325,184 @@ async def test_a_chosen_quality_that_cannot_be_made_is_told(video_pkg, monkeypat
 
 def test_a_run_of_a_process_that_is_gone_is_lost_soon():
     assert finishing._running(os.getpid()) and not finishing._running(None)
+
+
+@pytest.mark.asyncio
+async def test_a_quality_this_comfyui_cannot_make_is_said_before_promising(video_pkg,
+                                                                          monkeypatch):
+    sid, video = await _scene()
+    lacks = {"types": [], "values": [{"node": "1", "input": "unet_name",
+                                      "value": "seedvr2_3b_fp8_e4m3fn.safetensors"}]}
+
+    async def states():
+        return {"video.upscale": lacks, "video.interpolate": {}}
+    monkeypatch.setattr(server, "_workflow_states", states)
+    monkeypatch.setattr(server, "_lacks_package_files", lambda pkg, lacking: True)
+    monkeypatch.setattr(server, "_package_remedy", lambda pkg: "ask, then install_package")
+    out = _out(await finishing.improve_video(video, sharper=True, smoother=True,
+                                             user_confirmed="yes"))
+    assert out["status"] == "error" and out["install_package"] == "video"
+    assert "a sharper picture" in out["error"] and not finishing.entry(video).get("finalizing")
+    # A smoother video alone needs none of it: it goes on to ask, as before.
+    out = _out(await finishing.improve_video(video, smoother=True))
+    assert out["status"] == "needs_yes"
+    # Choosing a sharper picture in the editor says so at once, and saves nothing.
+    refused = _out(await scene_server.scene_edit(sid, quality={"sharper": True, "x": 1}))
+    assert "a sharper picture" in refused["error"] and "Leave it off" in refused["error"]
+    from arthouse import scenes
+    assert not any(scenes.load(server.settings().data_dir, sid).quality.values())
+    ok = _out(await scene_server.scene_edit(sid, quality={"smoother": True}))
+    assert "error" not in ok
+
+
+def _page_view(sid: str) -> dict:
+    return scene_server.view(scenes.load(server.settings().data_dir, sid), for_page=True)
+
+
+@pytest.mark.asyncio
+async def test_one_editor_tells_the_chat_once_when_the_video_is_done(video_pkg):
+    sid, video = await _scene()
+    assert _page_view(sid)["tell"] == video
+    told = _out(await scene_server.scene_edit(sid, action="tell", block=video))
+    assert told["tell"] is True and "tell" not in _page_view(sid)
+    again = _out(await scene_server.scene_edit(sid, action="tell", block=video))
+    assert again["tell"] is False
+    # A video it does not name is not told.
+    assert _out(await scene_server.scene_edit(sid, action="tell", block="other"))["tell"] is False
+
+
+@pytest.mark.asyncio
+async def test_the_ways_to_improve_are_offered_once_and_a_pick_is_the_yes(video_pkg,
+                                                                         monkeypatch):
+    sid, video = await _scene()
+    said = {"x-arthouse-chat-id": "chat1", "x-arthouse-user-message-id": "m1"}
+    monkeypatch.setattr(server, "_request_headers", lambda ctx: dict(said))
+    view = _out(await scene_server.get_scene(sid))
+    assert "no sharper or smoother" in view["next"] and video in view["next"]
+    out = _out(await finishing.improve_video(video))
+    picks = [(o["number"], o["sharper"], o["smoother"]) for o in out["options"]]
+    assert picks == [(1, True, True), (2, True, False), (3, False, True)]
+    assert all(o["minutes"] >= 1 and "needs" not in o for o in out["options"])
+    assert "numbered list" in out["next"] and not finishing.entry(video).get("finalizing")
+    # Offered once: the scene no longer says to offer it.
+    assert "no sharper or smoother" not in _out(await scene_server.get_scene(sid))["next"]
+    # The pick, in the next message, starts it: no second question.
+    said["x-arthouse-user-message-id"] = "m2"
+    out = _out(await finishing.improve_video(video, smoother=True, user_confirmed="3"))
+    assert out.get("improving") or out.get("improved"), out
+    await _done(video)
+    assert [n for n, _ in video_pkg] == ["interpolate"]
+    view = _out(await scene_server.get_scene(sid))
+    names = view["quality_labels"]
+    assert f"raised from {names['smoother'][0]}" in view["next"]
+    assert f"It is {names['sharper'][0]}, {names['smoother'][1]}" in view["next"]
+    assert "do not offer" not in view["next"] and "quality_new" not in view
+
+
+@pytest.mark.asyncio
+async def test_the_yes_to_installing_the_package_covers_the_improvement(video_pkg,
+                                                                       monkeypatch):
+    sid, video = await _scene()
+    said = {"x-arthouse-chat-id": "chat1", "x-arthouse-user-message-id": "m1"}
+    monkeypatch.setattr(server, "_request_headers", lambda ctx: dict(said))
+    lacks = {"types": [], "values": [{"node": "1", "input": "unet_name", "value": "x"}]}
+    states = {"video.upscale": lacks, "video.interpolate": {}}
+
+    async def now():
+        return states
+    monkeypatch.setattr(server, "_workflow_states", now)
+    monkeypatch.setattr(server, "_lacks_package_files", lambda pkg, lacking: True)
+    monkeypatch.setattr(server, "_package_remedy", lambda pkg: "ask, then install_package")
+    offered = _out(await finishing.improve_video(video))
+    assert [o.get("needs") for o in offered["options"]] == [
+        "install_package video first", "install_package video first", None]
+    # The same message cannot pick: nothing is noted for the install's yes.
+    out = _out(await finishing.improve_video(video, sharper=True, user_confirmed="2"))
+    assert "Once it is installed" not in out["next"]
+    said["x-arthouse-user-message-id"] = "m2"
+    out = _out(await finishing.improve_video(video, sharper=True, user_confirmed="2"))
+    assert out["install_package"] == "video" and "Once it is installed" in out["next"]
+    # Installed; the yes to installing, in a later message, starts it.
+    states["video.upscale"] = {}
+    said["x-arthouse-user-message-id"] = "m3"
+    out = _out(await finishing.improve_video(video, sharper=True, user_confirmed="sim"))
+    assert out.get("improving") or out.get("improved"), out
+    await _done(video)
+
+
+@pytest.mark.asyncio
+async def test_an_improvement_the_chat_starts_is_the_scenes_and_its_editor_tells(
+        video_pkg, monkeypatch):
+    sid, video = await _scene()
+    await scene_server.scene_edit(sid, action="tell", block=video)
+    said = {"x-arthouse-chat-id": "chat1", "x-arthouse-user-message-id": "m1"}
+    monkeypatch.setattr(server, "_request_headers", lambda ctx: dict(said))
+    monkeypatch.setattr(server, "_shows_pages", lambda ctx: True)
+    monkeypatch.setattr(scene_server, "_editor_shown", lambda ctx: True)
+    scene_server._read_at.pop(sid, None)
+    video_pkg.slow["on"] = True
+    await finishing.improve_video(video, smoother=True)
+    said["x-arthouse-user-message-id"] = "m2"
+    out = _out(await finishing.improve_video(video, smoother=True, user_confirmed="sim"))
+    # No editor watches the scene: the chat opens it again below.
+    assert "show_scene" in out["next"] and sid in out["next"]
+    assert scenes.load(server.settings().data_dir, sid).final_source == video
+    assert "tell" not in _page_view(sid)  # still running
+    video_pkg.slow["on"] = False
+    found = await _done(video)
+    assert _page_view(sid)["tell"] == found["result_id"]
+    assert _out(await scene_server.scene_edit(sid, action="tell",
+                                              block=found["result_id"]))["tell"] is True
+    # With an editor reading the scene, the chat is not told to open another.
+    scene_server.scene_resource(sid)
+    other_sid, other = await _scene()
+    scene_server.scene_resource(other_sid)
+    await finishing.improve_video(other, smoother=True)
+    said["x-arthouse-user-message-id"] = "m3"
+    out = _out(await finishing.improve_video(other, smoother=True, user_confirmed="sim"))
+    assert "show_scene" not in out["next"] and "tells the chat" in out["next"]
+    await _done(other)
+
+
+@pytest.mark.asyncio
+async def test_a_stopped_run_tells_nothing(video_pkg):
+    sid, video = await _scene()
+    with scenes.lock():
+        scene = scenes.load(server.settings().data_dir, sid)
+        scene_server._stop(scene)
+        scenes.save(server.settings().data_dir, scene)
+    assert "tell" not in _page_view(sid)
+
+
+@pytest.mark.asyncio
+async def test_the_video_is_told_even_when_its_improvement_failed(video_pkg):
+    sid, video = await _scene()
+    finishing._update(video, error="not improved: no room")
+    assert _page_view(sid)["tell"] == video
+
+
+@pytest.mark.asyncio
+async def test_a_join_alone_is_told_and_a_stopped_improvement_is_not(video_pkg, monkeypatch):
+    sid, video = await _scene()
+    await scene_server.scene_edit(sid, action="tell", block=video)
+    await scene_server.scene_edit(sid, action="join")
+    s = await _settled(sid)
+    assert s.result_id and s.result_id != video and _page_view(sid)["tell"] == s.result_id
+    await scene_server.scene_edit(sid, action="tell", block=s.result_id)
+    said = {"x-arthouse-chat-id": "chat1", "x-arthouse-user-message-id": "m1"}
+    monkeypatch.setattr(server, "_request_headers", lambda ctx: dict(said))
+    video_pkg.slow["on"] = True
+    await finishing.improve_video(s.result_id, smoother=True)
+    said["x-arthouse-user-message-id"] = "m2"
+    await finishing.improve_video(s.result_id, smoother=True, user_confirmed="sim")
+    await finishing.improve_video(s.result_id, stop=True)
+    video_pkg.slow["on"] = False
+    await _done(s.result_id)
+    assert "tell" not in _page_view(sid)
+
+
+@pytest.mark.asyncio
+async def test_get_scene_showing_the_video_is_the_telling(video_pkg):
+    sid, video = await _scene()
+    view = _out(await scene_server.get_scene(sid))
+    assert "play_video" in view["next"] and "tell" not in _page_view(sid)

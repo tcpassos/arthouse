@@ -1097,6 +1097,13 @@ def _workflows() -> dict[str, tuple[ModelPackage, str]]:
             for pkg in map(_profiled, packages().values()) for name in pkg.workflows()}
 
 
+def profiled_package(name: str) -> ModelPackage | None:
+    """The package of this name as run_workflow runs it: with the file `use_file` chose
+    and that file's profile (see `_profiled`). Scenes and finishing take it from here."""
+    pkg = packages().get(name)
+    return _profiled(pkg) if pkg is not None else None
+
+
 def _profiled(pkg: ModelPackage) -> ModelPackage:
     """A package of workflows with the file chosen by `use_file` and that file's
     profile as its defaults, so everything that reads a default reads those."""
@@ -3963,10 +3970,10 @@ def _shows_pages(ctx: Context | None) -> bool:
 
 
 def _workflow_title(gen: Generation) -> str:
-    """`Wan 2.2 · image to video`: the model's name and what the workflow does."""
+    """`Wan 2.2, image to video`: the model's name and what the workflow does."""
     pkg = packages().get(gen.model)
     model = (pkg.title if pkg and pkg.title else None) or gen.model
-    return f"{model} · {(gen.workflow or '').replace('_', ' ')}".rstrip(" ·")
+    return f"{model}, {(gen.workflow or '').replace('_', ' ')}".rstrip(", ")
 
 
 def _number(value: float) -> str:
@@ -4020,7 +4027,7 @@ def play_video(generation_id: str, ctx: Context | None = None) -> CallToolResult
         chips.append(f"{_number(gen.fps)} fps")
     shape = (gen.width, gen.height) if gen.width and gen.height else (None, None)
     config = mcp_media.video_config(
-        url, title=_workflow_title(gen), subtitle=f"seed {gen.seed} · {gen.id}", chips=chips,
+        url, title=_workflow_title(gen), subtitle=f"seed {gen.seed}, {gen.id}", chips=chips,
         fps=gen.fps or None, width=shape[0], height=shape[1],
         audio=video.has_audio(Path(gen.images[0])), filename=Path(gen.images[0]).name)
     text, meta = mcp_media.tool_result(
