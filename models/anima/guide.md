@@ -267,6 +267,24 @@ The `model`, `steps` and `cfg` params go together. Whenever a render uses anothe
 | `anima-base-v1.0.safetensors` | 30-50 | 4-5 | Plain default style, most flexible, follows style tags best |
 | any other file (a fine-tune) | 30-50 | 4-5 | Unless its name or page says turbo, distilled or few-step: then 8-12 and 1. Values its page gives win |
 
+### Anima 2.9B fine-tunes
+
+Some fine-tunes are built on Anima-2.9B (the page or name says 2.9B, such as Nova
+Anime AL). They are not distilled: use the steps, cfg and sampler their page gives
+(Nova: `euler_ancestral`, 28-30 steps, cfg 5), and expect about 8 times the time of
+the default (about 55 s an image on an 8 GB card). Their page's quality tags apply.
+
+- A LoRA made for Anima works on them: arthouse renders with a copy of it fitted to
+  the 2.9B model, and the result says so. This needs arthouse on ComfyUI's disk (as
+  on a pod); elsewhere the LoRA is used as it is and changes little.
+- A LoRA made for 2.9B (its page names a "2.9B" version) only works on a 2.9B model;
+  on the default model it changes the wrong layers, and arthouse on ComfyUI's disk
+  refuses the render. `list_library` shows, in `blocks`, the
+  model size each file is for (28 for Anima, 40 for 2.9B). When a LoRA page has both
+  versions, install the one for the model in use.
+- `character` and `instruct` work on them (`instruct` runs at cfg 1 whatever the
+  model). `pose`, `lines`, `depth` and `style` were not measured there.
+
 Leave `sampler` and `scheduler` at their defaults unless the page of the model in
 use asks for others (a fine-tune may name them); pass only names ComfyUI lists.
 

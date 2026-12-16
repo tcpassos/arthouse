@@ -348,6 +348,28 @@ class Loader(BaseModel):
     node: NodeSource | None = None
 
 
+class BlockMap(BaseModel):
+    """Where the blocks of a smaller model went in a larger one made from it, for a
+    LoRA of the smaller one to be renumbered for the larger: block `i` of the `from`
+    model is block `map[i]` of the `to` model. Anima-2.9B, say, put 12 new blocks
+    between the 28 of Anima."""
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    source: int = Field(alias="from", gt=0)
+    target: int = Field(alias="to", gt=0)
+    map: list[int]
+
+    @model_validator(mode="after")
+    def _a_map_of_the_blocks(self) -> BlockMap:
+        if self.target <= self.source:
+            raise ValueError("block_maps: 'to' must be more blocks than 'from'")
+        if len(self.map) != self.source:
+            raise ValueError(f"block_maps: the map must name {self.source} blocks")
+        if any(b <= a for a, b in zip(self.map, self.map[1:])) or self.map[0] < 0 \
+                or self.map[-1] >= self.target:
+            raise ValueError("block_maps: the map must go up, from 0 to below 'to'")
+        return self
+
+
 class LibraryEntry(BaseModel):
     """A ComfyUI model folder the agent may pick from.
 
@@ -374,6 +396,9 @@ class LibraryEntry(BaseModel):
     #: installs (its default model). Files installed by `install_file` are recorded
     #: by arthouse itself. Used to link a generated image to its resources on Civitai.
     civitai_versions: dict[str, int] = Field(default_factory=dict)
+    #: For a LoRA kind: how to renumber a LoRA made for a model with fewer blocks
+    #: than the one a render uses (see `BlockMap`).
+    block_maps: list[BlockMap] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _folder_is_one_segment(self) -> LibraryEntry:
@@ -381,6 +406,8 @@ class LibraryEntry(BaseModel):
             raise ValueError(f"folder '{self.folder}' must be a single ComfyUI model-folder name")
         if not self.param:
             raise ValueError("param is required")
+        if self.block_maps and self.insert is None:
+            raise ValueError("block_maps is for a LoRA kind (one with `insert`)")
         for ext in self.loaders:
             if not re.fullmatch(r"\.[a-z0-9]+", ext) or ext == ".safetensors":
                 raise ValueError(f"loaders: '{ext}' is not another file extension, such as .gguf")
