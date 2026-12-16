@@ -134,7 +134,7 @@ def _alive(source_id: str) -> bool:
 # --- what can be made ------------------------------------------------------------------
 
 def tools() -> ModelPackage | None:
-    pkg = srv.packages().get(PKG)
+    pkg = srv.profiled_package(PKG)
     ops = pkg.workflows() if pkg else {}
     return pkg if pkg and "upscale" in ops and "interpolate" in ops else None
 

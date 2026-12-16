@@ -446,6 +446,17 @@ def motions(pkg: ModelPackage) -> list[str]:
     return found
 
 
+def runnable_motions(pkg: ModelPackage) -> list[str]:
+    """The paces the scene's operations can run as the package is now: a checkpoint
+    chosen with use_file that has the speed LoRA merged in has no natural pace."""
+    from arthouse.render import workflow as workflow_mod
+    tl = pkg.timeline
+    ops = [n for n in (tl.ops.image, tl.ops.image_end, tl.ops.loop, tl.ops.continue_,
+                       tl.ops.text) if n and n in pkg.workflows()] if tl else []
+    return [m for m in motions(pkg)
+            if any(workflow_mod.runs_with(pkg, n, "motion", m) for n in ops)]
+
+
 def _params(scene: Scene, b: Block, op_spec: Any, end: str,
             warnings: list[str]) -> dict[str, Any]:
     """What a block is sent with besides prompt, length, size and images: its pace,

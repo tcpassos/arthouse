@@ -1084,6 +1084,13 @@ def _workflows() -> dict[str, tuple[ModelPackage, str]]:
             for pkg in map(_profiled, packages().values()) for name in pkg.workflows()}
 
 
+def profiled_package(name: str) -> ModelPackage | None:
+    """The package of this name as run_workflow runs it: with the file `use_file` chose
+    and that file's profile (see `_profiled`). Scenes and finishing take it from here."""
+    pkg = packages().get(name)
+    return _profiled(pkg) if pkg is not None else None
+
+
 def _profiled(pkg: ModelPackage) -> ModelPackage:
     """A package of workflows with the file chosen by `use_file` and that file's
     profile as its defaults, so everything that reads a default reads those."""

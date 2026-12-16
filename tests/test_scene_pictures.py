@@ -236,3 +236,21 @@ def test_fix_blocks_keeps_the_scenes_own_pictures_and_who(world):  # noqa: F811
     assert [w["id"] for w in item["who"]] == [leo, mira]   # Leo stays in
     with pytest.raises(scenes.SceneError):
         cast_server.fix_blocks(scene, [{"id": "b", "who": ["Nora"]}])
+
+
+@pytest.mark.asyncio
+async def test_the_editor_sets_the_scenes_pace(world):  # noqa: F811
+    _, cfg, _ = world
+    scenes.save(cfg.data_dir, _scene(Block(id="a", kind="gen", prompt="walks", start=None)))
+    out = _page(await scene_server.scene_edit(SID, motion="fast"))
+    assert scenes.load(cfg.data_dir, SID).motion == "fast" and out.get("status") != "error"
+    bad = _page(await scene_server.scene_edit(SID, motion="slow"))
+    assert "motion is one of" in bad["error"]
+
+
+def test_a_scene_runs_the_file_use_file_chose(world, monkeypatch):  # noqa: F811
+    from arthouse import server as srv
+    seen = []
+    monkeypatch.setattr(srv, "_profiled", lambda pkg: seen.append(pkg.name) or pkg)
+    scene_server._pkg(_scene())
+    assert seen == ["wan22"]

@@ -62,7 +62,7 @@ def _cfg():
 
 
 def _pkg(scene: Scene) -> ModelPackage:
-    pkg = srv.packages().get(scene.model)
+    pkg = srv.profiled_package(scene.model)
     if pkg is None or pkg.timeline is None:
         raise SceneError(f"the model '{scene.model}' makes no scenes here")
     return pkg
@@ -176,7 +176,7 @@ def _typical_seconds(model: str, op: str, seconds: float, size: Any = None,
         size = float(size) if size is not None else None
     except (TypeError, ValueError):
         size = None
-    pkg = srv.packages().get(model)
+    pkg = srv.profiled_package(model)
     size_key = pkg.timeline.size_param if pkg and pkg.timeline else None
     spec = pkg.workflows()[op].params.get("motion") if pkg and op in pkg.workflows() else None
     pace_default = str(spec.default) if spec is not None and spec.default is not None else None
@@ -267,6 +267,16 @@ def _op_pace_default(pkg: ModelPackage) -> str | None:
     return None
 
 
+def _pace_shown(scene: Scene, pkg: ModelPackage) -> str | None:
+    """The scene's pace as the editor shows it: one that cannot run with the file in use
+    (natural with a checkpoint that has the speed LoRA merged in) runs at the default."""
+    pace = scene.motion or _op_pace_default(pkg)
+    runnable = scenes.runnable_motions(pkg)
+    if pace is not None and runnable and pace not in runnable:
+        return _op_pace_default(pkg) if _op_pace_default(pkg) in runnable else runnable[0]
+    return pace
+
+
 def _caps(pkg: ModelPackage) -> dict[str, Any]:
     tl = pkg.timeline
     assert tl is not None
@@ -275,7 +285,7 @@ def _caps(pkg: ModelPackage) -> dict[str, Any]:
             "continue": bool(tl.ops.continue_), "carries": tl.carries,
             "text_start": bool(tl.ops.text), "audio": tl.audio,
             "size_param": tl.size_param, "size_allowed": tl.size_allowed,
-            "size_default": tl.size_default, "motions": scenes.motions(pkg),
+            "size_default": tl.size_default, "motions": scenes.runnable_motions(pkg),
             "motion_default": tl.motion_default,
             # Which kinds of block take a pace, and whether a block can end near its
             # end image rather than on it.
@@ -377,7 +387,7 @@ def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
         "estimate_seconds": round(estimate),
         **({"remaining_seconds": round(remaining)} if scene.queue or scene.running else {}),
         # The pace of a block that sets none: the scene's, else its operation's own.
-        "pace_default": scene.motion or _op_pace_default(pkg),
+        "pace_default": _pace_shown(scene, pkg),
         "generating": bool(scene.queue or scene.running), "stopping": scene.stopping,
         "joining": scene.joining,
         **({"drawing": True} if drawing else {}),
@@ -1062,13 +1072,14 @@ async def scene_edit(scene_id: str, version: int | None = None,
                action: str | None = None, block: str | None = None, take: int | None = None,
                render: list[str] | None = None,
                picks: dict[str, int] | None = None,
-               quality: dict[str, bool] | None = None) -> CallToolResult:
+               quality: dict[str, bool] | None = None,
+               motion: str | None = None) -> CallToolResult:
     """For the scene editor page, not for the assistant: save what the user changed and
     act on it in one call (`render` lists the blocks to generate, again with a new seed;
     [] for all that need it; `picks` are the versions the user chose per block;
     `quality` the scene video's chosen quality, which action "improve" makes; action
     "picture" draws `block`'s start picture from its text and who is in it, again with a
-    new seed when it has one)."""
+    new seed when it has one; `motion` the scene's pace, for every block that sets none)."""
     from arthouse import cast_server  # imports this module
     cfg = _cfg()
     cancel: list[Generation] = []
@@ -1077,7 +1088,7 @@ async def scene_edit(scene_id: str, version: int | None = None,
         with scenes.lock():
             scene = scenes.load(cfg.data_dir, scene_id)
             pkg = _pkg(scene)
-            _apply(scene, pkg, version, blocks, title, style, size, True)
+            _apply(scene, pkg, version, blocks, title, style, size, True, motion=motion)
             for bid, k in (picks or {}).items():
                 takes = scene.takes.get(bid) or []
                 if isinstance(k, int) and 0 <= k < len(takes) and scene.picks.get(bid) != k \
@@ -1684,8 +1695,11 @@ async def _submit(scene_id: str, bid: str) -> tuple[Generation | None, str | Non
         if key == "seed" and forced:
             continue  # "another version": a new seed, even when the block keeps one
         inputs[key] = value
-    if "motion" in spec and p.get("pace"):
-        # Always said, so a video it continues does not lend it its own pace.
+    if "motion" in spec and p.get("pace") \
+            and workflow_mod.runs_with(pkg, op, "motion", p["pace"]):
+        # Always said, so a video it continues does not lend it its own pace. A pace
+        # the file in use cannot run (natural with the speed LoRA merged in) is left
+        # to the workflow's default.
         inputs["motion"] = p["pace"]
     if "end_image" in spec:
         if p["end"] == "own":
@@ -1756,7 +1770,7 @@ class _Lacking(SceneError):
 
 async def _wait(gen: Generation) -> Generation:
     cfg = _cfg()
-    pkg = srv.packages().get(gen.model)
+    pkg = srv.profiled_package(gen.model)
     op = pkg.workflows().get(gen.workflow) if pkg and gen.workflow else None
     client = srv._client_of(gen)
     while gen.status == "running":
@@ -1811,7 +1825,7 @@ def _take_of(scene_id: str, bid: str, gen: Generation, sig: str | None) -> scene
         if source is None:
             raise SceneError("the video it continued is gone")
         _, _, _, frames = montage.info(Path(source.images[0]))
-        pkg = srv.packages().get(gen.model)
+        pkg = srv.profiled_package(gen.model)
         # Only the continuation the timeline names blends over the clip before; the
         # fallback starts on its last frame and leaves that frame out of its own.
         blend = pkg.timeline.blend_frames if pkg and pkg.timeline \

@@ -341,17 +341,20 @@ const needsText=b=>b.type==='prompt'&&b.pic==='cast'&&!(b.text||'').trim();
 function knobs(i){
  const b=B[i],k=kindOf(i),pl=plan(i),out=[];
  const ms=MODEL.caps.motions||[];
- if(k&&MODEL.caps.pace[k]&&ms.length>1){
-  const cur=b.pace||MODEL.motion||ms[0];
-  const name=m=>m==='natural'?Lg('Natural','Natural'):m==='fast'?Lg('Rápido','Fast'):m;
-  const tip=m=>m==='natural'?Lg('Movimento no ritmo real; leva cerca de 3 vezes mais para gerar','Moves at a real pace; takes about 3 times as long to make'):m==='fast'?Lg('Gera rápido; o movimento sai um pouco lento','Quick to make; the motion comes out a little slow'):'';
-  out.push(`<div class="vers" role="group" aria-label="${Lg('Ritmo','Pace')}"><span class="lab" style="margin:0 4px 0 0">${Lg('Ritmo','Pace')}</span>${ms.map(m=>`<button type="button" class="b2 sm" data-pace="${esc(m)}" aria-pressed="${m===cur}" title="${tip(m)}"${m===cur?' style="border-color:var(--ac);color:var(--ac)"':''}>${name(m)}</button>`).join('')}</div>`);
+ // The pace is the scene's (in the footer); a block keeps its own only when the chat
+ // gave it one, and can go back to the scene's.
+ if(k&&MODEL.caps.pace[k]&&b.pace){
+  out.push(`<p class="how" style="display:flex;gap:8px;align-items:center;margin:0">${Lg(`Ritmo próprio deste bloco: ${paceName(b.pace)}.`,`This block's own pace: ${paceName(b.pace)}.`)}<button type="button" class="b2 sm" id="pscene">${Lg('Usar o da cena','Use the scene pace')}</button></p>`);
  }
  if(endNear(i)){
   out.push(`<label class="how" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="endm"${b.endm==='similar'?' checked':''}>${Lg('Terminar perto da imagem final, não exatamente nela','End near the end image, not exactly on it')}</label>`);
  }
  return out.join('');
 }
+const paceName=m=>m==='natural'?Lg('Natural','Natural'):m==='fast'?Lg('Rápido','Fast'):m;
+const paceTip=m=>m==='natural'?Lg('Movimento no ritmo real; leva cerca de 3 vezes mais para gerar','Moves at a real pace; takes about 3 times as long to make'):m==='fast'?Lg('Gera rápido; o movimento sai um pouco lento','Quick to make; the motion comes out a little slow'):'';
+/* the scene's pace, chosen in the footer beside the quality, for every block */
+const paces=()=>{const ms=MODEL.caps.motions||[];return ms.length>1&&Object.values(MODEL.caps.pace||{}).some(Boolean)?ms:[]};
 /* server state: what was last saved, and what the page changed since */
 let SV=null,BASE=[],PK={},busy=false;
 const SCENE={id:null,version:0};
@@ -491,7 +494,7 @@ function inspector(){
   const tx=$('tx');let first=true;tx.addEventListener('blur',()=>{if(!ptrDown)setTimeout(catchUp,0)});tx.addEventListener('input',()=>{if(first){save();first=false;$('undo').disabled=false}b.text=tx.value;lane();foot();const g=$('kgo');if(g)g.disabled=needsText(b)});
   el.querySelectorAll('[data-v]').forEach(x=>x.onclick=()=>{const t=tk[+x.dataset.v];if(t&&!t.current&&!CH[B.indexOf(b)]){flash(Lg('Essa versão foi feita antes de o bloco mudar. Desfaça a mudança ou gere de novo.','That version was made before the block changed. Undo the change or generate again.'));return}PK[b.id]=+x.dataset.v;draw()});
   const ag=$('again');if(ag)ag.onclick=()=>act({render:[b.id]});
-  el.querySelectorAll('[data-pace]').forEach(x=>x.onclick=()=>{save();const v=x.dataset.pace;if(v===MODEL.motion)delete b.pace;else b.pace=v;draw()});
+  const ps=$('pscene');if(ps)ps.onclick=()=>{save();delete b.pace;draw()};
   const em=$('endm');if(em)em.onchange=()=>{save();if(em.checked)b.endm='similar';else delete b.endm;draw()};
   // The pace sits in the header; who is in it goes above the text.
   const pg=el.querySelector('[data-pace]');if(pg){const g=pg.closest('.vers');g.classList.add('pace');el.querySelector('.h').insertBefore(g,$('del'))}
@@ -587,20 +590,25 @@ const specOf=o=>qKeys().map(k=>fpsWord(qLabels()[k][o[k]?1:0])).join(', ');
 let SPEC=null; // the open popover: what is chosen in it
 const CARET='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 function spec(ready){
- QREADY=ready;const f=$('fin'),keys=qKeys();if(!keys.length){f.innerHTML='';return}
+ QREADY=ready;const f=$('fin'),keys=qKeys(),pc=ready?[]:paces();if(!keys.length&&!pc.length){f.innerHTML='';return}
  const made=qMade(),r=qRates(),shown=ready?made:qWanted();
+ const pace=MODEL.motion||pc[0];
  // Only what can still be made costs time; what cannot be raised any more stays down.
  const can=k=>made[k]||r[k]!=null;
- let h=`<button type="button" class="spec" id="spec" aria-expanded="${!!SPEC}" title="${Lg('Qualidade do vídeo','Video quality')}">${esc(specOf(shown))} ${CARET}</button>`;
+ let h=`<button type="button" class="spec" id="spec" aria-expanded="${!!SPEC}" title="${Lg('Qualidade e ritmo do vídeo','Video quality and pace')}">${esc([keys.length?specOf(shown):'',pc.length?paceName(pace):''].filter(Boolean).join(', '))} ${CARET}</button>`;
  if(SPEC){
   const extra=keys.filter(k=>SPEC[k]&&!made[k]).reduce((a,k)=>a+(r[k]||0),0);
   h+=`<div class="specpop" role="dialog" aria-label="${Lg('Qualidade do vídeo','Video quality')}">`+keys.map(k=>{const [lo,hi]=qLabels()[k];
    return `<div class="seg">${[[0,lo],[1,hi]].map(([v,l])=>`<button type="button" data-k="${k}" data-v="${v}" aria-pressed="${!!SPEC[k]===!!v}"${busy||(ready&&made[k]&&!v)||(v&&!can(k))?' disabled':''}>${esc(fpsWord(l))}${v&&!made[k]&&r[k]!=null?`<small>+${mins(r[k])}</small>`:''}</button>`).join('')}</div>`}).join('')+
+   (pc.length?`<div class="seg">${pc.map(m=>`<button type="button" data-pace="${esc(m)}" aria-pressed="${m===pace}" title="${paceTip(m)}"${busy?' disabled':''}>${esc(paceName(m))}</button>`).join('')}</div>`:'')+
    (ready?`<button type="button" class="b1 go" id="specgo"${extra&&!busy?'':' disabled'}>${extra?Lg(`Aplicar (${mins(extra)})`,`Apply (${mins(extra)})`):Lg('Já está assim','Already so')}</button>`:'')+`</div>`}
  f.innerHTML=h;
  $('spec').onclick=e=>{e.stopPropagation();SPEC=SPEC?null:{...(ready?made:qWanted())};foot()};
  f.querySelectorAll('.seg button').forEach(b=>b.onclick=e=>{e.stopPropagation();SPEC={...SPEC,[b.dataset.k]:b.dataset.v==='1'};
   if(ready)foot();else{const q={...qWanted(),[b.dataset.k]:b.dataset.v==='1'};SV.quality_wanted=q;foot();act({quality:q})}});
+ f.querySelectorAll('[data-pace]').forEach(b=>b.onclick=e=>{e.stopPropagation();const m=b.dataset.pace;if(m===MODEL.motion)return;MODEL.motion=m;foot();lane();
+  // What the server keeps is the pace shown (an error or an outdated scene leaves it).
+  act({motion:m}).then(()=>{const kept=(SV&&SV.pace_default)||null;if(kept!==MODEL.motion){MODEL.motion=kept;foot();lane()}})});
  const go=$('specgo');if(go)go.onclick=e=>{e.stopPropagation();const want={...SPEC};SPEC=null;act({quality:want,action:'improve'})};
 }
 document.addEventListener('click',e=>{if(SPEC&&!e.target.closest('#fin')){SPEC=null;foot()}});
