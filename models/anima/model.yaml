@@ -37,20 +37,25 @@ operations:
       width: "6.width"
       height: "6.height"
     params:
-      # Defaults are for Anima-Turbo. For the base or aesthetic model, also set
-      # steps to 30-50 and cfg to 4-5 (see guide.md, "Model versions").
+      # Defaults are Anima-Turbo 1.2b's author's own: 8 steps, cfg 1, euler, simple.
+      # Measured on an RTX 3070 against Turbo 1.1 (10 steps, er_sde): the same speed,
+      # a style LoRA takes a little better, and the character and instruct adapters
+      # work the same. It lights a sunset from behind (a castle came out as a
+      # silhouette); `anime coloring` brightens it (see guide.md). For the base or
+      # aesthetic model, also set steps to 30-50 and cfg to 4-5 (guide.md, "Model
+      # versions").
       model:
         slot: "1.unet_name"
-        default: anima-turbo-v1.1.safetensors
+        default: anima-turbo-v1.2b.safetensors
       steps:
         slot: "7.steps"
-        default: 10
+        default: 8
       cfg:
         slot: "7.cfg"
         default: 1.0
       sampler:
         slot: "7.sampler_name"
-        default: er_sde
+        default: euler
       scheduler:
         slot: "7.scheduler"
         default: simple

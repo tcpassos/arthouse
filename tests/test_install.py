@@ -205,7 +205,7 @@ def test_civitai_name_comes_from_content_disposition(tmp_path):
 
 # ----- model versions: same-family check, use_file, and renders that follow it -----
 
-DEFAULT_MODEL = "anima-turbo-v1.1.safetensors"
+DEFAULT_MODEL = "anima-turbo-v1.2b.safetensors"
 
 
 def _model(layout: dict[str, list[int]], payload: int = 4096) -> bytes:

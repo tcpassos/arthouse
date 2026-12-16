@@ -131,7 +131,7 @@ class FakeComfy:
     def __init__(self):
         self.submitted, self.uploaded = [], []
         self.types = None
-        self.files = ["anima-turbo-v1.1.safetensors",
+        self.files = ["anima-turbo-v1.2b.safetensors",
                       "anima-lllite-any-test-like-v2.safetensors"]
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
