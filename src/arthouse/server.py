@@ -51,6 +51,7 @@ from arthouse import (
     video,
     weights,
 )
+from arthouse import asking
 from arthouse import install as install_mod
 from arthouse import nodes as nodes_mod
 from arthouse.modelpkg import ModelPackage, PackageError, ParamSpec, list_packages, load_package
@@ -532,11 +533,18 @@ def _add_progress(summary: dict[str, Any], gen: Generation) -> None:
         summary["progress"] = line
 
 
+def _has_public_url() -> bool:
+    """Whether arthouse is served over HTTP with a public address, so pages can load
+    media and send files by URL."""
+    cfg = settings()
+    return cfg.transport == "http" and bool(cfg.public_url)
+
+
 def _image_url(path: str | None) -> str | None:
     """Where the user can open a saved image, when arthouse is served over HTTP with a
     public address. None otherwise: `image_path` is then the way to the file."""
     cfg = settings()
-    if not path or cfg.transport != "http" or not cfg.public_url:
+    if not path or not _has_public_url():
         return None
     return images.url_for(path, cfg.public_url, images.signing_key(cfg.http_token))
 
@@ -724,7 +732,81 @@ async def _video_lines() -> list[str]:
         return absent and ["", "## Video", *absent[1:]]
     return ["", "## Video", "These make video, with `run_workflow`:", *lines,
             *(["ComfyUI did not answer, so they may not be ready."] if states is None else []),
-            *absent]
+            *absent, *_recent_scene_lines()]
+
+
+def _recent_scene_lines(found: list[Any] | None = None) -> list[str]:
+    """The scenes changed last, so a chat that lost the thread finds the one it was on
+    (read it with get_scene)."""
+    from arthouse import scenes as scenes_mod
+    if found is None:
+        found = scenes_mod.recent(settings().data_dir)
+    if not found:
+        return []
+    def state(scene: Any) -> str:
+        if scene.queue or scene.running:
+            return "generating"
+        return "joined" if scene.result_id else "not all generated"
+    return ["Recent scenes (get_scene reads one): " + "; ".join(
+        f"{s.id} \"{s.title or 'untitled'}\" ({state(s)})" for s in found)]
+
+
+#: What a piece of a scene is registered as (arthouse.scene_server): a joined video, a
+#: block's clip.
+_SCENE_OPS = ("scene", "clip")
+
+
+def _scene_parts(found_scenes: list[Any] | None = None) -> dict[str, tuple[str, str]]:
+    """What each generation of the scenes changed last is in its scene, by generation id:
+    (the scene's id, what it is there): a block's take, the joined video, its improved
+    version. So a chat that finds a block among the generations plays or continues the
+    scene instead."""
+    from arthouse import finishing
+    from arthouse import scenes as scenes_mod
+    if found_scenes is None:
+        found_scenes = scenes_mod.recent(settings().data_dir, limit=10)
+    improved = finishing.results()
+    found: dict[str, tuple[str, str]] = {}
+    for scene in reversed(found_scenes):
+        name = f"scene {scene.id} \"{scene.title or 'untitled'}\""
+        order = {block.id: i for i, block in enumerate(scene.blocks, 1)}
+        one = len(scene.blocks) == 1
+        def where(block_id: str, order: dict[str, int] = order) -> str:
+            return f"block {order[block_id]}" if block_id in order else "a removed block"
+        def mark(gen_id: str, what: str, scene_id: str = scene.id) -> None:
+            found[gen_id] = (scene_id, what)
+            if improved.get(gen_id):
+                found[improved[gen_id]] = (scene_id, f"the improved version of {what}")
+        for block_id, takes in scene.takes.items():
+            for i, take in enumerate(takes):
+                picked = scene.picks.get(block_id, len(takes) - 1) == i
+                if one and block_id in order and picked:
+                    mark(take.clip_id, f"the video of {name} (one block; get_scene says "
+                                       "whether it is current)")
+                else:
+                    mark(take.clip_id, f"{where(block_id)} of {name}, not the whole video "
+                                       "(get_scene gives the scene's video)")
+                if take.generation_id != take.clip_id:
+                    cut = (f"what {where(block_id)} of {name} was cut from: its clip "
+                           f"is {take.clip_id}; get_scene gives the scene's video")
+                    found[take.generation_id] = (scene.id, cut)
+        for block_id, gen_id in scene.running.items():
+            found[gen_id] = (scene.id, f"{where(block_id)} of {name}, being generated")
+        if scene.result_id:
+            mark(scene.result_id, f"the joined video of {name} (get_scene says whether "
+                                  "it is current)")
+        if scene.final_source and scene.final_source not in found:
+            mark(scene.final_source, f"a video of {name}")
+    return found
+
+
+def _scene_part(gen_id: str) -> tuple[str, str] | None:
+    """`_scene_parts` for one generation; None also when the scenes cannot be read."""
+    try:
+        return _scene_parts().get(gen_id)
+    except Exception:  # a scene or finals file that cannot be read hides nothing
+        logger.exception("could not read the scenes")
+        return None
 
 
 def _example(pkg: ModelPackage, name: str) -> str:
@@ -770,7 +852,8 @@ async def _video_guide(pkg: ModelPackage) -> str:
                           "missing.", ""]
             continue
         lines += [f"Example: `{_example(pkg, name)}`"]
-        lines += [f"- {workflow_mod.describe(key, spec)}"
+        prefer = _preferred(pkg, name, {})
+        lines += [f"- {workflow_mod.describe(key, spec, prefer.get(key))}"
                   for key, spec in workflow_mod.inputs_of(pkg, name).items()
                   if key not in pkg.params]
         lines += [""]
@@ -1060,7 +1143,8 @@ _STOP = ("Still rendering, longer than expected. Tell the person it is still ren
 
 
 async def _workflow_report(gen: Generation, *, with_inputs: bool = False,
-                           first: bool = False, player: bool = False) -> list[Any]:
+                           first: bool = False, player: bool = False,
+                           extra: dict[str, Any] | None = None) -> list[Any]:
     """Tool result for a workflow run by `run_workflow`. `first` is the call that
     started it, which always sends the caller on to `get_generation`. `player` is
     whether the chat shows MCP App pages: a finished video then goes to `play_video`."""
@@ -1072,6 +1156,8 @@ async def _workflow_report(gen: Generation, *, with_inputs: bool = False,
         summary["size"] = gen.size
     if gen.notes:
         summary["notes"] = gen.notes
+    if extra:
+        summary.update(extra)
     if with_inputs:
         summary["prompt"] = gen.prompt
         summary["negative_prompt"] = gen.negative_prompt
@@ -1199,40 +1285,289 @@ def _asks_forms(ctx: Context | None) -> bool:
     return found is not None and (found.form is not None or found.url is None)
 
 
-def _choices_form(workflow: str | None = None, inputs: dict[str, Any] | None = None,
-                  ctx: Context | None = None) -> Elicit | None:
-    """Before a call that starts a video and leaves out what the package asks the
-    person (quality, pace), a form with those choices, when the client shows forms.
-    The answer reaches run_workflow as `choices`; None asks nothing."""
+def _lookup(gen_id: str) -> Generation | None:
+    return gen_mod.load_generation(settings().generations_dir, gen_id)
+
+
+def _preferred(pkg: ModelPackage, name: str, inputs: dict[str, Any]) -> dict[str, Any]:
+    """The values the package prefers for what a call that starts a video left out
+    (the pace `natural`). A call that continues a video keeps the video's own."""
+    draft = pkg.draft
+    if draft is None or not draft.prefer:
+        return {}
+    specs = workflow_mod.inputs_of(pkg, name)
+    if any(spec.type == "video" for spec in specs.values()):
+        return {}
+    return {key: value for key, value in draft.prefer.items()
+            if key in specs and key not in inputs
+            and value in [str(one) for one in specs[key].allowed or []]}
+
+
+def _checked(pkg: ModelPackage, name: str, inputs: dict[str, Any],
+             files: dict[str, list[str]] | None) -> tuple[dict[str, Any], list[str],
+                                                         dict[str, Any]]:
+    """`workflow.check` with the package's preferred values put in where they can
+    run: (values, notes, the preferred values used). Raises InputProblems."""
+    def run(given: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+        return workflow_mod.check(pkg, name, given, lookup=_lookup, recent=_recent_media,
+                                  files=files)
+    preferred = _preferred(pkg, name, inputs)
+    if preferred:
+        try:
+            values, notes = run({**inputs, **preferred})
+            return values, notes, preferred
+        except workflow_mod.InputProblems:
+            pass  # cannot run here (a single-file checkpoint, steps given): the default
+    values, notes = run(inputs)
+    return values, notes, {}
+
+
+def _source_of(pkg: ModelPackage, name: str, values: dict[str, Any]) -> Generation | None:
+    """The video a call continues, if it continues one."""
+    for key, spec in workflow_mod.inputs_of(pkg, name).items():
+        if spec.type == "video" and isinstance(values.get(key), str):
+            return _lookup(values[key])
+    return None
+
+
+def _apart(workflow: str, video: str) -> dict[str, Any]:
+    """The question a refused continuation of a scene's piece asked: a video apart from
+    the scene, continuing this one."""
+    return {"what": f"apart:{workflow}:{video}"}
+
+
+def _scene_video_in(pkg: ModelPackage, name: str,
+                    values: dict[str, Any]) -> tuple[str, str] | None:
+    """(the video, what it is) when this call continues a piece of a scene with the
+    workflow the scene's timeline continues with: the scene grows by a block instead."""
+    tl = pkg.timeline
+    if tl is None or name not in {tl.ops.continue_, tl.ops.continue_fallback} - {None}:
+        return None
+    for key, spec in workflow_mod.inputs_of(pkg, name).items():
+        video = values.get(key)
+        if spec.type != "video" or not isinstance(video, str):
+            continue
+        part = _scene_part(video)
+        if part is not None:
+            scene_id, what = part
+            return video, (f"{video} is {what}. To continue the scene, read it with "
+                           f'get_scene(scene_id="{scene_id}") and add a block after the '
+                           "last with scene_update, then render_scene: the scene joins it "
+                           "into its video.")
+        gen = _lookup(video)
+        if gen is not None and gen.operation in _SCENE_OPS:
+            return video, (f"{video} is a piece or an earlier version of a scene's video. "
+                           "To continue the scene, find it (list_generations lists the "
+                           "recent ones), read it with get_scene, add a block after the "
+                           "last with scene_update and render_scene.")
+    return None
+
+
+def _size_param_default(pkg: ModelPackage, key: str) -> Any:
+    """The draft's size: the default of the package's size input, wherever it is."""
+    if key in pkg.params:
+        return pkg.params[key].default
+    for name in pkg.workflows():
+        spec = workflow_mod.inputs_of(pkg, name).get(key)
+        if spec is not None and spec.default is not None:
+            return spec.default
+    tl = pkg.timeline
+    return tl.size_default if tl is not None and tl.size_param == key else None
+
+
+def _size_of(pkg: ModelPackage, name: str, values: dict[str, Any]) -> tuple[Any, Any]:
+    """(the size a call makes, the draft's size), going by the package's size input;
+    a call that continues a video (extend keeps its size) goes by what the first video
+    of the chain was made with."""
+    draft = pkg.draft
+    if draft is None or not draft.size_param:
+        return None, None
+    key = draft.size_param
+    base = _size_param_default(pkg, key)
+    if key in values:
+        return values[key], base
+    source = _source_of(pkg, name, values)
+    if source is None:
+        return None, base
+    root = _lookup(asking.chain_root(source.id, _lookup, _video_keys()))
+    for gen in (source, root):
+        if gen is not None and gen.params.get(key) is not None:
+            return gen.params[key], base
+    if key == "megapixels" and source.width and source.height:
+        # A picture is fitted to the megapixels in steps of 32 pixels: some room.
+        return round(source.width * source.height / 1e6 / 1.1, 3), base
+    return None, base
+
+
+def _request(pkg: ModelPackage, name: str, values: dict[str, Any],
+             ctx: Context | None) -> asking.Request:
+    """The person's request a call belongs to (their message in the chat; else the
+    chain of videos it continues, or a new one)."""
+    source = _source_of(pkg, name, values)
+    fallback = asking.chain_root(source.id, _lookup, _video_keys()) if source else \
+        "new:" + secrets.token_hex(6)
+    return asking.request_for(_request_headers(ctx), fallback)
+
+
+def _video_keys() -> tuple[str, ...]:
+    keys = {key for pkg, name in _workflows().values()
+            for key, spec in workflow_mod.inputs_of(pkg, name).items() if spec.type == "video"}
+    return tuple(sorted(keys)) or ("video",)
+
+
+def _judge(pkg: ModelPackage, name: str, values: dict[str, Any],
+           request: asking.Request) -> asking.Verdict:
+    cfg = settings()
+    size, base = _size_of(pkg, name, values)
+    draft = pkg.draft
+    judged = dict(values)
+    if draft is not None and draft.size_param and size is not None:
+        judged[draft.size_param] = size
+    return asking.judge(pkg, name, judged, default_size=base,
+                        already=asking.made(cfg.data_dir, request),
+                        draft_seconds=cfg.draft_seconds,
+                        entry=asking.entry_of(cfg.data_dir, request))
+
+
+def _minutes(pkg: ModelPackage, name: str, values: dict[str, Any]) -> int:
+    """About how many minutes a call takes, rounded so a form asks the same question
+    each time it is sent (5 minutes and more to the nearest 5)."""
+    from arthouse import scene_server  # imports this module
+    size, _ = _size_of(pkg, name, values)
+    source = _source_of(pkg, name, values)
+    seconds = asking.seconds_of(pkg, values) or (
+        source.duration_seconds if source and source.duration_seconds else 5.0)
+    pace_key = next(iter(pkg.draft.prefer), "motion") if pkg.draft else "motion"
+    try:
+        # From the typical times only: the same call asks the same question each time
+        # it is sent (a form answered for another question is thrown away).
+        found = scene_server._typical_seconds(pkg.name, name, seconds, size,
+                                              values.get(pace_key), history=False)
+    except (KeyError, TypeError, ValueError, OSError, PackageError):
+        found = None  # an estimate never stops a call
+    minutes = max(1, round((found or 0) / 60))
+    return minutes if minutes < 5 else 5 * round(minutes / 5)
+
+
+def _combos(pkg: ModelPackage, name: str, values: dict[str, Any],
+            inputs: dict[str, Any]) -> list[dict[str, Any]]:
+    """The other ways to make a call that starts a video, over the inputs the package
+    asks the person about (size, pace), each one able to run here."""
+    specs = workflow_mod.inputs_of(pkg, name)
+    if any(spec.type == "video" for spec in specs.values()):
+        return []
+    asked = [key for key, spec in specs.items() if spec.ask and spec.allowed]
+    if not asked:
+        return []
+    out: list[dict[str, Any]] = []
+    for combo in itertools.product(*[list(specs[k].allowed) for k in asked]):
+        chosen = dict(zip(asked, combo))
+        trial = {**{k: v for k, v in inputs.items() if k not in chosen}, **chosen}
+        try:
+            workflow_mod.check(pkg, name, trial, lookup=_lookup, recent=_recent_media)
+        except workflow_mod.InputProblems:
+            continue
+        out.append(chosen)
+    return out
+
+
+def _combo_key(combo: dict[str, Any]) -> str:
+    return "|".join(f"{k}={v}" for k, v in combo.items())
+
+
+def _combo_label(pkg: ModelPackage, name: str, combo: dict[str, Any],
+                 values: dict[str, Any]) -> str:
+    specs = workflow_mod.inputs_of(pkg, name)
+    parts = [(specs[k].labels or {}).get(str(v), f"{k} {v}").split(":")[0]
+             for k, v in combo.items()]
+    return f"{', '.join(parts)}: about {_minutes(pkg, name, {**values, **combo})} min"
+
+
+async def _choices_form(workflow: str | None = None, inputs: dict[str, Any] | None = None,
+                        ctx: Context | None = None) -> Elicit | None:
+    """Before a call that makes more than a draft (a larger size, more seconds in one
+    request than the draft's, an improved video), a form for the person's yes, when the
+    client shows forms: the call's way first, with the other ways that run here, each
+    with about how long it takes. The answer reaches run_workflow as `choices`; None
+    (a draft, or a call that would be refused anyway) asks nothing."""
     known = _workflows()
     if workflow not in known or not isinstance(inputs, dict) or not _asks_forms(ctx):
         return None
     pkg, name = known[workflow]
-    asked = workflow_mod.to_ask(pkg, name, inputs)
-    if not asked:
+    try:
+        values, _, _ = _checked(pkg, name, inputs, None)
+        if workflow_mod.missing(pkg, name, await _object_info(), values):
+            return None
+    except (workflow_mod.InputProblems, ComfyError, PackageError, ValueError, OSError):
+        return None  # refused or unreachable: run_workflow says why, with no form
+    request = _request(pkg, name, values, ctx)
+    in_scene = _scene_video_in(pkg, name, values)
+    if in_scene is not None and not asking.answered(
+            settings().data_dir, request, _apart(workflow, in_scene[0])):
+        return None  # refused first: a piece of a scene grows the scene instead
+    verdict = _judge(pkg, name, values, request)
+    if not verdict.asks:
         return None
-    specs = workflow_mod.inputs_of(pkg, name)
-    fields: dict[str, Any] = {}
-    for key, values in asked.items():
-        spec = specs[key]
-        labels = spec.labels or {}
-        fields[key] = (Literal[tuple(values)], Field(
-            default=str(spec.default) if str(spec.default) in values else values[0],
-            title=spec.ask,
-            json_schema_extra={"enumNames": [labels.get(one, one) for one in values]}))
-    return Elicit("How should this video be made?", create_model("VideoChoices", **fields))
+    why = "; ".join(verdict.reasons)
+    combos = _combos(pkg, name, values, inputs)
+    if combos:
+        specs = workflow_mod.inputs_of(pkg, name)
+        mine = {k: values.get(k, specs[k].default) for k in combos[0]}
+        fits = [c for c in combos
+                if not _judge(pkg, name, {**values, **c}, request).asks]
+        if fits:
+            keep = [mine] + [c for c in fits if c != mine]
+            keep += [c for c in combos if c not in keep]
+            keep = keep[:4]
+            keys = [_combo_key(c) for c in keep]
+            labels = [_combo_label(pkg, name, c, values) for c in keep]
+            model = create_model("VideoChoice", how=(Literal[tuple(keys)], Field(
+                default=keys[0], title="How should it be made?",
+                json_schema_extra={"enumNames": labels})))
+            return Elicit(f"This video needs your yes: {why}.", model)
+    minutes = _minutes(pkg, name, values)
+    model = create_model("VideoYes", go=(bool, Field(
+        default=True, title=f"Make it (about {minutes} min)")))
+    return Elicit(f"This video needs your yes: {why}.", model)
 
 
 #: What run_workflow says when the person closed the form without choosing.
-_NO_CHOICE = ("The person closed the form without choosing, so nothing ran. Ask them "
-              "in words, or send the call again with those values in `inputs` (it then "
-              "runs without the form).")
+_NO_CHOICE = ("The person closed the form without choosing, so nothing ran. Ask them in "
+              "words what they want instead; do not send the call again as it was.")
+
+#: What run_workflow says when a call needs the person's yes and there is no form.
+_ASK_FIRST = ("Nothing ran: this needs the person's yes first. Ask them `ask_user`, in "
+              "their language, and stop. Only when they say yes in their next message, "
+              "send the same call again with `user_confirmed` set to their words.")
+
+
+def _draft_line(pkg: ModelPackage, name: str, values: dict[str, Any],
+                inputs: dict[str, Any], preferred: dict[str, Any]) -> str | None:
+    """One line on what a draft was made with and the larger choice, for a call that
+    left the size out."""
+    draft = pkg.draft
+    specs = workflow_mod.inputs_of(pkg, name)
+    if draft is None or not draft.size_param or draft.size_param not in specs \
+            or draft.size_param in inputs:
+        return None
+    larger = [str(v) for v in specs[draft.size_param].allowed or []
+              if str(v) != str(values.get(draft.size_param))]
+    made = ", ".join(f"{key} {values[key]}" for key, spec in specs.items()
+                     if spec.ask and key in values)
+    if not made:
+        return None
+    line = f"Made as a draft ({made})."
+    if larger:
+        line += (f" {draft.size_param} {larger[-1]} has more detail and takes several "
+                 "times as long; mention it once.")
+    return line
 
 
 @mcp.tool(structured_output=False)
 @_reports_progress
 async def run_workflow(workflow: str | None = None,
                        inputs: dict[str, Any] | None = None,
+                       user_confirmed: str | None = None,
                        choices: Annotated[
                            AcceptedElicitation | DeclinedElicitation | CancelledElicitation
                            | None, Resolve(_choices_form)] = None,
@@ -1243,11 +1578,14 @@ async def run_workflow(workflow: str | None = None,
         workflow: The name as get_guide lists it, e.g. "wan22.image_to_video".
         inputs: Everything the workflow takes, by name, in one flat object: the
             prompt, the generation_id of the image or video it starts from, and any
-            value the guide lists.
+            value the guide lists. Leave out size and pace unless the user said them.
+        user_confirmed: Only after a result with `ask_user`, or a refusal that says to:
+            the user's own words saying yes, from their next message.
 
     Returns a JSON summary with the generation_id and where the video is. A slow run
     comes back as "running": collect it with get_generation, never run it again. A
-    refusal lists every problem and, in `send`, the corrected call: send that.
+    refusal lists every problem and, in `send`, the corrected call: send that. With
+    `ask_user`, ask the user and stop.
     """
     cfg = settings()
     deadline = time.monotonic() + cfg.render_wait
@@ -1261,24 +1599,28 @@ async def run_workflow(workflow: str | None = None,
         return [json.dumps({"status": "not_run", "reason": _NO_CHOICE}, indent=2)]
     chosen = choices.data.model_dump() if isinstance(choices, AcceptedElicitation) \
         and choices.data is not None else {}
-    if chosen and isinstance(inputs, dict):
+    if chosen.get("go") is False:
+        return [json.dumps({"status": "not_run", "reason": _NO_CHOICE}, indent=2)]
+    picked: dict[str, str] = {}
+    if isinstance(chosen.get("how"), str):
+        picked = dict(part.split("=", 1) for part in chosen["how"].split("|") if "=" in part)
+    if picked and isinstance(inputs, dict):
         specs = workflow_mod.inputs_of(pkg, name)
         inputs = {**inputs, **{key: int(value) if specs[key].type == "int" else value
-                               for key, value in chosen.items()}}
+                               for key, value in picked.items() if key in specs}}
     if inputs is None:
+        prefer = _preferred(pkg, name, {})
         return _refuse([f"put everything {workflow} takes inside `inputs`. Its inputs: "
-                        + "; ".join(workflow_mod.describe(key, spec) for key, spec
-                                    in workflow_mod.inputs_of(pkg, name).items())])
+                        + "; ".join(workflow_mod.describe(key, spec, prefer.get(key))
+                                    for key, spec in workflow_mod.inputs_of(pkg, name).items())])
     client = _client()
     try:
         info = await _object_info(client)
     except ComfyError as exc:
         return _fail(exc)
     try:
-        values, notes = workflow_mod.check(
-            pkg, name, inputs,
-            lookup=lambda gid: gen_mod.load_generation(cfg.generations_dir, gid),
-            recent=_recent_media, files=workflow_mod.offered(pkg, info))
+        values, notes, preferred = _checked(pkg, name, inputs,
+                                            workflow_mod.offered(pkg, info))
     except workflow_mod.InputProblems as exc:
         return _refuse(exc.problems, exc.send)
     try:
@@ -1291,18 +1633,77 @@ async def run_workflow(workflow: str | None = None,
                            and _install_unavailable() is None)
             return _refuse(_lacking_lines(pkg, workflow, lacking),
                            install=pkg.name if installable else None)
-        notes += _trigger_notes(pkg, values, values.get("prompt"))
         if chosen:
-            notes.insert(0, "the person chose in the form: " + ", ".join(
-                f"{key} {value}" for key, value in chosen.items()))
-        gen = await workflow_mod.start(client, pkg, name, cfg.generations_dir,
-                                       values=values, media=media, notes=notes)
+            notes.insert(0, "the person said yes in the form" + (
+                ": " + ", ".join(f"{k} {v}" for k, v in picked.items()) if picked else ""))
+        notes += _trigger_notes(pkg, values, values.get("prompt"))
+        request = _request(pkg, name, values, ctx)
+        source = _source_of(pkg, name, values)
+        what = f"run_workflow:{workflow}:{source.id if source else ''}"
+        words = (user_confirmed or "").strip()
+        in_scene = _scene_video_in(pkg, name, values)
+        with asking.lock():
+            if not words:
+                asking.forget_unanswered(cfg.data_dir, request)
+            if in_scene is not None:
+                # A video apart from the scene only on the person's yes to that, from
+                # a later message than the one this refusal answers.
+                apart = _apart(workflow, in_scene[0])
+                if words and asking.answered(cfg.data_dir, request, apart):
+                    notes.insert(0, "the person asked for a video apart from the scene")
+                else:
+                    asking.note_refusal(cfg.data_dir, request, apart)
+                    return _refuse([in_scene[1] + (
+                        " Only if the user asks for a separate video that continues "
+                        "this piece: ask them, and stop; with their yes in their next "
+                        "message, call again with `user_confirmed` set to their words.")])
+            verdict = _judge(pkg, name, values, request)
+            if verdict.asks:
+                if chosen:
+                    asking.approve(cfg.data_dir, request, verdict, "form", what)
+                elif words and not _asks_forms(ctx) and asking.answered(
+                        cfg.data_dir, request, asking.asked_of(what, verdict)):
+                    asking.approve(cfg.data_dir, request, verdict, "words", what)
+                    notes.insert(0, f"the person said yes: {words[:200]!r}")
+                else:
+                    asking.note_refusal(cfg.data_dir, request, asking.asked_of(what, verdict))
+                    minutes = _minutes(pkg, name, values)
+                    return [json.dumps({
+                        "status": "needs_yes",
+                        "ask_user": (f"This video needs a yes first: "
+                                     f"{'; '.join(verdict.reasons)}. It takes about "
+                                     f"{minutes} min. Make it?"),
+                        "next": _ASK_FIRST}, ensure_ascii=False, indent=2)]
+            # Counted before it starts, so a second call of the request sees it.
+            asking.record(cfg.data_dir, request, verdict.seconds)
+            if in_scene is not None:  # the yes to a separate video is used up
+                asking.forget_refusal(cfg.data_dir, request, _apart(workflow, in_scene[0]))
+        if preferred:
+            notes.append("the server's draft choice: " + ", ".join(
+                f"{k} {v}" for k, v in preferred.items()))
+        try:
+            gen = await workflow_mod.start(client, pkg, name, cfg.generations_dir,
+                                           values=values, media=media, notes=notes)
+        except BaseException:
+            asking.record(cfg.data_dir, request, -verdict.seconds)
+            raise
+        if request.key.startswith("chain:new:"):
+            # A new video without a message id: the chain is named by its first video.
+            new, request = request, asking.Request(f"chain:{gen.id}")
+            asking.move(cfg.data_dir, new, request)
         gen = await _finish_workflow_noting(
             client, gen, cfg.generations_dir, cfg.images_dir,
             timeout=max(0.0, deadline - time.monotonic()), op=pkg.workflows()[name])
+        if gen.status == "failed":
+            asking.record(cfg.data_dir, request, -verdict.seconds)  # nothing was made
     except (ComfyError, PackageError, RenderInputError, ValueError, OSError) as exc:
         return _fail(exc)
-    return await _workflow_report(gen, first=True, player=_shows_pages(ctx))
+    # Said once a request: on its first video, not on each one after.
+    first = verdict.total <= verdict.seconds + 1e-9
+    line = None if verdict.asks or not first else \
+        _draft_line(pkg, name, values, inputs, preferred)
+    return await _workflow_report(gen, first=True, player=_shows_pages(ctx),
+                                  extra={"draft": line} if line else None)
 
 
 @mcp.tool(structured_output=False)
@@ -2469,15 +2870,17 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
     if not listed:
         report["next"] = "ComfyUI does not list it yet; call list_library in a moment."
     elif video and entry.insert is None:
-        report["next"] = (f'Call use_file(kind="{kind}", name="{done.name}", '
-                          f'package="{pkg.name}") when the person wants it as the '
-                          "checkpoint in use: it brings the values its page suggests.")
+        report["next"] = ("Installed; nothing else to do now, and do not switch to it. "
+                          "Only if the person asked for it to be the checkpoint in use: "
+                          f'use_file(kind="{kind}", name="{done.name}", '
+                          f'package="{pkg.name}"), which brings the values its page suggests.')
     elif video:
         report["next"] = (f'Pass {{"name": "{done.name}"}} in `{entry.param}` of a '
                           f"{pkg.name} workflow.")
     elif entry.insert is None:
-        report["next"] = (f"Call use_file(kind=\"{kind}\", name=\"{done.name}\") if the user "
-                          "wants every render to use it.")
+        report["next"] = ("Installed; nothing else to do now, and do not switch to it. "
+                          "Only if the person asked for every render to use it: "
+                          f'use_file(kind="{kind}", name="{done.name}").')
     else:
         report["next"] = f"Pass \"{done.name}\" in params.{entry.param}."
     return json.dumps(report, ensure_ascii=False, indent=2)
@@ -3136,9 +3539,29 @@ def list_generations(query: str | None = None, limit: int = 20) -> str:
             url = _image_url(item.get(f"{kind}_path"))
             if url:
                 item[f"{kind}_url"] = url
+    from arthouse import scenes as scenes_mod
+    try:
+        recent = scenes_mod.recent(settings().data_dir, limit=10)
+        parts = _scene_parts(recent)
+    except Exception:  # a scene or finals file that cannot be read hides nothing
+        logger.exception("could not read the scenes for list_generations")
+        recent, parts = [], {}
+    for item in page:
+        part = parts.get(item["generation_id"])
+        if part:
+            item["part_of"] = part[1]
+        elif item.get("operation") in _SCENE_OPS:
+            item["part_of"] = ("a piece or an earlier version of a scene's video: get_scene "
+                               "gives the scene's video")
     report: dict[str, Any] = {"count": total, "truncated": total > len(page), "generations": page}
+    lines = _recent_scene_lines(recent[:3])
+    if lines:
+        report["recent_scenes"] = lines[0]
     if not page:
         report["next"] = "No generation matches."
+    elif any("part_of" in item for item in page):
+        report["next"] = ("An item with `part_of` belongs to a scene: to show or continue "
+                          "the scene, read it with get_scene and use the video it gives.")
     return json.dumps(report, ensure_ascii=False, indent=2)
 
 
@@ -4063,7 +4486,7 @@ async def ask_for_image(package: str | None = None,
         del _open_imports[next(iter(_open_imports))]
     _open_imports[import_id] = (model, area)
     save_url = None
-    if cfg.transport == "http" and cfg.public_url:
+    if _has_public_url():
         name = f"{import_id}.png"
         save_url = f"{cfg.public_url}{images.PREFIX}{name}?key={uploads.open(name)}"
     config = mcp_canvas.canvas_config(

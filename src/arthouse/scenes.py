@@ -127,9 +127,20 @@ class Scene(BaseModel):
     join_error: str | None = None
     #: What the join that failed was made from: it is not tried again by itself.
     join_error_key: str | None = None
+    #: The video the editor last started improving (arthouse.finishing), so it can
+    #: still be shown and stopped after the scene changes.
+    final_source: str | None = None
+    #: The quality the person chose for the scene's video in the editor
+    #: ({"sharper", "smoother"}, see arthouse.finishing), and whether the video is
+    #: improved so by itself once the blocks are generated and joined (set by Generate).
+    quality: dict[str, bool] = Field(default_factory=dict)
+    improve_after: bool = False
     #: The version the assistant last read, and the last version the page wrote.
     agent_seen: int = 0
     user_version: int = 0
+    #: What the person agreed to generate (pressing Generate in the editor, or a yes in
+    #: words): {"size", "seconds" still to make, "at"}. See arthouse.asking.
+    approval: dict[str, float] = Field(default_factory=dict)
     created_at: float = Field(default_factory=time.time)
 
 
@@ -157,6 +168,28 @@ def load(data_dir: Path, scene_id: str) -> Scene:
         raise SceneError(f"no scene '{scene_id}'") from None
     except (ValidationError, ValueError, OSError) as exc:
         raise SceneError(f"scene '{scene_id}' could not be read: {exc}") from None
+
+
+def recent(data_dir: Path, limit: int = 3) -> list[Scene]:
+    """The scenes changed last, newest first; one that cannot be read is skipped."""
+    folder = data_dir / FOLDER
+    if not folder.is_dir():
+        return []
+    def changed(path: Path) -> float:
+        try:
+            return path.stat().st_mtime
+        except OSError:  # removed meanwhile
+            return 0.0
+    paths = sorted(folder.glob("*.json"), key=changed, reverse=True)
+    found: list[Scene] = []
+    for path in paths:
+        try:
+            found.append(Scene.model_validate_json(path.read_text(encoding="utf-8")))
+        except (ValidationError, ValueError, OSError):
+            continue
+        if len(found) >= limit:
+            break
+    return found
 
 
 def save(data_dir: Path, scene: Scene) -> None:

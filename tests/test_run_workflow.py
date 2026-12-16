@@ -309,23 +309,33 @@ async def test_comfyui_silent_after_taking_the_job_keeps_it_running(comfy):
 PACE = MANIFEST.replace(
     "      seconds: {slot: \"7.value\", default: 5, min: 1, max: 5, help: Up to 5 seconds a call.}\n",
     "      seconds: {slot: \"7.value\", default: 5, min: 1, max: 5, help: Up to 5 seconds a call.}\n"
+    "      quality:\n"
+    "        slot: \"4.size\"\n"
+    "        default: 480\n"
+    "        allowed: [480, 720]\n"
+    "        ask: Quality\n"
+    "        labels: {\"480\": \"480: a draft\", \"720\": \"720: more detail\"}\n"
     "      pace:\n"
     "        default: fast\n"
     "        allowed: [fast, natural]\n"
     "        ask: Pace\n"
     "        labels: {fast: Fast, natural: Natural pace}\n"
-    "        sets: {natural: {slots: {\"5.steps\": 8}}}\n")
+    "        sets: {natural: {slots: {\"5.steps\": 8}}}\n").replace(
+    "operations:\n", "draft:\n  size_param: quality\n  prefer: {pace: natural}\noperations:\n", 1)
 
 
 @pytest.fixture
 def paced(comfy):
     root = server.settings().models_dir / "clips"
     (root / "model.yaml").write_text(PACE, encoding="utf-8")
+    graph = json.loads(json.dumps(I2V))
+    graph["4"]["inputs"]["size"] = 480
+    (root / "i2v.json").write_text(json.dumps(graph), encoding="utf-8")
     server._packages = None
     return comfy
 
 
-async def _call(inputs, answer=None) -> tuple[dict, list]:
+async def _call(inputs, answer=None, **more) -> tuple[dict, list]:
     """run_workflow through an MCP client; `answer` is what the person does with the
     form (an ElicitResult), None for a client that shows no forms."""
     from mcp.client.client import Client
@@ -337,37 +347,104 @@ async def _call(inputs, answer=None) -> tuple[dict, list]:
 
     async with Client(server.mcp, **({"elicitation_callback": form} if answer else {})) as client:
         result = await client.call_tool("run_workflow", {"workflow": "clips.image_to_video",
-                                                         "inputs": inputs})
+                                                         "inputs": inputs, **more})
     return json.loads(result.content[0].text), asked
 
 
-async def test_a_call_that_starts_a_video_asks_first_and_runs_the_choice(paced):
+async def test_a_draft_runs_at_the_preferred_pace_without_asking(paced):
     from mcp.types import ElicitResult
-    image = _media()
-    out, asked = await _call({"prompt": "the fox turns", "image": image},
-                             ElicitResult(action="accept", content={"pace": "natural"}))
-    field = asked[0]["properties"]["pace"]
-    assert field["enum"] == ["fast", "natural"] and field["enumNames"] == ["Fast", "Natural pace"]
-    assert field["title"] == "Pace" and field["default"] == "fast"
-    assert out["status"] == "done" and out["params"]["pace"] == "natural"
+    out, asked = await _call({"prompt": "the fox turns", "image": _media()},
+                             ElicitResult(action="accept", content={"go": True}))
+    assert asked == [] and out["status"] == "done"
+    assert out["params"]["pace"] == "natural" and out["params"]["quality"] == 480
     assert paced.graphs[0]["5"]["inputs"]["steps"] == 8
-    assert paced.graphs[0]["4"]["inputs"]["steps"] == 4
+    assert "Made as a draft (quality 480, pace natural)" in out["draft"]
+    assert any("draft choice: pace natural" in n for n in out["notes"])
+
+
+async def test_the_pace_the_call_gives_or_one_that_cannot_run_stays(paced):
+    out, _ = await _call({"prompt": "the fox turns", "image": _media(), "pace": "fast"})
+    assert out["params"]["pace"] == "fast"
+    # steps given: natural would set them itself, so the call runs at its default.
+    out, _ = await _call({"prompt": "the fox turns", "image": _media(), "steps": 6})
+    assert out["status"] == "done" and out["params"]["pace"] == "fast"
+    assert [g["5"]["inputs"]["steps"] for g in paced.graphs] == [4, 6]
+
+
+async def test_more_than_a_draft_asks_in_a_form_with_the_ways_that_run(paced):
+    from mcp.types import ElicitResult
+    out, asked = await _call({"prompt": "the fox turns", "image": _media(), "quality": 720},
+                             ElicitResult(action="accept",
+                                          content={"how": "quality=480|pace=natural"}))
+    field = asked[0]["properties"]["how"]
+    assert field["default"] == "quality=720|pace=natural"
+    assert field["enum"][0] == "quality=720|pace=natural"
+    assert "quality=480|pace=natural" in field["enum"] and len(field["enum"]) == 4
+    assert all("min" in label for label in field["enumNames"])
+    assert out["status"] == "done" and out["params"]["quality"] == 480
+    assert any("said yes in the form" in n for n in out["notes"])
+
+
+async def test_a_yes_in_the_form_runs_what_was_asked(paced):
+    from mcp.types import ElicitResult
+    out, asked = await _call({"prompt": "the fox turns", "image": _media(), "quality": 720},
+                             ElicitResult(action="accept",
+                                          content={"how": "quality=720|pace=natural"}))
+    assert asked and out["status"] == "done" and out["params"]["quality"] == 720
+    assert paced.graphs[0]["4"]["inputs"]["size"] == 720
 
 
 async def test_a_closed_form_runs_nothing(paced):
     from mcp.types import ElicitResult
     for action in ("decline", "cancel"):
-        out, asked = await _call({"prompt": "the fox turns", "image": _media()},
-                                 ElicitResult(action=action))
-        assert asked and out["status"] == "not_run" and "inputs" in out["reason"]
+        out, asked = await _call({"prompt": "the fox turns", "image": _media(),
+                                  "quality": 720}, ElicitResult(action=action))
+        assert asked and out["status"] == "not_run" and "do not send" in out["reason"]
     assert paced.graphs == []
 
 
-async def test_no_form_when_the_value_is_given_or_the_client_shows_none(paced):
+async def test_without_forms_it_asks_in_words_and_takes_the_yes(paced):
+    inputs = {"prompt": "the fox turns", "image": _media(), "quality": 720}
+    out, _ = await _call(inputs)
+    assert out["status"] == "needs_yes" and "send" not in out
+    assert "ask_user" in out and "720" in out["ask_user"] and "user_confirmed" in out["next"]
+    assert paced.graphs == []
+    out, _ = await _call(inputs, user_confirmed="sim, pode fazer em 720")
+    assert out["status"] == "done" and out["params"]["quality"] == 720
+    assert any("sim, pode fazer em 720" in n for n in out["notes"])
+
+
+async def test_a_yes_in_words_is_not_taken_where_forms_are_shown(paced):
     from mcp.types import ElicitResult
-    out, asked = await _call({"prompt": "the fox turns", "image": _media(), "pace": "fast"},
-                             ElicitResult(action="accept", content={"pace": "natural"}))
-    assert asked == [] and out["params"]["pace"] == "fast"
-    out, asked = await _call({"prompt": "the fox turns", "image": _media()})
-    assert out["status"] == "done" and out["params"]["pace"] == "fast"
-    assert [g["5"]["inputs"]["steps"] for g in paced.graphs] == [4, 4]
+    out, asked = await _call({"prompt": "the fox turns", "image": _media(), "quality": 720},
+                             ElicitResult(action="decline"), user_confirmed="yes")
+    assert asked and out["status"] == "not_run" and paced.graphs == []
+
+
+async def test_the_form_tells_each_way_its_own_time(paced):
+    from mcp.types import ElicitResult
+    _, asked = await _call({"prompt": "the fox turns", "image": _media(), "quality": 720},
+                           ElicitResult(action="decline"))
+    names = asked[0]["properties"]["how"]["enumNames"]
+    minutes = [int(n.split("about ")[1].split(" min")[0]) for n in names]
+    assert len(set(minutes)) > 1, names
+
+
+async def test_continuing_a_larger_video_asks_by_the_size_it_was_made_at(paced):
+    from arthouse.render import generate
+    video = _media(".mp4")
+    gen = generate.load_generation(server.settings().generations_dir, video)
+    gen.params = {"quality": 720}
+    generate.save_generation(server.settings().generations_dir, gen)
+    out = json.loads((await server.run_workflow("clips.smooth", {"video": video}))[0])
+    assert out["status"] == "needs_yes" and "720" in out["ask_user"]
+    gen.params = {"quality": 480}
+    generate.save_generation(server.settings().generations_dir, gen)
+    out = json.loads((await server.run_workflow("clips.smooth", {"video": video}))[0])
+    assert out["status"] == "done"
+
+
+async def test_a_yes_in_words_without_the_question_is_not_taken(paced):
+    out, _ = await _call({"prompt": "the fox turns", "image": _media(), "quality": 720},
+                         user_confirmed="yes")
+    assert out["status"] == "needs_yes" and paced.graphs == []

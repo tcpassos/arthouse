@@ -12,13 +12,15 @@ its last frame, large. Judge the clip by it, and say so when something cannot be
 told from still frames.
 
 ## Which way
-- **One clip** (up to 5 s on Wan, 10 s on LTX), also one that goes from a start image
-  to an end image: "The loop" below, one `run_workflow`.
-- **Longer, from a video already made** ("go on", "make it longer"): the workflow that
-  continues a video ("The loop", point 5).
-- **Longer than one clip and planned** (a start and an end, a story in several shots,
-  the user's own clips to edit): "A scene of several clips", when `get_guide` says the
-  package makes scenes. Otherwise make the first clip and continue it.
+- **One clip** (up to 5 s on Wan, 10 s on LTX), also from a start image to an end
+  image or a loop: one `run_workflow` ("The loop" below).
+- **Longer than one clip** ("10 s of her reading"): a scene, when `get_guide` says
+  the package makes scenes ("A scene" below). Otherwise one clip, then continue it.
+- **"Go on" on a clip already made**: the workflow that continues a video (point 5).
+- **Cut or join finished videos**: `video.trim` / `video.join`.
+- **Sharper or smoother**: `improve_video` with the video's id (a clip, a continued
+  video, a scene's joined video) and `sharper` (a larger picture) and/or `smoother`
+  (twice the frames a second), either or both. It asks the user first.
 
 Who is in the video and where comes from its first image (or, with `text_to_video`,
 from the prompt). Do not look for a LoRA of a
@@ -45,11 +47,13 @@ the video model goes on it as "Other files for the model" says.
    Do not write "slowly" or "slow" unless the user wants slow motion: in a test
    they cut the clip's motion about in half.
 3. **Run it** with `run_workflow`: the workflow's name, and everything it takes
-   inside `inputs`. When the guide lists choices for the person (quality, pace),
-   leave out the ones the user did not state: where the chat can show a form,
-   the call asks them there first. If the result says `not_run`, the user closed
-   that form: ask in words. If its notes do not say the person chose in the form,
-   the defaults ran: name the other choices when you show the clip.
+   inside `inputs`. Leave out size and pace unless the user said them: the server
+   makes a draft and says so in `draft`; mention the larger choice once. More than a
+   draft (720, more seconds in one request than a draft's, 10 by default, an improved
+   video) waits for the user's yes: where the chat shows forms they answer
+   there, and `not_run` means they closed it (ask in words what they want). `needs_yes` with `ask_user`: ask it and
+   stop; only when they say yes, send the same call with `user_confirmed` (their
+   words).
 4. **Show the clip before going on.** When the result's `next` says to call
    `play_video`, call it: the chat shows the video with a player. Otherwise give the
    user the link or the path. Add one line on what the contact sheet shows, and wait
@@ -59,48 +63,24 @@ the video model goes on it as "Other files for the model" says.
    each result is the whole video so far.
 
 ## A scene of several clips
-When the user wants a video longer than one clip, a story in several shots, or to
-edit a sequence (reorder, cut, retime, put their own videos in), use a scene. Only a
-package that `get_guide` says makes scenes can.
-1. **Images first.** Make the image each shot starts from, all at the same size. A
-   shot after a cut (another place or framing): follow "The same character or place
-   again" of the generate-image skill. Within one continuous shot, prefer no image
-   after the first: the next block continues the motion. Give it an image only when
-   the shot must arrive somewhere precise; make that one with `edit` (instruct, when
-   `get_guide` lists it) from the first frame, and know that it keeps the place but
-   moves a pose, a gaze or an object little. Show the images and agree on them before
-   the scene.
-2. **Lay it out** with `plan_scene`: `model` (the package), and the blocks in order.
-   A block to generate has a `prompt`, whole `seconds`, and usually a `start` image;
-   `id` and `kind` can be left out for new blocks.
-   - Blocks are joined by default (`joined` true): one continuous shot, where a
-     block ends exactly on the next block's `start` image. For separate shots, give
-     every block after the first `joined: false` (a cut).
-   - A joined block with no `start` continues the motion of the clip before it. On a
-     package without text-to-video it must be joined to a block before.
-   - `end` is for a block that must arrive at an image that does not start the next
-     block. Do not give `end` when the next joined block has a `start`: it would cut
-     that seam.
-   - A finished video goes in as `{kind: "video", media}`.
-   - Put what all shots share (look, light) in `style`, not in each prompt.
-   - The scene's `motion` is its pace: leave it out (natural, the draft default) unless
-     the user wants it quick ("fast"). `loras` go on every block; `size` 720 only when
-     the user asks for it. A block may set its own `motion`, `seed`, or `end_match:
-     "similar"` (ends near its end image, not on it).
-   - `plan_scene` says what it changed (seconds out of range, an end image the model
-     cannot take) in `changed`, and each block's `plan` says how it will be made;
-     read them and fix the layout if it is not what you meant.
-3. **The editor is on screen** when the result says so. The user reorders, retimes,
-   swaps images and generates there. Say in one sentence what you laid out and how
-   long generating takes (`estimate_seconds`). Do not call `render_scene` unless they
-   ask you to.
+Only a package that `get_guide` says makes scenes.
+1. **The first image.** Use the user's, or make it with the generate-image skill.
+2. **One continuous shot** (the usual case): `plan_scene` with `model`, `seconds`,
+   `start` (that image's id), `beats` (one short sentence per moment, in order) and
+   `end` only if it must end on an image. The server lays out the blocks. When the
+   result has `missing`, write what happens in those blocks and send `scene_update`.
+   Several shots (cuts), or the user's own videos: `blocks` instead, as the
+   `plan_scene` description says; make each shot's image first, all one size.
+3. **The editor is on screen** when the result says so: the user reorders, retimes
+   and generates there. Say in one sentence what you laid out and how long it takes
+   (`estimate_seconds`). Call `render_scene` only when they ask; a result with
+   `ask_user` or a `next` saying to use the editor: tell them and stop.
 4. **Before you change or discuss a scene**, call `get_scene`: the user may have
    changed it. Change it with `scene_update`, with the `version` you read and all
-   the blocks; keep the ids of the blocks you keep, so their clips stay.
-5. **Generating** goes block by block in the background, and the blocks are joined
-   into one video by themselves at the end. Never wait for it or call `get_scene` in
-   a loop; the editor shows progress. When the user comes back, `get_scene` says in
-   `next` what to do: play the video, or say what is still running or failed.
+   the blocks, keeping their ids. Lost the scene? `get_guide` lists recent ones.
+5. **Generating** goes on in the background and the blocks are joined by themselves.
+   Never wait or call `get_scene` in a loop. When the user comes back, do what
+   `get_scene` says in `next`.
 
 ## What comes back
 - `"running"`: the clip is still being made. Call `get_generation` with that id.

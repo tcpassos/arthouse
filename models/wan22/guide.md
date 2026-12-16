@@ -1,42 +1,29 @@
 # Wan 2.2: writing a clip
 
 ## How a video is made
-1. Start from an image: one made with `render`, or brought in with `import_image`.
-2. Run `wan22.image_to_video` with that image's `generation_id` and a prompt. It
-   makes up to 5 seconds.
-3. Show the person the clip before going on.
-4. For a longer video, run `wan22.extend` on the result, with a prompt for what
-   happens next. It returns the whole video. To go on, always pass the newest id.
+- One clip (up to 5 s): `wan22.image_to_video` with the image's `generation_id` and
+  a prompt. Show it before going on.
+- Longer than one clip: a scene, `plan_scene` with `seconds`, `start` and `beats`.
+- "Go on" on a clip already made: `wan22.extend_svi` (else `wan22.extend`) on the
+  newest result; it returns the whole video.
 
-The clip keeps the image's proportions. A call takes about a minute and a half for
-5 seconds: a result that comes back "running" is collected with `get_generation`.
-The same inputs with the same seed return the same clip at once.
-
-## Size and frames a second
-`resolution` is 480 (the default) or 720. 480 is for trying a prompt; 720 gives the
-clip real detail that an upscale later does not have to invent, and takes about
-2.3 times as long. For a final clip make it at 720 rather than upscaling a 480 one:
-find the prompt at 480, then run it again at 720.
-
-`motion` is fast (the default; clips move a little slowly) or natural (a natural
-pace, about 3 times as long). Where the chat shows forms, a call that leaves
-`resolution` or `motion` out asks the person first. `extend` and `extend_svi` keep
-the size and the `motion` of the video they continue.
+Leave `resolution` and `motion` out unless the person said them: the server makes a
+draft (480, natural pace) and says what it made. 720 has more detail and takes about
+2.3 times as long; it waits for the person's yes, as does more video in one request
+than a draft (10 s unless set otherwise). A result "running" is collected with `get_generation`. The same inputs
+and seed return the same clip at once. `extend` and `extend_svi` keep the size and
+pace of the video they continue.
 
 A clip is always 16 frames a second: Wan was trained that way, and asking it for
 more frames only makes it repeat itself. For smoother motion, run
-`video.interpolate` at the end (see that guide). For 1080p, make the clip at
-720 and run `video.upscale` with `scale` 1.5.
+`video.interpolate` at the end (see that guide). To make an approved
+draft sharper (upscale 1.5) or smoother (twice the frames): `improve_video`; it
+keeps the motion.
+Remake at 720 only when the person asks for 720 (the motion changes).
 
-Each `extend` drifts a little from the first image: colours get warmer and details
-change. After two or three, tell the person, and offer to start a new clip from a
-fresh image instead.
-
-`wan22.extend_svi` continues a video the same way, but holds on to how its first
-frame looks, so many clips in a row keep their faces and colours. Use it for a
-video longer than three clips, when `get_guide` lists it as ready. Where the clips
-meet a quarter second is shared (look at the contact sheet there), so each call
-adds a little less.
+`extend_svi` holds on to how the first frame looks, so faces and colours keep;
+plain `extend` drifts warmer after two or three. Where clips meet a quarter second
+is shared, so each call adds a little less.
 
 ## A loop, or a clip between two images
 `wan22.loop` starts and ends on the same image, to play over and over (3 to 5 s).

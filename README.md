@@ -234,6 +234,7 @@ All through environment variables.
 | `ARTHOUSE_MODELS_DIR` | `<repo>/models` | Where model packages live |
 | `ARTHOUSE_DATA_DIR` | see meaning | Where images and generation records are written. Unset (or left as an unreplaced `${...}`, as Cursor does with `${CLAUDE_PLUGIN_DATA}`): `<repo>/data` when that folder exists, otherwise the user's own folder (`%LOCALAPPDATA%\arthouse` on Windows, `~/Library/Application Support/arthouse` on macOS, `~/.local/share/arthouse` elsewhere) |
 | `ARTHOUSE_RENDER_WAIT` | `100` | Seconds one tool call waits before returning a "running" generation |
+| `ARTHOUSE_DRAFT_SECONDS` | `10` | Seconds of draft video (the package's own size) one request makes before a video waits for the person's yes; a larger size or a final version always waits. `0` never asks |
 | `ARTHOUSE_TRANSPORT` | `stdio` | `stdio`, or `http` to serve streamable HTTP for a client on another machine |
 | `ARTHOUSE_HTTP_HOST` | `127.0.0.1` | Address the HTTP server binds to. Anything but loopback requires a token |
 | `ARTHOUSE_HTTP_PORT` | `8765` | Port of the HTTP server; the endpoint is `/mcp` |

@@ -503,9 +503,7 @@ def test_wan22_extend_keeps_the_motion_of_the_clip_it_continues(tmp_path):
 
 def test_wan22_natural_motion_sent_again_and_what_it_offers(tmp_path):
     """A failed natural call sent again (call_of carries every default) still runs and
-    keeps no steps of its own; the form offers natural only where it can run."""
-    from arthouse.render import workflow as workflow_mod
-
+    keeps no steps of its own."""
     pkg = _wan22()
     image = Generation(id="img", model="krea2", operation="generate", status="done", prompt_id="p",
                        size="", prompt="x", seed=1, width=544, height=784,
@@ -515,11 +513,3 @@ def test_wan22_natural_motion_sent_again_and_what_it_offers(tmp_path):
     assert "steps" not in first and "high_steps" not in first and first["cfg"] == 1.0
     again, _ = _check(pkg, "image_to_video", {**first, "prompt": "go"}, [image])
     assert again == first
-    assert workflow_mod.to_ask(pkg, "image_to_video", {"prompt": "go"}) == {
-        "resolution": ["480", "720"], "motion": ["fast", "natural"]}
-    assert workflow_mod.to_ask(pkg, "image_to_video", {"speed_lora": 0.0, "motion": "fast"}) == {
-        "resolution": ["480", "720"]}
-    assert workflow_mod.to_ask(pkg, "image_to_video", {"steps": 8}) == {
-        "resolution": ["480", "720"]}
-    assert workflow_mod.to_ask(pkg, "extend", {}) == {}
-    assert "motion" not in workflow_mod.to_ask(pkg.single_form(), "image_to_video", {})
