@@ -130,6 +130,14 @@ library:
 # each one of the operations below. A block that continues the one before runs
 # extend_svi on that block's own clip; its first 5 frames are blended over the last 5
 # of that clip, so the clip before loses them in the scene.
+# What runs without asking the person: 480, up to the draft's seconds in one request
+# (the server's setting, 10 by default), at the natural pace when the call leaves the
+# pace out and it can run (not with a single-file checkpoint, or steps given). 720,
+# or more seconds in one request, waits for the person's yes.
+draft:
+  size_param: resolution
+  prefer: {motion: natural}
+
 timeline:
   max_seconds: 5
   fps: 16
@@ -166,14 +174,14 @@ operations:
         default: 480
         allowed: [480, 720]
         ask: Quality
-        labels: {"480": "480: a draft, about 1.5 min", "720": "720: a final clip, about 2.3 times as long"}
-        help: "480 for a draft or a quick try; 720 for a final clip, with real detail, at about 2.3 times the time."
+        labels: {"480": "480: a draft", "720": "720: more detail, about 2.3 times as long"}
+        help: "480, the draft, unless the person asks for 720: more detail at about 2.3 times the time."
       seconds:
         slot: "14.value"
         default: 5
         min: 1
         max: 5
-        help: One call makes up to 5 seconds. For more, run wan22.extend on the result.
+        help: One call makes up to 5 seconds. For more, a scene (plan_scene).
       motion:
         default: fast
         allowed: [fast, natural]
@@ -239,8 +247,8 @@ operations:
         default: 480
         allowed: [480, 720]
         ask: Quality
-        labels: {"480": "480: a draft, about 1.5 min", "720": "720: a final clip, about 2.3 times as long"}
-        help: "480 for a draft or a quick try; 720 for a final clip, which takes over twice as long."
+        labels: {"480": "480: a draft", "720": "720: more detail, about 2.3 times as long"}
+        help: "480, the draft, unless the person asks for 720: more detail at about 2.3 times the time."
       seconds:
         slot: "14.value"
         default: 5
@@ -265,8 +273,8 @@ operations:
         default: 480
         allowed: [480, 720]
         ask: Quality
-        labels: {"480": "480: a draft, about 1.5 min", "720": "720: a final clip, about 2.3 times as long"}
-        help: "480 for a draft or a quick try; 720 for a final clip, which takes over twice as long."
+        labels: {"480": "480: a draft", "720": "720: more detail, about 2.3 times as long"}
+        help: "480, the draft, unless the person asks for 720: more detail at about 2.3 times the time."
       seconds:
         slot: "14.value"
         default: 5

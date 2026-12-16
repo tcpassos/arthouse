@@ -509,3 +509,160 @@ async def test_a_continuation_this_machine_cannot_run_falls_back(comfy, tmp_path
     assert montage.info(Path(take.clip))[3] == 24
     result = gen_mod.load_generation(server.settings().generations_dir, s.result_id)
     assert montage.info(Path(result.images[0]))[3] == 40
+
+
+@pytest.fixture
+def drafted(comfy):
+    root = server.settings().models_dir / "clips"
+    text = (root / "model.yaml").read_text(encoding="utf-8")
+    (root / "model.yaml").write_text(text.replace("operations:", "draft: {}\noperations:", 1),
+                                     encoding="utf-8")
+    server._packages = None
+    return comfy
+
+
+def _long_scene() -> str:
+    image = _image()
+    return _out(scene_server.plan_scene("clips", [
+        {"id": "a", "start": image, "prompt": "it stands", "seconds": 5},
+        {"id": "b", "prompt": "it flies", "seconds": 5},
+        {"id": "c", "prompt": "it lands", "seconds": 5}]))["scene_id"]
+
+
+@pytest.mark.asyncio
+async def test_a_scene_longer_than_a_draft_waits_for_a_yes(drafted):
+    sid = _long_scene()
+    out = _out(scene_server.render_scene(sid))
+    assert out["status"] == "needs_yes" and "15 s" in out["ask_user"]
+    assert "user_confirmed" in out["next"] and "send" not in out
+    assert scenes.load(server.settings().data_dir, sid).queue == []
+    out = _out(scene_server.render_scene(sid, user_confirmed="yes, all 15 seconds"))
+    assert out["generating"] is True
+    s = await _settled(sid)
+    # Agreed with room for making a block again: what is made is taken off.
+    assert s.approval["seconds"] == 7.5 and len(drafted.graphs) == 3
+
+
+@pytest.mark.asyncio
+async def test_pressing_generate_in_the_editor_is_the_yes(drafted):
+    sid = _long_scene()
+    s = scenes.load(server.settings().data_dir, sid)
+    await scene_server.scene_edit(sid, version=s.version, render=[])
+    s = await _settled(sid)
+    # 1.5 times what was pressed, less what the editor made.
+    assert s.approval["seconds"] == 7.5 and len(drafted.graphs) == 3
+    # Making a block again later needs no new yes while it stays within a draft and
+    # what was agreed; the third goes past both.
+    for _ in range(2):
+        out = _out(scene_server.render_scene(sid, blocks=["b"]))
+        assert out.get("status") != "needs_yes"
+        await _settled(sid)
+    out = _out(scene_server.render_scene(sid, blocks=["b"]))
+    assert out["status"] == "needs_yes"
+
+
+@pytest.mark.asyncio
+async def test_a_yes_in_words_needs_the_question_first(drafted):
+    sid = _long_scene()
+    out = _out(scene_server.render_scene(sid, user_confirmed="yes"))
+    assert out["status"] == "needs_yes"
+
+
+@pytest.mark.asyncio
+async def test_what_is_queued_cannot_grow_while_it_generates(drafted):
+    sid = _long_scene()
+    s = scenes.load(server.settings().data_dir, sid)
+    s.queue = ["a", "b"]
+    scenes.save(server.settings().data_dir, s)
+    blocks = [{"id": b.id, "kind": "gen", "start": b.start, "prompt": b.prompt,
+               "seconds": 5} for b in s.blocks]
+    blocks[0]["seconds"], blocks[1]["seconds"] = 5, 5
+    ok = await scene_server.scene_update(sid, version=s.version, blocks=blocks)
+    assert not ok.is_error
+    s = scenes.load(server.settings().data_dir, sid)
+    s.queue = ["a", "b", "c"]
+    for b in s.blocks:
+        b.seconds = 2
+    scenes.save(server.settings().data_dir, s)
+    grown = await scene_server.scene_update(sid, version=s.version, blocks=blocks)
+    assert grown.is_error and "needs the user's yes" in _out(grown)["error"]
+    odd = await scene_server.scene_update(sid, version=s.version,
+                                          blocks=[{"id": [1], "prompt": "a"}])
+    assert odd.is_error
+
+
+@pytest.mark.asyncio
+async def test_a_placeholder_is_refused_from_the_assistant_not_the_editor(comfy):
+    image = _image()
+    sid = _out(scene_server.plan_scene("clips", [{"id": "a", "start": image,
+                                                  "prompt": "x"}]))["scene_id"]
+    s = scenes.load(server.settings().data_dir, sid)
+    mine = [{"id": "a", "kind": "gen", "start": image, "prompt": "<lora:foo:1> a bird"}]
+    assert not (await scene_server.scene_edit(sid, version=s.version, blocks=mine)).is_error
+    s = scenes.load(server.settings().data_dir, sid)
+    keep = await scene_server.scene_update(sid, version=s.version, blocks=mine)
+    assert not keep.is_error  # unchanged: the user's own
+    s = scenes.load(server.settings().data_dir, sid)
+    bad = await scene_server.scene_update(sid, version=s.version, blocks=[
+        {"id": "a", "kind": "gen", "start": image, "prompt": "<what happens>"}])
+    assert bad.is_error and "placeholder" in _out(bad)["error"]
+
+
+def test_one_shot_is_laid_out_from_seconds_and_beats(wan):
+    tl = wan.timeline
+    blocks, _said, missing, pace = scene_server._shot_blocks(
+        tl, 10, "i1", None, ["she closes the book", "she looks at the window"])
+    assert [(b["seconds"], b["prompt"]) for b in blocks] == [
+        (5, "she closes the book"), (5, "she looks at the window")]
+    assert blocks[0]["start"] == "i1" and "start" not in blocks[1] and not missing and not pace
+    blocks, _, missing, _ = scene_server._shot_blocks(tl, 7, "i1", None, ["one"])
+    assert [b["seconds"] for b in blocks] == [4, 3] and missing == [2]
+    blocks, _, missing, _ = scene_server._shot_blocks(tl, 12, "i1", None, ["a", "b"])
+    assert [b["prompt"] for b in blocks] == ["a", "", "b"] and missing == [2]
+    blocks, _, _, _ = scene_server._shot_blocks(tl, 11, "i1", None, ["a", "b", "c"])
+    assert [b["seconds"] for b in blocks] == [4, 4, 3]
+    blocks, _, _, _ = scene_server._shot_blocks(tl, 5, "i1", None, ["a", "b", "c"])
+    assert blocks[0]["prompt"] == "a; then b; then c"
+
+
+def test_a_shot_that_ends_on_an_image_keeps_one_pace(wan):
+    blocks, said, _, pace = scene_server._shot_blocks(wan.timeline, 10, "i1", "i2", ["a", "b"])
+    assert blocks[-1]["end"] == "i2" and pace == "fast" and any("one pace" in s for s in said)
+    blocks, _, _, pace = scene_server._shot_blocks(wan.timeline, 5, "i1", "i2", ["a"])
+    assert len(blocks) == 1 and pace is None
+
+
+def test_the_short_form_refuses_what_it_cannot_lay_out(wan):
+    tl = wan.timeline
+    for args, word in [((10, None, None, ["a"]), "start"), ((90, "i1", None, ["a"]), "seconds"),
+                       ((10, "i1", "i1", ["a"]), "loop"), ((5, "i1", None, ["..."]), "placeholder")]:
+        with pytest.raises(scenes.SceneError, match=word):
+            scene_server._shot_blocks(tl, *args)
+
+
+@pytest.mark.asyncio
+async def test_plan_scene_takes_the_short_form_and_says_what_is_missing(comfy):
+    image = _image()
+    out = _out(scene_server.plan_scene("clips", seconds=10, start=image, beats=["it stands"]))
+    assert [b["seconds"] for b in out["blocks"]] == [5, 5]
+    assert "2" in out["missing"] and any("2 joined blocks: 5 + 5" in s for s in out["changed"])
+    both = scene_server.plan_scene("clips", blocks=[{"start": image}], seconds=5)
+    assert both.is_error and "not both" in _out(both)["error"]
+    bad = scene_server.plan_scene("clips", blocks=[{"start": image, "prompt": "<what>"}])
+    assert bad.is_error and "placeholder" in _out(bad)["error"]
+
+
+@pytest.mark.asyncio
+async def test_the_guide_lists_recent_scenes(comfy):
+    sid = _out(scene_server.plan_scene("clips", seconds=5, start=_image(), beats=["a"],
+                                       title="Bird"))["scene_id"]
+    line = server._recent_scene_lines()[0]
+    assert sid in line and '"Bird"' in line and "not all generated" in line
+
+
+def test_the_wan_guide_says_the_draft_pace_is_natural(wan):
+    from arthouse.render import workflow
+    spec = workflow.inputs_of(wan, "image_to_video")["motion"]
+    assert "default natural where it can run, else fast" in workflow.describe(
+        "motion", spec, wan.draft.prefer["motion"])
+    assert len(wan.guide) < 4096 and "wan22.extend` on the result" not in wan.guide

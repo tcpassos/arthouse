@@ -99,6 +99,11 @@ library:
 
 # No negative prompt in any of them: the distilled model runs at cfg 1, where the
 # guider skips it.
+# What runs without asking the person: the template's 0.9 MP, up to the draft's
+# seconds in one request. A larger picture or more seconds waits for the person's yes.
+draft:
+  size_param: megapixels
+
 operations:
   image_to_video:
     workflow: image_to_video.json

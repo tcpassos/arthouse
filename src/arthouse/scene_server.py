@@ -14,6 +14,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
+import re
 import secrets
 import time
 from importlib import resources
@@ -24,7 +26,7 @@ import mcp_media
 from mcp.server.mcpserver import Context
 from mcp.types import CallToolResult, TextContent
 
-from arthouse import images, imports, jobs, montage, scenes, video
+from arthouse import asking, images, imports, jobs, montage, scenes, video
 from arthouse import server as srv
 from arthouse.modelpkg import ModelPackage
 from arthouse.render import generate as gen_mod
@@ -45,7 +47,8 @@ CLIP, FRAME, SCENE = "clip", "frame", "scene"
 #: Seconds one wait on ComfyUI lasts inside the job, between looks at "stop".
 WAIT_STEP = 20.0
 #: What a block takes when nothing has run yet to compare with (A40, 640 px, 5 s).
-TYPICAL = {"first_last": 246.0, "image_to_video": 165.0, "loop": 164.0, "extend_svi": 130.0,
+TYPICAL = {"upscale": 150.0, "interpolate": 35.0,
+           "first_last": 246.0, "image_to_video": 165.0, "loop": 164.0, "extend_svi": 130.0,
            "extend": 182.0, "text_to_video": 152.0}
 UPLOAD_MAX = 64 * 1024 * 1024
 VIDEO_UPLOAD_SECONDS = 60
@@ -163,19 +166,28 @@ PACE_FACTOR = {"natural": 3.2}
 
 
 def _typical_seconds(model: str, op: str, seconds: float, size: Any = None,
-                     pace: str | None = None) -> float:
+                     pace: str | None = None, *, history: bool = True) -> float:
     """What a block of `op` lasting `seconds` takes to make: the median of the last
-    runs here of the same workflow, size and pace, per second of video; else the
-    typical time, scaled by size and pace."""
+    runs here of the same workflow, size and pace, per second of video; else (or with
+    `history` False, for a figure that stays put) the typical time, scaled by size and
+    pace."""
+    try:
+        size = float(size) if size is not None else None
+    except (TypeError, ValueError):
+        size = None
     pkg = srv.packages().get(model)
     size_key = pkg.timeline.size_param if pkg and pkg.timeline else None
     spec = pkg.workflows()[op].params.get("motion") if pkg and op in pkg.workflows() else None
     pace_default = str(spec.default) if spec is not None and spec.default is not None else None
     rates: list[float] = []
-    for gen in _finished_runs():
+    for gen in _finished_runs() if history else []:
         if not (gen.model == model and gen.workflow == op):
             continue
         made_size = gen.params.get(size_key) if size_key else None
+        try:
+            made_size = float(made_size) if made_size is not None else None
+        except (TypeError, ValueError):
+            made_size = None
         # A run from before the pace could be chosen ran at the recipe's own pace.
         made_pace = gen.params.get("motion") or pace_default
         if size is not None and made_size is not None and made_size != size:
@@ -506,10 +518,18 @@ images first, all at one size, and put them in as `start`/`end`: a shot after a 
 says; within one shot, let a block continue the one before rather than give it an
 image, unless it must arrive somewhere precise.
 
+One continuous shot from one image, the usual case: give `seconds`, `start` and
+`beats`, and the server lays out the blocks. Several shots, or videos of the user's:
+give `blocks` instead.
+
 Args:
     model: A video package with scenes (get_guide says), e.g. "wan22". `package` is
         taken too.
-    blocks: The blocks in order. """ + _BLOCKS_HELP + """
+    seconds: How long the shot is (5 when the user gave no length).
+    start: The generation_id of the image the shot starts from.
+    end: An image the shot must end on, if any.
+    beats: What happens, one short sentence per moment, in order.
+    blocks: The blocks in order, in place of seconds/start/end/beats. """ + _BLOCKS_HELP + """
     title: A short name for the scene, in the user's language.
     style: Words added to every block's prompt (look, light, camera).
     size: The package's size value (wan22: resolution 480 or 720). Omit for its default
@@ -530,8 +550,12 @@ When every block is made, the scene is joined into one video by itself."""
 def plan_scene(model: str | None = None, blocks: list[dict[str, Any]] | None = None,
                title: str = "", style: str = "", size: float | None = None,
                motion: str | None = None, loras: list[dict[str, Any]] | None = None,
-               package: str | None = None, ctx: Context | None = None) -> CallToolResult:
+               package: str | None = None, seconds: float | None = None,
+               start: str | None = None, end: str | None = None,
+               beats: list[str] | None = None, ctx: Context | None = None) -> CallToolResult:
     cfg = _cfg()
+    short_said: list[str] = []
+    missing_beats: list[int] = []
     try:
         if model and package and model != package:
             raise SceneError(f"`model` and `package` name two packages ({model}, {package}): "
@@ -539,19 +563,31 @@ def plan_scene(model: str | None = None, blocks: list[dict[str, Any]] | None = N
         model = model or package or ""
         if not model:
             raise SceneError("give `model`: the video package, e.g. \"wan22\"")
-        if blocks is None:
-            raise SceneError("give `blocks`: the clips of the scene, in order")
+        short = any(x is not None for x in (seconds, start, end, beats))
+        if blocks is not None and short:
+            raise SceneError("give `blocks`, or `seconds`/`start`/`end`/`beats` for one "
+                             "shot: not both")
         pkg = srv.packages().get(model)
         if pkg is None or pkg.timeline is None:
             names = [n for n, p in srv.packages().items() if p.timeline]
-            raise SceneError(f"'{model}' makes no scenes. These do: {', '.join(names) or 'none'}")
+            raise SceneError(f"'{model}' makes no scenes. These do: {', '.join(names) or 'none'}"
+                             ". With another package, make one clip and continue it.")
         tl = pkg.timeline
+        if blocks is None:
+            if not short:
+                raise SceneError("give `seconds`, `start` and `beats` for one shot, or "
+                                 "`blocks`: the clips of the scene, in order")
+            blocks, short_said, missing_beats, forced_pace = _shot_blocks(
+                tl, seconds, start, end, beats)
+            if forced_pace and motion is None:
+                motion = forced_pace
         if size is not None and tl.size_allowed and size not in tl.size_allowed:
             raise SceneError(f"size is one of {tl.size_allowed}")
         scene = Scene(id=scenes.new_id(), model=model, title=title.strip()[:120],
                       style=style.strip(), size=size if size is not None else tl.size_default,
                       motion=motion if motion is not None else tl.motion_default,
                       loras=_loras(loras, pkg))
+        _refuse_placeholders(scene, blocks)
         said = scenes.replace_blocks(scene, scenes.blocks_from(blocks), pkg, version=None,
                                      by_user=False)
         problems = _check_media(scene) + _check_values(scene, pkg)
@@ -563,8 +599,14 @@ def plan_scene(model: str | None = None, blocks: list[dict[str, Any]] | None = N
         out = _for_agent(scene)
     except SceneError as exc:
         return _told({"status": "error", "error": str(exc)}, error=True)
+    said = short_said + said
     if said:
         out["changed"] = said
+    if missing_beats:
+        out["missing"] = (f"Block(s) {', '.join(map(str, missing_beats))} have no action "
+                          "yet: the same prompt twice would repeat or stall. Write what "
+                          "happens there from the user's request (ask them only if it is "
+                          "not clear) and send scene_update with every block's prompt.")
     if srv._shows_pages(ctx) and srv._image_url(str(cfg.images_dir / "x")):
         out["next"] = ("The scene editor is on screen. Say so in a sentence, with how long "
                        "generating will take; the user generates there, or asks you to "
@@ -573,6 +615,65 @@ def plan_scene(model: str | None = None, blocks: list[dict[str, Any]] | None = N
         out["next"] = ("This chat shows no editor. Describe the blocks to the user and call "
                        "render_scene when they agree.")
     return _told(out, page=True)
+
+
+#: The longest shot the short form lays out.
+SHOT_MAX_SECONDS = 60
+
+
+def _shot_blocks(tl: Any, seconds: Any, start: str | None, end: str | None,
+                 beats: Any) -> tuple[list[dict[str, Any]], list[str], list[int], str | None]:
+    """The blocks of one continuous shot: (blocks, what was decided, the numbers of the
+    blocks no beat reached, a pace the shot must keep)."""
+    if not isinstance(start, str) or not start.strip():
+        raise SceneError("give `start`: the generation_id of the image the shot starts "
+                         "from. Make the image first. (A shot from the prompt alone, or "
+                         "several shots, take `blocks`.)")
+    if seconds is None:
+        seconds = 5
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) \
+            or not math.isfinite(seconds) or not 1 <= seconds <= SHOT_MAX_SECONDS:
+        raise SceneError(f"seconds is a number from 1 to {SHOT_MAX_SECONDS}")
+    if beats is None:
+        beats = []
+    if not isinstance(beats, list) or not all(isinstance(b, str) for b in beats):
+        raise SceneError("beats is a list of short sentences, one per moment")
+    beats = [b.strip() for b in beats if b.strip()]
+    if any(b == "..." or re.fullmatch(r"<[^<>]*>", b) for b in beats):
+        raise SceneError("a beat is a placeholder; write what happens")
+    if end is not None and end == start and seconds > tl.max_seconds and tl.ops.loop:
+        raise SceneError(f"a shot that ends on its start image is a loop: one clip of up "
+                         f"to {tl.max_seconds:g} s (the package's loop workflow)")
+    total = max(1, round(seconds))
+    n = max(1, math.ceil(total / tl.max_seconds - 1e-9))
+    # Whole seconds that add up to what was asked: 7 is 4 + 3, 11 is 4 + 4 + 3.
+    lengths = [total // n + (1 if i < total % n else 0) for i in range(n)]
+    said = [f"{total} s laid out as {n} joined blocks: "
+            + " + ".join(str(x) for x in lengths)] if n > 1 else []
+    prompts = [""] * n
+    if len(beats) >= n:
+        size = len(beats) / n
+        for i in range(n):
+            prompts[i] = "; then ".join(beats[round(i * size):round((i + 1) * size)])
+    elif beats:
+        spots = [0] if len(beats) == 1 else \
+            [round(i * (n - 1) / (len(beats) - 1)) for i in range(len(beats))]
+        for spot, beat in zip(spots, beats):
+            prompts[spot] = beat
+    missing = [i + 1 for i, p in enumerate(prompts) if not p]
+    out = [{"id": f"b{i + 1}", "kind": "gen", "prompt": prompts[i], "seconds": lengths[i]}
+           for i in range(n)]
+    out[0]["start"] = start
+    pace = None
+    if end is not None:
+        out[-1]["end"] = end
+        if n > 1 and tl.motion_default and tl.motion_default != "fast":
+            # The last block goes to the end image from the clip before, at the fast pace
+            # only (not yet measured otherwise): the whole shot keeps one pace.
+            pace = "fast"
+            said.append("the shot ends on an image after more than one block, so it runs "
+                        "at the fast pace throughout (one pace in one shot)")
+    return out, said, missing, pace
 
 
 @mcp.tool(structured_output=False)
@@ -682,6 +783,8 @@ async def scene_update(scene_id: str, version: int | None = None,
             by_user = False
             user_changed = scene.user_version > scene.agent_seen
             had_takes = any(scene.takes.values())
+            _guard_while_generating(scene, pkg, size, blocks)
+            _refuse_placeholders(scene, blocks)
             said = _apply(scene, pkg, version, blocks, title, style, size, by_user,
                           motion=motion, loras=loras)
             fresh = [b for b in blocks or [] if isinstance(b, dict) and b.get("id") is None]
@@ -752,7 +855,11 @@ async def scene_edit(scene_id: str, version: int | None = None,
             elif action == "join":
                 _join_start(scene)
             if render is not None:
+                # Pressing Generate is the person's yes to what it makes.
+                wanted = _wanted(scene, render)
+                _approve_scene(scene, wanted)
                 _queue(scene, render, again=bool(render))
+                _use_approval(scene, sum(b.seconds for b in wanted))
             scenes.save(cfg.data_dir, scene)
         await _after(scene, cancel)
         if render is not None:
@@ -763,17 +870,104 @@ async def scene_edit(scene_id: str, version: int | None = None,
                       "outdated": isinstance(exc, scenes.Outdated)}, error=True)
 
 
+def _wanted(scene: Scene, ids: list[str]) -> list[scenes.Block]:
+    """The blocks a render of `ids` (all that need it, for none) would make."""
+    pl = _plans(scene)
+    wanted = set(ids) if ids else set(scenes.to_render(scene, pl))
+    return [b for b in scene.blocks if b.kind == "gen" and b.id in wanted
+            and b.id not in scene.running and b.id not in scene.queue]
+
+
+def _approval(scene: Scene) -> dict[str, float]:
+    """What the person agreed to for the scene, while it holds (half an hour)."""
+    found = scene.approval or {}
+    if time.time() - float(found.get("at") or 0) > asking.CHAIN_SECONDS:
+        return {}
+    return found
+
+
+def _scene_verdict(scene: Scene, pkg: ModelPackage, blocks: list[scenes.Block],
+                   request: asking.Request) -> asking.Verdict:
+    """Whether making `blocks` is more than a draft (arthouse.asking): the scene's size
+    above the package's, or more seconds in this request than a draft's. What the
+    person agreed to for the scene (`approval`, used up as it is generated) counts."""
+    cfg = _cfg()
+    tl = pkg.timeline
+    already = asking.made(cfg.data_dir, request)
+    entry = asking.entry_of(cfg.data_dir, request)
+    agreed = _approval(scene)
+    if agreed:
+        entry["allowed_size"] = max(float(entry.get("allowed_size", 0)),
+                                    float(agreed.get("size") or 0))
+        entry["allowed_seconds"] = max(float(entry.get("allowed_seconds", 0)),
+                                       already + float(agreed.get("seconds", 0)))
+    size_key = (pkg.draft.size_param if pkg.draft else None) or (tl.size_param if tl else None)
+    values: dict[str, Any] = {"seconds": sum(b.seconds for b in blocks)}
+    if size_key:
+        values[size_key] = scene.size
+    return asking.judge(pkg, "scene", values, default_size=tl.size_default if tl else None,
+                        already=already, draft_seconds=cfg.draft_seconds, entry=entry)
+
+
+def _approve_scene(scene: Scene, blocks: list[scenes.Block]) -> None:
+    """The person agreed to make `blocks` at the scene's size: with room for making one
+    or two of them again, for half an hour."""
+    scene.approval = {"size": float(scene.size or 0),
+                      "seconds": 1.5 * float(sum(b.seconds for b in blocks)), "at": time.time()}
+
+
+def _use_approval(scene: Scene, seconds: float) -> None:
+    if scene.approval:
+        scene.approval = {**scene.approval,
+                          "seconds": max(0.0, float(scene.approval.get("seconds", 0)) - seconds)}
+
+
 @mcp.tool(structured_output=False)
-def render_scene(scene_id: str, blocks: list[str] | None = None) -> CallToolResult:
+def render_scene(scene_id: str, blocks: list[str] | None = None,
+                 user_confirmed: str | None = None,
+                 ctx: Context | None = None) -> CallToolResult:
     """Generate a scene's blocks that have no video yet or changed since (or only the
     block ids in `blocks`, made again with a new seed if they have one). Returns at once;
     the editor shows the progress, and get_scene tells you. Generating goes block by
-    block, in order."""
+    block, in order. More than a draft (a larger size, a long scene) waits for the
+    user's yes: with `ask_user`, ask and stop; `user_confirmed` carries their yes."""
     cfg = _cfg()
     try:
         with scenes.lock():
             scene = scenes.load(cfg.data_dir, scene_id)
+            pkg = _pkg(scene)
+            wanted = _wanted(scene, blocks or [])
+            request = asking.request_for(srv._request_headers(ctx), f"scene:{scene.id}")
+            words = (user_confirmed or "").strip()
+            what = f"render_scene:{scene.id}"
+            if not words:
+                asking.forget_unanswered(cfg.data_dir, request)
+            verdict = _scene_verdict(scene, pkg, wanted, request)
+            asked = asking.asked_of(what, verdict)
+            said_yes = False
+            if wanted and verdict.asks:
+                # No form here (the editor is the form): a yes in words is taken where
+                # the question was asked before.
+                if words and asking.answered(cfg.data_dir, request, asked):
+                    said_yes = True
+                else:
+                    asking.note_refusal(cfg.data_dir, request, asked)
+                    out = {"status": "needs_yes",
+                           "ask_user": (f"This scene needs a yes first: "
+                                        f"{'; '.join(verdict.reasons)}. Make it?")}
+                    if srv._shows_pages(ctx):
+                        out["next"] = ("Nothing ran. The editor is on screen and its "
+                                       "Generate button shows how long it takes: ask the "
+                                       "user to press it there, and stop.")
+                    else:
+                        out["next"] = srv._ASK_FIRST
+                    return _told(out)
             _queue(scene, blocks or [], again=bool(blocks))
+            if said_yes:
+                asking.approve(cfg.data_dir, request, verdict, "words", what)
+                _approve_scene(scene, wanted)
+            _use_approval(scene, verdict.seconds)
+            asking.record(cfg.data_dir, request, verdict.seconds)
             out = _for_agent(scene)
             out["remaining_seconds"] = out.get("remaining_seconds", out["estimate_seconds"])
             _seen(scene)
@@ -786,6 +980,56 @@ def render_scene(scene_id: str, blocks: list[str] | None = None) -> CallToolResu
         return _told(out)
     except SceneError as exc:
         return _told({"status": "error", "error": str(exc)}, error=True)
+
+
+def _guard_while_generating(scene: Scene, pkg: ModelPackage, size: Any, blocks: Any) -> None:
+    """While a scene generates, the assistant may not make what is still queued more
+    than the person agreed to (a larger size, more seconds): those blocks would come out
+    so without their yes."""
+    if not (scene.queue or scene.running):
+        return
+    tl = pkg.timeline
+    agreed = _approval(scene)
+    if size is not None and tl is not None and tl.size_default is not None \
+            and size > tl.size_default and size > float(scene.size or 0) \
+            and size > float(agreed.get("size") or 0):
+        raise SceneError(f"the scene is generating: making it {size:g} needs the user's "
+                         "yes. Ask them to change it in the editor, or stop it first "
+                         "(action \"stop\")")
+    if not isinstance(blocks, list):
+        return
+    pending = set(scene.queue) | set(scene.running)
+    before = sum(b.seconds for b in scene.blocks if b.id in pending)
+    after = 0.0
+    for item in blocks:
+        if isinstance(item, dict) and isinstance(item.get("id"), str) \
+                and item["id"] in pending:
+            try:
+                after += float(item.get("seconds", 5))
+            except (TypeError, ValueError):
+                continue
+    limit = max(before, float(agreed.get("seconds") or 0))
+    if after > limit + 1e-9:
+        raise SceneError(f"the scene is generating: {after:g} s in the blocks still to "
+                         "make needs the user's yes. Ask them to change it in the editor, "
+                         "or stop it first (action \"stop\")")
+
+
+def _refuse_placeholders(scene: Scene, blocks: Any) -> None:
+    """A prompt the assistant left as a placeholder ("...", "<what happens>"), in a
+    block it adds or changes. What the user typed in the editor is theirs."""
+    if not isinstance(blocks, list):
+        return
+    old = {b.id: b.prompt for b in scene.blocks}
+    for n, item in enumerate(blocks, 1):
+        if not isinstance(item, dict) or not isinstance(item.get("prompt"), str):
+            continue
+        text = item["prompt"].strip()
+        bid = item.get("id")
+        if isinstance(bid, str) and old.get(bid) == item["prompt"]:
+            continue
+        if text == "..." or re.fullmatch(r"<[^<>]*>", text):
+            raise SceneError(f"block {n}: the prompt is a placeholder; write what happens")
 
 
 def _loras(value: Any, pkg: ModelPackage | None = None) -> list[dict[str, Any]]:

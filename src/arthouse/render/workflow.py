@@ -104,8 +104,9 @@ def offered(pkg: ModelPackage, object_info: dict[str, Any]) -> dict[str, list[st
     return found
 
 
-def describe(name: str, spec: ParamSpec) -> str:
-    """One line on an input: its type, its limits, its default."""
+def describe(name: str, spec: ParamSpec, preferred: Any = None) -> str:
+    """One line on an input: its type, its limits, its default (`preferred`, the value
+    a call that leaves it out gets where it can run, in place of the default)."""
     if spec.type in ("image", "video"):
         what = f"the generation_id of {'an image' if spec.type == 'image' else 'a video'}"
     elif spec.allowed:
@@ -121,6 +122,8 @@ def describe(name: str, spec: ParamSpec) -> str:
     line = f"{name}: {what}"
     if spec.required:
         line += ", required"
+    elif preferred is not None:
+        line += f", default {preferred} where it can run, else {spec.default}"
     elif spec.default is not None:
         line += f", default {spec.default}"
     return f"{line}. {spec.help}" if spec.help else line
@@ -410,27 +413,6 @@ def _preset_problems(pkg: ModelPackage, name: str, specs: dict[str, ParamSpec],
             problems.append(f"{key} {values[key]} is not available with the checkpoint in "
                             f"use. Choose {spec.default}.")
     return problems
-
-
-def to_ask(pkg: ModelPackage, name: str, inputs: dict[str, Any]) -> dict[str, list[str]]:
-    """The values to offer the person, by input, for a call that starts a video (one
-    with no video input) and leaves out an input the package asks about. A value whose
-    preset cannot run with the package as it is (the checkpoint in use) is left out,
-    and an input with one value left is not asked."""
-    specs = inputs_of(pkg, name)
-    if any(spec.type == "video" for spec in specs.values()):
-        return {}
-    found: dict[str, list[str]] = {}
-    for key, spec in specs.items():
-        if not spec.ask or key in inputs or not spec.allowed:
-            continue
-        given = {**{other: o.default for other, o in specs.items()},
-                 **{other: v for other, v in inputs.items() if other in specs}}
-        values = [str(one) for one in spec.allowed
-                  if not _preset_problems(pkg, name, specs, inputs, {**given, key: one})]
-        if len(values) > 1:
-            found[key] = values
-    return found
 
 
 def build(pkg: ModelPackage, name: str, values: dict[str, Any],

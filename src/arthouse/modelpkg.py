@@ -594,6 +594,24 @@ class Timeline(BaseModel):
         return self.ops.image_end is not None
 
 
+class Draft(BaseModel):
+    """What a draft is with this package: what runs without asking the person first.
+    A call outside it (a larger size, more than the draft's seconds in one request, a
+    finishing workflow) waits for the person's yes."""
+    model_config = ConfigDict(extra="forbid")
+    #: The input that sets the size: a value above its default is not a draft (720
+    #: against 480).
+    size_param: str | None = None
+    #: The inputs that say how many seconds of video a call makes.
+    seconds_params: list[str] = Field(default_factory=lambda: ["seconds", "add_seconds"])
+    #: The value a call that leaves an input out gets, when it can run (the pace
+    #: `natural`); else the input's default. Not for a call that continues a video,
+    #: which keeps the video's own.
+    prefer: dict[str, str] = Field(default_factory=dict)
+    #: Workflows that finish a video (make it larger or smoother): they always ask.
+    final: list[str] = Field(default_factory=list)
+
+
 class Suggestion(BaseModel):
     """One starter prompt a chat can offer on an empty conversation."""
     model_config = ConfigDict(extra="forbid")
@@ -641,6 +659,8 @@ class ModelPackage(BaseModel):
     suggestions: list[Suggestion] = Field(default_factory=list)
     #: What the scene editor may do with this model. Absent: no scenes.
     timeline: Timeline | None = None
+    #: What runs without asking the person (see `Draft`). Absent: everything does.
+    draft: Draft | None = None
     #: Other files of this model the package knows, by name. The first is the one
     #: used when nothing else decides (see `with_variant`). Absent means the params'
     #: own defaults are the only set.
