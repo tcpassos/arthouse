@@ -95,6 +95,15 @@ def entry(source_id: str) -> dict[str, Any]:
     return dict(found) if isinstance(found, dict) else {}
 
 
+def results() -> dict[str, str]:
+    """The improved version of each video improved so far, by the video it came from."""
+    with _lock:
+        data = _read()
+    return {source: found["result_id"] for source, found in data.items()
+            if isinstance(found, dict) and isinstance(found.get("result_id"), str)
+            and found["result_id"]}
+
+
 def _update(source_id: str, **changes: Any) -> dict[str, Any]:
     with _lock:
         data = _read()

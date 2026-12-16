@@ -533,11 +533,18 @@ def _add_progress(summary: dict[str, Any], gen: Generation) -> None:
         summary["progress"] = line
 
 
+def _has_public_url() -> bool:
+    """Whether arthouse is served over HTTP with a public address, so pages can load
+    media and send files by URL."""
+    cfg = settings()
+    return cfg.transport == "http" and bool(cfg.public_url)
+
+
 def _image_url(path: str | None) -> str | None:
     """Where the user can open a saved image, when arthouse is served over HTTP with a
     public address. None otherwise: `image_path` is then the way to the file."""
     cfg = settings()
-    if not path or cfg.transport != "http" or not cfg.public_url:
+    if not path or not _has_public_url():
         return None
     return images.url_for(path, cfg.public_url, images.signing_key(cfg.http_token))
 
@@ -728,11 +735,12 @@ async def _video_lines() -> list[str]:
             *absent, *_recent_scene_lines()]
 
 
-def _recent_scene_lines() -> list[str]:
+def _recent_scene_lines(found: list[Any] | None = None) -> list[str]:
     """The scenes changed last, so a chat that lost the thread finds the one it was on
     (read it with get_scene)."""
     from arthouse import scenes as scenes_mod
-    found = scenes_mod.recent(settings().data_dir)
+    if found is None:
+        found = scenes_mod.recent(settings().data_dir)
     if not found:
         return []
     def state(scene: Any) -> str:
@@ -741,6 +749,64 @@ def _recent_scene_lines() -> list[str]:
         return "joined" if scene.result_id else "not all generated"
     return ["Recent scenes (get_scene reads one): " + "; ".join(
         f"{s.id} \"{s.title or 'untitled'}\" ({state(s)})" for s in found)]
+
+
+#: What a piece of a scene is registered as (arthouse.scene_server): a joined video, a
+#: block's clip.
+_SCENE_OPS = ("scene", "clip")
+
+
+def _scene_parts(found_scenes: list[Any] | None = None) -> dict[str, tuple[str, str]]:
+    """What each generation of the scenes changed last is in its scene, by generation id:
+    (the scene's id, what it is there): a block's take, the joined video, its improved
+    version. So a chat that finds a block among the generations plays or continues the
+    scene instead."""
+    from arthouse import finishing
+    from arthouse import scenes as scenes_mod
+    if found_scenes is None:
+        found_scenes = scenes_mod.recent(settings().data_dir, limit=10)
+    improved = finishing.results()
+    found: dict[str, tuple[str, str]] = {}
+    for scene in reversed(found_scenes):
+        name = f"scene {scene.id} \"{scene.title or 'untitled'}\""
+        order = {block.id: i for i, block in enumerate(scene.blocks, 1)}
+        one = len(scene.blocks) == 1
+        def where(block_id: str, order: dict[str, int] = order) -> str:
+            return f"block {order[block_id]}" if block_id in order else "a removed block"
+        def mark(gen_id: str, what: str, scene_id: str = scene.id) -> None:
+            found[gen_id] = (scene_id, what)
+            if improved.get(gen_id):
+                found[improved[gen_id]] = (scene_id, f"the improved version of {what}")
+        for block_id, takes in scene.takes.items():
+            for i, take in enumerate(takes):
+                picked = scene.picks.get(block_id, len(takes) - 1) == i
+                if one and block_id in order and picked:
+                    mark(take.clip_id, f"the video of {name} (one block; get_scene says "
+                                       "whether it is current)")
+                else:
+                    mark(take.clip_id, f"{where(block_id)} of {name}, not the whole video "
+                                       "(get_scene gives the scene's video)")
+                if take.generation_id != take.clip_id:
+                    cut = (f"what {where(block_id)} of {name} was cut from: its clip "
+                           f"is {take.clip_id}; get_scene gives the scene's video")
+                    found[take.generation_id] = (scene.id, cut)
+        for block_id, gen_id in scene.running.items():
+            found[gen_id] = (scene.id, f"{where(block_id)} of {name}, being generated")
+        if scene.result_id:
+            mark(scene.result_id, f"the joined video of {name} (get_scene says whether "
+                                  "it is current)")
+        if scene.final_source and scene.final_source not in found:
+            mark(scene.final_source, f"a video of {name}")
+    return found
+
+
+def _scene_part(gen_id: str) -> tuple[str, str] | None:
+    """`_scene_parts` for one generation; None also when the scenes cannot be read."""
+    try:
+        return _scene_parts().get(gen_id)
+    except Exception:  # a scene or finals file that cannot be read hides nothing
+        logger.exception("could not read the scenes")
+        return None
 
 
 def _example(pkg: ModelPackage, name: str) -> str:
@@ -1177,6 +1243,39 @@ def _source_of(pkg: ModelPackage, name: str, values: dict[str, Any]) -> Generati
     return None
 
 
+def _apart(workflow: str, video: str) -> dict[str, Any]:
+    """The question a refused continuation of a scene's piece asked: a video apart from
+    the scene, continuing this one."""
+    return {"what": f"apart:{workflow}:{video}"}
+
+
+def _scene_video_in(pkg: ModelPackage, name: str,
+                    values: dict[str, Any]) -> tuple[str, str] | None:
+    """(the video, what it is) when this call continues a piece of a scene with the
+    workflow the scene's timeline continues with: the scene grows by a block instead."""
+    tl = pkg.timeline
+    if tl is None or name not in {tl.ops.continue_, tl.ops.continue_fallback} - {None}:
+        return None
+    for key, spec in workflow_mod.inputs_of(pkg, name).items():
+        video = values.get(key)
+        if spec.type != "video" or not isinstance(video, str):
+            continue
+        part = _scene_part(video)
+        if part is not None:
+            scene_id, what = part
+            return video, (f"{video} is {what}. To continue the scene, read it with "
+                           f'get_scene(scene_id="{scene_id}") and add a block after the '
+                           "last with scene_update, then render_scene: the scene joins it "
+                           "into its video.")
+        gen = _lookup(video)
+        if gen is not None and gen.operation in _SCENE_OPS:
+            return video, (f"{video} is a piece or an earlier version of a scene's video. "
+                           "To continue the scene, find it (list_generations lists the "
+                           "recent ones), read it with get_scene, add a block after the "
+                           "last with scene_update and render_scene.")
+    return None
+
+
 def _size_param_default(pkg: ModelPackage, key: str) -> Any:
     """The draft's size: the default of the package's size input, wherever it is."""
     if key in pkg.params:
@@ -1315,6 +1414,10 @@ async def _choices_form(workflow: str | None = None, inputs: dict[str, Any] | No
     except (workflow_mod.InputProblems, ComfyError, PackageError, ValueError, OSError):
         return None  # refused or unreachable: run_workflow says why, with no form
     request = _request(pkg, name, values, ctx)
+    in_scene = _scene_video_in(pkg, name, values)
+    if in_scene is not None and not asking.answered(
+            settings().data_dir, request, _apart(workflow, in_scene[0])):
+        return None  # refused first: a piece of a scene grows the scene instead
     verdict = _judge(pkg, name, values, request)
     if not verdict.asks:
         return None
@@ -1389,8 +1492,8 @@ async def run_workflow(workflow: str | None = None,
         inputs: Everything the workflow takes, by name, in one flat object: the
             prompt, the generation_id of the image or video it starts from, and any
             value the guide lists. Leave out size and pace unless the user said them.
-        user_confirmed: Only after a result with `ask_user`: the user's own words
-            saying yes, from their next message.
+        user_confirmed: Only after a result with `ask_user`, or a refusal that says to:
+            the user's own words saying yes, from their next message.
 
     Returns a JSON summary with the generation_id and where the video is. A slow run
     comes back as "running": collect it with get_generation, never run it again. A
@@ -1451,9 +1554,22 @@ async def run_workflow(workflow: str | None = None,
         source = _source_of(pkg, name, values)
         what = f"run_workflow:{workflow}:{source.id if source else ''}"
         words = (user_confirmed or "").strip()
+        in_scene = _scene_video_in(pkg, name, values)
         with asking.lock():
             if not words:
                 asking.forget_unanswered(cfg.data_dir, request)
+            if in_scene is not None:
+                # A video apart from the scene only on the person's yes to that, from
+                # a later message than the one this refusal answers.
+                apart = _apart(workflow, in_scene[0])
+                if words and asking.answered(cfg.data_dir, request, apart):
+                    notes.insert(0, "the person asked for a video apart from the scene")
+                else:
+                    asking.note_refusal(cfg.data_dir, request, apart)
+                    return _refuse([in_scene[1] + (
+                        " Only if the user asks for a separate video that continues "
+                        "this piece: ask them, and stop; with their yes in their next "
+                        "message, call again with `user_confirmed` set to their words.")])
             verdict = _judge(pkg, name, values, request)
             if verdict.asks:
                 if chosen:
@@ -1473,6 +1589,8 @@ async def run_workflow(workflow: str | None = None,
                         "next": _ASK_FIRST}, ensure_ascii=False, indent=2)]
             # Counted before it starts, so a second call of the request sees it.
             asking.record(cfg.data_dir, request, verdict.seconds)
+            if in_scene is not None:  # the yes to a separate video is used up
+                asking.forget_refusal(cfg.data_dir, request, _apart(workflow, in_scene[0]))
         if preferred:
             notes.append("the server's draft choice: " + ", ".join(
                 f"{k} {v}" for k, v in preferred.items()))
@@ -2665,15 +2783,17 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
     if not listed:
         report["next"] = "ComfyUI does not list it yet; call list_library in a moment."
     elif video and entry.insert is None:
-        report["next"] = (f'Call use_file(kind="{kind}", name="{done.name}", '
-                          f'package="{pkg.name}") when the person wants it as the '
-                          "checkpoint in use: it brings the values its page suggests.")
+        report["next"] = ("Installed; nothing else to do now, and do not switch to it. "
+                          "Only if the person asked for it to be the checkpoint in use: "
+                          f'use_file(kind="{kind}", name="{done.name}", '
+                          f'package="{pkg.name}"), which brings the values its page suggests.')
     elif video:
         report["next"] = (f'Pass {{"name": "{done.name}"}} in `{entry.param}` of a '
                           f"{pkg.name} workflow.")
     elif entry.insert is None:
-        report["next"] = (f"Call use_file(kind=\"{kind}\", name=\"{done.name}\") if the user "
-                          "wants every render to use it.")
+        report["next"] = ("Installed; nothing else to do now, and do not switch to it. "
+                          "Only if the person asked for every render to use it: "
+                          f'use_file(kind="{kind}", name="{done.name}").')
     else:
         report["next"] = f"Pass \"{done.name}\" in params.{entry.param}."
     return json.dumps(report, ensure_ascii=False, indent=2)
@@ -3332,9 +3452,29 @@ def list_generations(query: str | None = None, limit: int = 20) -> str:
             url = _image_url(item.get(f"{kind}_path"))
             if url:
                 item[f"{kind}_url"] = url
+    from arthouse import scenes as scenes_mod
+    try:
+        recent = scenes_mod.recent(settings().data_dir, limit=10)
+        parts = _scene_parts(recent)
+    except Exception:  # a scene or finals file that cannot be read hides nothing
+        logger.exception("could not read the scenes for list_generations")
+        recent, parts = [], {}
+    for item in page:
+        part = parts.get(item["generation_id"])
+        if part:
+            item["part_of"] = part[1]
+        elif item.get("operation") in _SCENE_OPS:
+            item["part_of"] = ("a piece or an earlier version of a scene's video: get_scene "
+                               "gives the scene's video")
     report: dict[str, Any] = {"count": total, "truncated": total > len(page), "generations": page}
+    lines = _recent_scene_lines(recent[:3])
+    if lines:
+        report["recent_scenes"] = lines[0]
     if not page:
         report["next"] = "No generation matches."
+    elif any("part_of" in item for item in page):
+        report["next"] = ("An item with `part_of` belongs to a scene: to show or continue "
+                          "the scene, read it with get_scene and use the video it gives.")
     return json.dumps(report, ensure_ascii=False, indent=2)
 
 
@@ -4206,7 +4346,7 @@ async def ask_for_image(package: str | None = None,
         del _open_imports[next(iter(_open_imports))]
     _open_imports[import_id] = (model, area)
     save_url = None
-    if cfg.transport == "http" and cfg.public_url:
+    if _has_public_url():
         name = f"{import_id}.png"
         save_url = f"{cfg.public_url}{images.PREFIX}{name}?key={uploads.open(name)}"
     config = mcp_canvas.canvas_config(

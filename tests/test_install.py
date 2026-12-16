@@ -236,7 +236,9 @@ async def test_a_new_version_of_the_model_is_installed(with_default_model, monke
         "https://huggingface.co/u/r/resolve/main/anima-v2.safetensors", kind="model"))
     assert report["status"] == "installed", report
     assert report["checked_against"] == DEFAULT_MODEL
-    assert "use_file" in report["next"]
+    # Installing is not switching: use_file only when the person asked for it.
+    assert "use_file" in report["next"] and not report["next"].startswith("Call")
+    assert report["next"].startswith("Installed; nothing else to do now")
 
 
 @pytest.mark.asyncio

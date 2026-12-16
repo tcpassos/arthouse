@@ -421,6 +421,12 @@ def _for_agent(scene: Scene) -> dict[str, Any]:
     return out
 
 
+def _editor_shown(ctx: Context | None) -> bool:
+    """Whether the scene editor works on the user's screen: the client shows pages and
+    arthouse has a public address the page loads media from."""
+    return srv._shows_pages(ctx) and srv._has_public_url()
+
+
 def _told(payload: dict[str, Any], *, error: bool = False, page: bool = False) -> CallToolResult:
     text = json.dumps(payload, ensure_ascii=False, indent=1)
     meta = {"arthouse/scene": {"scene_id": payload.get("scene_id"),
@@ -467,7 +473,7 @@ def scene_upload(scene_id: str) -> str:
         scenes.safe_id(scene_id)
     except SceneError as exc:
         return json.dumps({"error": str(exc)})
-    if cfg.transport != "http" or not cfg.public_url:
+    if not srv._has_public_url():
         return json.dumps({"error": "this arthouse has no public address to send files to"})
     name = f"{scene_id}--{secrets.token_hex(4)}.bin"
     return json.dumps({"url": f"{cfg.public_url}{images.PREFIX}{name}?key={srv.uploads.open(name)}"})
@@ -629,7 +635,7 @@ def plan_scene(model: str | None = None, blocks: list[dict[str, Any]] | None = N
                           "yet: the same prompt twice would repeat or stall. Write what "
                           "happens there from the user's request (ask them only if it is "
                           "not clear) and send scene_update with every block's prompt.")
-    if srv._shows_pages(ctx) and srv._image_url(str(cfg.images_dir / "x")):
+    if _editor_shown(ctx):
         out["next"] = ("The scene editor is on screen. Say so in a sentence, with how long "
                        "generating will take; the user generates there, or asks you to "
                        "(render_scene).")
@@ -699,7 +705,7 @@ def _shot_blocks(tl: Any, seconds: Any, start: str | None, end: str | None,
 
 
 @mcp.tool(structured_output=False)
-async def get_scene(scene_id: str) -> CallToolResult:
+async def get_scene(scene_id: str, ctx: Context | None = None) -> CallToolResult:
     """Read a scene as it is now: its blocks, how each is made, which are generated, what
     is generating, and whether the user changed it in the editor. Read it before you
     change a scene or talk about it."""
@@ -726,37 +732,43 @@ async def get_scene(scene_id: str) -> CallToolResult:
             _seen(scene)
             scenes.save(cfg.data_dir, scene)
         _resume_if_lost(scene)
-        out["next"] = _next_step(scene, out)
+        out["next"] = _next_step(scene, out, editor=_editor_shown(ctx))
         return _told(out)
     except SceneError as exc:
         return _told({"status": "error", "error": str(exc)}, error=True)
 
 
-def _next_step(scene: Scene, out: dict[str, Any]) -> str:
-    """What to do now with the scene, worked out from what it is."""
+def _next_step(scene: Scene, out: dict[str, Any], *, editor: bool = True) -> str:
+    """What to do now with the scene, worked out from what it is; `editor`: whether the
+    scene editor is on the user's screen."""
     blocks = out["blocks"]
     failed = [f"block {b['n']} ({b.get('error', 'failed')})" for b in blocks
               if b["kind"] == "gen" and b["plan"]["state"] == "failed"]
     if out["generating"]:
         left = len([b for b in blocks if b["plan"]["state"] in ("queued", "running")])
         return (f"Still generating: {left} block(s) to go, about "
-                f"{max(1, round(out.get('remaining_seconds', 0) / 60))} min. The editor shows the "
-                "progress, and the blocks are joined into one video by themselves at the "
-                "end. Tell the user and stop; do not call get_scene again to wait.")
+                f"{max(1, round(out.get('remaining_seconds', 0) / 60))} min."
+                + (" The editor shows the progress." if editor else "")
+                + " The blocks are joined into one video by themselves at the end. Tell "
+                "the user and stop; do not call get_scene again to wait.")
     if out["joining"]:
         return ("Joining the blocks into one video, which takes seconds. Tell the user it "
-                "shows in the editor; read the scene again when they ask.")
+                + ("shows in the editor" if editor else "is nearly ready")
+                + "; read the scene again when they ask.")
     if failed:
         return ("Not all made: " + "; ".join(failed) + ". Tell the user; render_scene with "
                 "those block ids tries them again.")
     if out.get("improving"):
         return ("Improving the scene's video (a larger picture or more frames a second). "
-                "Tell the user it shows in the editor when ready; do not call get_scene "
-                "again to wait.")
+                + ("Tell the user it shows in the editor when ready" if editor else
+                   "Tell the user it takes a few minutes")
+                + "; do not call get_scene again to wait.")
+    longer = (" To make it longer, add a block after the last with scene_update and "
+              "generate it: never extend this video with run_workflow.")
     improved = out.get("improved")
     if improved:
         return (f"The scene's improved video is generation {improved['generation_id']}. To "
-                "show it, call play_video with that id (once).")
+                "show it, call play_video with that id (once)." + longer)
     offer = ""
     source = _final_source(scene)
     if source is not None and out.get("improve_seconds"):
@@ -768,7 +780,7 @@ def _next_step(scene: Scene, out: dict[str, Any]) -> str:
     result = out.get("result")
     if result and result["current"]:
         return (f"The scene is one video: generation {result['generation_id']}. To show it, "
-                "call play_video with that id (once)." + offer)
+                "call play_video with that id (once)." + longer + offer)
     if out.get("join_error"):
         return (f"Joining failed: {out['join_error']}. Tell the user; scene_update with "
                 "action \"join\" tries again.")
@@ -782,11 +794,12 @@ def _next_step(scene: Scene, out: dict[str, Any]) -> str:
         take = next((t for t in scene.takes.get(made[0]["id"], [])
                      if t.generation_id == shown), None)
         return (f"The scene is one clip: generation {take.clip_id if take else shown}. To "
-                "show it, call play_video with that id (once)." + offer)
+                "show it, call play_video with that id (once)." + longer + offer)
     if out["to_generate"]:
         return (f"{len(out['to_generate'])} block(s) not generated yet, about "
-                f"{max(1, round(out['estimate_seconds'] / 60))} min. The user generates in the "
-                "editor, or asks you to (render_scene).")
+                f"{max(1, round(out['estimate_seconds'] / 60))} min. "
+                + ("The user generates in the editor, or asks you to (render_scene)."
+                   if editor else "Generate them with render_scene when the user agrees."))
     return "Nothing to do: the scene is as the user left it."
 
 
@@ -1070,7 +1083,7 @@ def render_scene(scene_id: str, blocks: list[str] | None = None,
                     out = {"status": "needs_yes",
                            "ask_user": (f"This scene needs a yes first: "
                                         f"{'; '.join(verdict.reasons)}. Make it?")}
-                    if srv._shows_pages(ctx):
+                    if _editor_shown(ctx):
                         out["next"] = ("Nothing ran. The editor is on screen and its "
                                        "Generate button shows how long it takes: ask the "
                                        "user to press it there, and stop.")
@@ -1089,9 +1102,11 @@ def render_scene(scene_id: str, blocks: list[str] | None = None,
             scenes.save(cfg.data_dir, scene)
         _start_job(scene.id)
         out["next"] = ("Generating has started. Tell the user how long it takes "
-                       "(remaining_seconds); the editor shows the progress, and the blocks "
-                       "are joined into one video by themselves at the end. Do not wait "
-                       "for it: when the user comes back, get_scene says what to show.")
+                       "(remaining_seconds)"
+                       + ("; the editor shows the progress" if _editor_shown(ctx) else "")
+                       + ". The blocks are joined into one video by themselves at the end. "
+                       "Do not wait for it: when the user comes back, get_scene says what "
+                       "to show.")
         return _told(out)
     except SceneError as exc:
         return _told({"status": "error", "error": str(exc)}, error=True)

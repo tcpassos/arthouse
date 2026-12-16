@@ -666,3 +666,93 @@ def test_the_wan_guide_says_the_draft_pace_is_natural(wan):
     assert "default natural where it can run, else fast" in workflow.describe(
         "motion", spec, wan.draft.prefer["motion"])
     assert len(wan.guide) < 4096 and "wan22.extend` on the result" not in wan.guide
+
+
+@pytest.mark.parametrize("public", [True, False])
+def test_plan_scene_says_the_editor_is_on_screen_only_where_it_works(comfy, monkeypatch, public):
+    # The real address check (no stub of _image_url): served over HTTP with a public
+    # address, to a client that shows pages.
+    monkeypatch.setenv("ARTHOUSE_TRANSPORT", "http")
+    if public:
+        monkeypatch.setenv("ARTHOUSE_PUBLIC_URL", "https://pod.example/")
+    monkeypatch.setattr(server, "_settings", None)
+    monkeypatch.setattr(server, "_shows_pages", lambda ctx: True)
+    out = _out(scene_server.plan_scene("clips", [
+        {"id": "a", "kind": "gen", "start": _image(), "prompt": "it stands", "seconds": 1}]))
+    assert out["next"].startswith("The scene editor is on screen" if public
+                                  else "This chat shows no editor")
+
+
+@pytest.mark.asyncio
+async def test_a_scene_s_pieces_are_marked_and_not_extended_alone(comfy):
+    sid = _out(scene_server.plan_scene("clips", [
+        {"id": "a", "kind": "gen", "start": _image(), "prompt": "it stands", "seconds": 1},
+        {"id": "b", "kind": "gen", "prompt": "it flies", "seconds": 2},
+    ], title="Bird"))["scene_id"]
+    scene_server.render_scene(sid)
+    s = await _settled(sid)
+    if not s.result_id:
+        await scene_server.scene_update(sid, action="join")
+        s = await _settled(sid)
+    clip = s.takes["a"][0].clip_id
+    listed = json.loads(server.list_generations(limit=50))
+    by_id = {g["generation_id"]: g for g in listed["generations"]}
+    assert by_id[clip]["part_of"].startswith(f'block 1 of scene {sid} "Bird", not the whole')
+    assert by_id[s.result_id]["part_of"].startswith(f'the joined video of scene {sid} "Bird"')
+    assert sid in listed["recent_scenes"] and "get_scene" in listed["next"]
+
+    # Continuing a piece of the scene with the scene's own continuation is refused, words
+    # said before the question too...
+    graphs = len(comfy.graphs)
+    out = json.loads((await server.run_workflow("clips.smooth", {"video": clip},
+                                                user_confirmed="continue it"))[0])
+    assert out["status"] == "error" and "user_confirmed" in out["problems"][0]
+    for video in (clip, s.result_id):
+        out = json.loads((await server.run_workflow("clips.smooth", {"video": video}))[0])
+        assert out["status"] == "error" and f'get_scene(scene_id="{sid}")' in out["problems"][0]
+    # ...and so is an earlier join, no longer the scene's video.
+    old = gen_mod.load_generation(server.settings().generations_dir, s.result_id)
+    old.id = gen_mod.new_generation_id()
+    gen_mod.save_generation(server.settings().generations_dir, old)
+    out = json.loads((await server.run_workflow("clips.smooth", {"video": old.id}))[0])
+    assert out["status"] == "error" and "earlier version of a scene" in out["problems"][0]
+    listed = json.loads(server.list_generations(limit=50))
+    assert "earlier version" in {g["generation_id"]: g for g in listed["generations"]}[
+        old.id]["part_of"]
+    assert len(comfy.graphs) == graphs
+    # ...unless the person, asked, says they want a separate video.
+    out = json.loads((await server.run_workflow("clips.smooth", {"video": clip},
+                                                user_confirmed="yes, a separate one"))[0])
+    assert out["status"] != "error", out
+    # The yes is used up: another separate video asks again.
+    out = json.loads((await server.run_workflow("clips.smooth", {"video": clip},
+                                                user_confirmed="yes, a separate one"))[0])
+    assert out["status"] == "error" and "user_confirmed" in out["problems"][0]
+
+
+@pytest.mark.asyncio
+async def test_a_one_block_scene_s_clip_is_its_video(comfy):
+    sid = _out(scene_server.plan_scene("clips", [
+        {"id": "a", "kind": "gen", "start": _image(), "prompt": "it stands", "seconds": 1},
+    ], title="Bird"))["scene_id"]
+    scene_server.render_scene(sid)
+    s = await _settled(sid)
+    clip = s.takes["a"][0].clip_id
+    listed = json.loads(server.list_generations(limit=50))
+    assert {g["generation_id"]: g for g in listed["generations"]}[clip]["part_of"] == \
+        f'the video of scene {sid} "Bird" (one block; get_scene says whether it is current)'
+
+
+@pytest.mark.asyncio
+async def test_get_scene_says_to_grow_the_scene_not_extend_its_video(comfy):
+    sid = _out(scene_server.plan_scene("clips", [
+        {"id": "a", "kind": "gen", "start": _image(), "prompt": "it stands", "seconds": 1},
+        {"id": "b", "kind": "gen", "prompt": "it flies", "seconds": 2},
+    ]))["scene_id"]
+    scene_server.render_scene(sid)
+    s = await _settled(sid)
+    if not s.result_id:
+        await scene_server.scene_update(sid, action="join")
+        await _settled(sid)
+    view = _out(await scene_server.get_scene(sid))
+    assert "add a block after the last with scene_update" in view["next"]

@@ -159,7 +159,8 @@ async def test_the_scene_editor_apply_is_the_yes(video_pkg):
     assert view["quality_labels"]["sharper"][0].endswith("p")
     assert "improve_video" in view["next"] and video in view["next"]
     page = await scene_server.scene_edit(sid, quality={"smoother": True}, action="improve")
-    assert not page.is_error and _out(page)["improving"] is True
+    # The fake ComfyUI may finish before the answer: improving, or already improved.
+    assert not page.is_error and (_out(page).get("improving") or _out(page).get("improved"))
     found = await _done(video)
     assert found["result_id"] and [n for n, _ in video_pkg] == ["interpolate"]
     again = await scene_server.scene_edit(sid, action="improve")

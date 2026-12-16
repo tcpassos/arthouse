@@ -187,6 +187,14 @@ def note_refusal(data_dir: Path, request: Request, asked: Mapping[str, Any]) -> 
         _write(data_dir, data)
 
 
+def forget_refusal(data_dir: Path, request: Request, asked: Mapping[str, Any]) -> None:
+    """A question answered and acted on: a yes later on needs it asked again."""
+    with _lock:
+        data = _read(data_dir)
+        if data.pop(_refusal_key(request, _what(asked)), None) is not None:
+            _write(data_dir, data)
+
+
 def forget_unanswered(data_dir: Path, request: Request) -> None:
     """A call from a later message that does not say yes: the questions asked before
     in this chat went unanswered, and a yes later on is not for them."""
