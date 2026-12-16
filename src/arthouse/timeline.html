@@ -186,6 +186,7 @@ textarea:focus{border-color:var(--ac);outline:none}
 .blk.drawing .film{animation:pul 1.1s ease-in-out infinite alternate}
 @keyframes pul{from{opacity:.25}to{opacity:.7}}
 .wh{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap}
+.wh .sep{width:1px;align-self:stretch;background:var(--ln);margin:2px 2px 16px;flex:none}
 .wa{border:0;background:none;padding:0;display:flex;flex-direction:column;align-items:center;gap:7px;font-size:11.5px;color:var(--mu);width:52px}
 .wa i{position:relative;width:40px;height:40px;border-radius:11px;background:var(--b3) center/cover;font-style:normal;font-size:15px;font-weight:600;display:grid;place-items:center;color:var(--mu);opacity:.35;filter:grayscale(1);transition:opacity .15s,filter .15s,box-shadow .15s}
 .wa i.tx{border:1.5px dashed #4a4a56;background:var(--b2)}
@@ -897,6 +898,8 @@ new ResizeObserver(()=>{scale();if(!S.drag)lane()}).observe($('ed'));
 const CASTE=()=>(SV&&SV.cast_entries)||[];
 const entryOf=id=>CASTE().find(c=>c.id===id);
 const people=()=>CASTE().filter(c=>c.kind!=='style');
+/* the scene's own cast; the rest of the cast can be put in a block too (it then joins) */
+const ofScene=c=>c.in_scene!==false;
 const lookName=v=>v?v.charAt(0).toUpperCase()+v.slice(1).replace(/-/g,' '):Lg('Padrão','Usual');
 function castPic(c,variant){const l=variant&&c.looks.find(x=>x.id===variant);const p=(l&&l.image)||c.image;return p?(p.thumb||p.url):''}
 const picsOf=b=>(SVB(b.id)||{}).pictures||[];
@@ -905,7 +908,7 @@ const inBlocks=id=>B.map((b,i)=>(b.who||[]).some(w=>w.id===id)?i+1:0).filter(Boo
 const andList=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+Lg(' e ',' and ')+a[a.length-1];
 let CF=null,POPC=null;
 function castStrip(){
- const el=$('cast'),all=CASTE();el.hidden=!all.length;if(!all.length){el.innerHTML='';return}
+ const el=$('cast'),all=CASTE().filter(ofScene);el.hidden=!all.length;if(!all.length){el.innerHTML='';return}
  const card=c=>{const im=castPic(c,null),st=c.kind==='style',n=c.looks.length;
   const badge=im&&n?`<b class="n">${n+1}</b>`:'';
   return `<button type="button" class="cc" data-c="${esc(c.id)}" aria-expanded="${POPC===c.id}">${im?`<div class="av${st?' st':''}" style="background-image:url(&quot;${esc(CU(im))}&quot;)">${badge}</div>`:`<div class="av tx${st?' st':''}">${esc(c.name[0])}</div>`}<span>${esc(st?c.name:c.name)}</span>${im||st?'':`<small>${Lg('sem foto','no photo')}</small>`}</button>`};
@@ -933,8 +936,9 @@ function sheet(id,anchor){
 function whoRow(b){
  const ps=people();if(!ps.length)return null;const who=b.who||[];
  const row=document.createElement('div');
- row.innerHTML=`<span class="lab">${Lg('Quem aparece','Who is in it')}</span><div class="wh">`+ps.map(c=>{const w=who.find(x=>x.id===c.id),im=castPic(c,w&&w.variant);
-  return `<button type="button" class="wa" data-wa="${esc(c.id)}" aria-pressed="${!!w}" title="${w?Lg('Tirar do bloco','Take out of the block'):Lg('Pôr no bloco','Put in the block')}"><i class="${im?'':'tx'}" style="${im?`background-image:url(&quot;${esc(CU(im))}&quot;)`:''}">${im?'':esc(c.name[0])}${w&&w.variant?`<b class="lkb">${esc(lookName(w.variant))}</b>`:''}</i>${esc(c.name)}</button>`}).join('')+`</div>`;
+ const sep=ps.findIndex(c=>!ofScene(c));
+ row.innerHTML=`<span class="lab">${Lg('Quem aparece','Who is in it')}</span><div class="wh">`+ps.map((c,k)=>{const w=who.find(x=>x.id===c.id),im=castPic(c,w&&w.variant);
+  return `${k===sep&&k>0?'<span class="sep" aria-hidden="true"></span>':''}<button type="button" class="wa" data-wa="${esc(c.id)}" aria-pressed="${!!w}" title="${w?Lg('Tirar do bloco','Take out of the block'):Lg('Pôr no bloco','Put in the block')}"><i class="${im?'':'tx'}" style="${im?`background-image:url(&quot;${esc(CU(im))}&quot;)`:''}">${im?'':esc(c.name[0])}${w&&w.variant?`<b class="lkb">${esc(lookName(w.variant))}</b>`:''}</i>${esc(c.name)}</button>`}).join('')+`</div>`;
  row.querySelectorAll('[data-wa]').forEach(x=>x.onclick=e=>{e.stopPropagation();const c=entryOf(x.dataset.wa);if(!c)return;
   if(c.looks.length){lookMenu(c,b,x);return}
   setWho(b,c.id,(b.who||[]).some(w=>w.id===c.id)?undefined:null)});
@@ -945,7 +949,9 @@ function setWho(b,id,variant){save();const who=(b.who||[]).filter(w=>w.id!==id);
  // Someone in a block that starts on nothing of its own: it starts on a picture made
  // from its text (the old image is kept to choose again).
  if(variant!==undefined&&b.type!=='video'&&!b.pic&&b.type!=='image'){b.pic='cast';b.cut=true}
- draw()}
+ draw();
+ // Someone from the rest of the cast: saved now, so they join the scene's cast strip.
+ const c=entryOf(id);if(variant!==undefined&&c&&!ofScene(c)){const go=()=>busy?setTimeout(go,300):act({});go()}}
 function lookMenu(c,b,anchor){
  const p=$('pop');closePop();POPC='look';p.className='pop menu2';const w=(b.who||[]).find(x=>x.id===c.id),cur=w?(w.variant||''):null;
  p.innerHTML=[{id:''},...c.looks].map(l=>`<button type="button" data-l="${esc(l.id)}" aria-checked="${cur===l.id}"><i style="${castPic(c,l.id||null)?`background-image:url(&quot;${esc(CU(castPic(c,l.id||null)))}&quot;)`:''}"></i>${esc(lookName(l.id||null))}</button>`).join('')+
@@ -989,13 +995,17 @@ function startEnd(b){
  const pn=$('pnew');if(pn)pn.onclick=()=>askPicture(b);
  const act2={
   cast:()=>{save();if(b.type==='image'&&!b.pic)KEPT['own'+b.id]=b.m;b.pic='cast';b.cut=true;const last=pics[pics.length-1];
+   // Only one character in the scene: they are in the picture (a tap takes them out).
+   const chars=CASTE().filter(c=>ofScene(c)&&c.kind==='character');
+   if(!(b.who||[]).length&&chars.length===1)b.who=[{id:chars[0].id,variant:null}];
    if(last&&MEDIA[last]){b.type='image';b.m=last;draw();return}
-   b.type='prompt';delete b.m;draw();if((b.text||'').trim())askPicture(b);else setTimeout(()=>{const t=$('tx');t&&t.focus()},30)},
+   // The picture is asked with the button under it, once who is in it is chosen.
+   b.type='prompt';delete b.m;draw();if(!(b.text||'').trim())setTimeout(()=>{const t=$('tx');t&&t.focus()},30)},
   img:()=>{const own=KEPT['own'+b.id];if(own&&MEDIA[own]&&st!=='img'){save();b.type='image';b.m=own;delete b.pic;b.cut=true;draw()}else openPop($('fbs'),{well:'start',id:b.id})},
   prev:()=>{save();joinSeam(i);scale();draw();flash(Lg(`${i} e ${i+1} juntos.`,`${i} and ${i+1} joined.`))},
   efree:()=>{save();if(b.end)UEND[b.id]=b.end;delete b.end;draw()},
   eimg:()=>{if(UEND[b.id]&&MEDIA[UEND[b.id]]&&!b.end){save();b.end=UEND[b.id];draw()}else openPop($('fbe'),{well:'end',id:b.id})}};
- const castThumb=st==='cast'&&b.type==='image'?`<span class="ic"><img src="${U(MEDIA[b.m].src)}" alt=""></span>`:`<span class="ic">${people().filter(c=>castPic(c,null)).slice(0,2).map(c=>`<i style="background-image:url(&quot;${esc(CU(castPic(c,null)))}&quot;)"></i>`).join('')||PENI}</span>`;
+ const castThumb=st==='cast'&&b.type==='image'?`<span class="ic"><img src="${U(MEDIA[b.m].src)}" alt=""></span>`:`<span class="ic">${people().filter(c=>ofScene(c)&&castPic(c,null)).slice(0,2).map(c=>`<i style="background-image:url(&quot;${esc(CU(castPic(c,null)))}&quot;)"></i>`).join('')||PENI}</span>`;
  const opt=(key,th,t,on)=>`<button type="button" class="op" data-o="${key}" aria-checked="${!!on}">${th}<span><b>${t}</b></span></button>`;
  const lib=well=>{const ids=[...RECENT,...Object.keys(MEDIA).filter(k=>!RECENT.includes(k))].filter(k=>MEDIA[k]&&MEDIA[k].k==='img').slice(0,8);
   return `<div class="lib">${ids.map(k=>`<button type="button" data-m="${esc(k)}" data-wl="${well}"><img src="${U(MEDIA[k].src)}" alt=""></button>`).join('')}</div><button type="button" class="lk" data-pc="${well}">${Lg('Do computador...','From the computer...')}</button>`};

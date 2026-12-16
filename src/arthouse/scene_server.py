@@ -332,7 +332,7 @@ def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
                 item["shown_take"] = takes.index(cur)
             if b.id in scene.errors:
                 item["error"] = scene.errors[b.id]
-            why = cast_server.stale_reasons(b)
+            why = cast_server.stale_reasons(b, scene.cast)
             if why:
                 item["keyframe_stale"] = "; ".join(text for _, _, text in why)
                 if for_page:
@@ -436,18 +436,26 @@ def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
 PICTURES_SHOWN = 4
 
 
+#: The most cast entries the editor lists (the scene's first, then the rest).
+CAST_SHOWN = 40
+
+
 def _cast_entries(scene: Scene) -> list[dict[str, Any]]:
-    """The scene's cast as the editor shows it: who can be put in a block, with their
-    looks, and the style. Read only: the cast is made and changed in the chat."""
+    """The cast as the editor shows it: the scene's (`in_scene`), then the rest of the
+    cast, which the user can put in a block too (it then joins the scene); who can be
+    put in a block, with their looks. Read only: the cast is made and changed in the
+    chat."""
+    data_dir = _cfg().data_dir
+    everyone = {e.id: e for e in cast_mod.entries(data_dir)}
+    order = [i for i in scene.cast if i in everyone]
+    order += [i for i in everyone if i not in scene.cast]
     out = []
-    for entry_id in scene.cast:
-        try:
-            entry = cast_mod.load(_cfg().data_dir, entry_id)
-        except cast_mod.CastError:
-            continue
+    for entry_id in order[:CAST_SHOWN]:
+        entry = everyone[entry_id]
         looks = [{"id": key, "image": _cast_picture(entry, key)}
                  for key in entry.variants]
         out.append({"id": entry.id, "name": entry.name, "kind": entry.kind,
+                    "in_scene": entry.id in scene.cast,
                     "image": _cast_picture(entry, None), "looks": looks,
                     "blocks": [n for n, b in enumerate(scene.blocks, 1)
                                if any(w.id == entry.id for w in b.who)]})
@@ -607,9 +615,11 @@ def take_upload(name: str, data: bytes) -> dict[str, Any]:
 
 _BLOCKS_HELP = (
     "Each block is {id, kind: 'gen', prompt, seconds, start?, end?, joined?, motion?, "
-    "end_match?, seed?, start_plan?} (a clip to generate: `start`/`end` are generation_ids of images; "
-    "`start_plan` says what its start picture shows, with the cast as @Name, when that "
-    "picture is still to be made (scene_keyframe makes it); "
+    "end_match?, seed?, start_plan?, who?, picture?} (a clip to generate: `start`/`end` are "
+    "generation_ids of images, never a cast portrait; `who` lists the cast names in its start "
+    "picture (\"Mira\", \"Mira:winter\") and `picture: 'cast'` makes that picture from the "
+    "block's prompt (or `start_plan`, what the picture shows, with the cast as @Name) and "
+    "them, in place of `start` (scene_keyframe or the editor makes it); "
     "`motion` sets this block's pace when not the scene's; `end_match` 'similar' lets it "
     "end near its end image rather than on it; `seed` keeps it from changing when made "
     "again) or {id, kind: 'video', media, cut_in?, cut_out?, joined?} (a finished video, "
@@ -621,21 +631,27 @@ _BLOCKS_HELP = (
 
 _PLAN_SCENE_DOC = """Lay out a scene of several clips as blocks on a track, and open the scene editor in
 the chat, where the user can reorder, cut, retime, swap images and generate. Use it
-for a video longer than one clip, or when the user wants to edit a sequence. Make the
-images first, all at one size, and put them in as `start`/`end`: a shot after a cut
-(another place or framing) as the image skill's "The same character or place again"
-says; within one shot, let a block continue the one before rather than give it an
-image, unless it must arrive somewhere precise.
+for a video longer than one clip, or when the user wants to edit a sequence. Within one
+shot, let a block continue the one before rather than give it an image, unless it must
+arrive somewhere precise.
 
-One continuous shot from one image, the usual case: give `seconds`, `start` and
-`beats`, and the server lays out the blocks. Several shots, or videos of the user's:
-give `blocks` instead.
+One continuous shot, the usual case: give `seconds`, `beats` and either `start` (an
+image the user has or you made, not a cast portrait) or `cast` (who from the cast is
+in it: the first picture is made from them and the first beat, or `start_plan`, and
+drawn at once in the editor). The server lays out the blocks. Several shots, or videos
+of the user's: give `blocks` instead.
 
 Args:
     model: A video package with scenes (get_guide says), e.g. "wan22". `package` is
         taken too.
     seconds: How long the shot is (5 when the user gave no length).
     start: The generation_id of the image the shot starts from.
+    cast: The cast names in the scene (`cast` list shows them), e.g. ["Mira"] or
+        ["Mira:winter"]: they join the scene, and with no `start` the first picture is
+        made with its characters.
+    start_plan: With `cast` and no `start`: what the first picture shows ("@Mira at the
+        window, evening, medium shot"); else the first beat.
+    aspect: The pictures' shape with `cast`: "16:9" (default), "9:16", "1:1"...
     end: An image the shot must end on, if any.
     beats: What happens, one short sentence per moment, in order.
     blocks: The blocks in order, in place of seconds/start/end/beats. """ + _BLOCKS_HELP + """
@@ -649,7 +665,8 @@ Args:
     loras: LoRAs of the video model every block is made with, as run_workflow takes
         them: [{name, strength}]. Not a LoRA of a character: that goes on the images.
 
-Nothing is generated yet: the editor shows how long it will take. Generate with
+No video is generated yet (start pictures from the cast are, in the editor): the
+editor shows how long it will take. Generate with
 render_scene when the user asks; read the scene with get_scene before changing it.
 When every block is made, the scene is joined into one video by itself."""
 
@@ -661,7 +678,10 @@ def plan_scene(model: str | None = None, blocks: list[dict[str, Any]] | None = N
                motion: str | None = None, loras: list[dict[str, Any]] | None = None,
                package: str | None = None, seconds: float | None = None,
                start: str | None = None, end: str | None = None,
-               beats: list[str] | None = None, ctx: Context | None = None) -> CallToolResult:
+               beats: list[str] | None = None, cast: list[str] | str | None = None,
+               start_plan: str | None = None, aspect: str | None = None,
+               ctx: Context | None = None) -> CallToolResult:
+    from arthouse import cast_server  # imports this module
     cfg = _cfg()
     short_said: list[str] = []
     missing_beats: list[int] = []
@@ -672,7 +692,10 @@ def plan_scene(model: str | None = None, blocks: list[dict[str, Any]] | None = N
         model = model or package or ""
         if not model:
             raise SceneError("give `model`: the video package, e.g. \"wan22\"")
-        short = any(x is not None for x in (seconds, start, end, beats))
+        members = cast_server.scene_cast(cast)
+        if aspect is not None and aspect not in cast_server.ASPECTS:
+            raise SceneError(f"aspect is one of: {', '.join(cast_server.ASPECTS)}")
+        short = any(x is not None for x in (seconds, start, end, beats, start_plan))
         if blocks is not None and short:
             raise SceneError("give `blocks`, or `seconds`/`start`/`end`/`beats` for one "
                              "shot: not both")
@@ -687,7 +710,7 @@ def plan_scene(model: str | None = None, blocks: list[dict[str, Any]] | None = N
                 raise SceneError("give `seconds`, `start` and `beats` for one shot, or "
                                  "`blocks`: the clips of the scene, in order")
             blocks, short_said, missing_beats, forced_pace = _shot_blocks(
-                tl, seconds, start, end, beats)
+                tl, seconds, start, end, beats, members, start_plan)
             if forced_pace and motion is None:
                 motion = forced_pace
         if size is not None and tl.size_allowed and size not in tl.size_allowed:
@@ -695,8 +718,10 @@ def plan_scene(model: str | None = None, blocks: list[dict[str, Any]] | None = N
         scene = Scene(id=scenes.new_id(), model=model, title=title.strip()[:120],
                       style=style.strip(), size=size if size is not None else tl.size_default,
                       motion=motion if motion is not None else tl.motion_default,
-                      loras=_loras(loras, pkg))
+                      loras=_loras(loras, pkg), aspect=aspect,
+                      cast=[e.id for e, _ in members])
         _refuse_placeholders(scene, blocks)
+        short_said += cast_server.fix_blocks(scene, blocks)
         said = scenes.replace_blocks(scene, scenes.blocks_from(blocks), pkg, version=None,
                                      by_user=False)
         problems = _check_media(scene) + _check_values(scene, pkg)
@@ -705,11 +730,16 @@ def plan_scene(model: str | None = None, blocks: list[dict[str, Any]] | None = N
         _seen(scene)
         if _editor_shown(ctx):
             scene.page_epoch = 1
+        cast_server.join_who(scene, Scene(id=scene.id, model=model))
         with scenes.lock():
             scenes.save(cfg.data_dir, scene)
+        drawn = _draw_pictures(scene) if _editor_shown(ctx) else []
         out = _for_agent(scene)
     except SceneError as exc:
         return _told({"status": "error", "error": str(exc)}, error=True)
+    if drawn:
+        short_said.append(f"the start picture of block(s) {', '.join(drawn)} is being drawn "
+                          "from the cast; the editor shows it when ready")
     said = short_said + said
     if said:
         out["changed"] = said
@@ -726,6 +756,18 @@ def plan_scene(model: str | None = None, blocks: list[dict[str, Any]] | None = N
         out["next"] = ("This chat shows no editor. Describe the blocks to the user and call "
                        "render_scene when they agree.")
     return _told(out, page=True, epoch=scene.page_epoch)
+
+
+def _draw_pictures(scene: Scene) -> list[str]:
+    """Ask for the start pictures the scene waits for that can be made now (their block
+    has text): the editor opens drawing them. The numbers of the blocks asked."""
+    from arthouse import cast_server  # imports this module
+    asked = []
+    for n, (b, p) in enumerate(zip(scene.blocks, _plans(scene)), 1):
+        if p.get("needs_keyframe") and not p.get("needs_text"):
+            cast_server.ask_picture(scene.id, b.id)
+            asked.append(str(n))
+    return asked
 
 
 _SHOW_SCENE_DOC = """Show the scene editor again, at the end of the chat: the one shown before
@@ -761,13 +803,17 @@ SHOT_MAX_SECONDS = 60
 
 
 def _shot_blocks(tl: Any, seconds: Any, start: str | None, end: str | None,
-                 beats: Any) -> tuple[list[dict[str, Any]], list[str], list[int], str | None]:
+                 beats: Any, members: list[Any] | None = None, start_plan: str | None = None
+                 ) -> tuple[list[dict[str, Any]], list[str], list[int], str | None]:
     """The blocks of one continuous shot: (blocks, what was decided, the numbers of the
-    blocks no beat reached, a pace the shot must keep)."""
-    if not isinstance(start, str) or not start.strip():
+    blocks no beat reached, a pace the shot must keep). With no `start` and the scene's
+    `members` (cast entries and looks), the first block's picture is made from the cast."""
+    characters = [(e, v) for e, v in members or [] if e.kind == "character"]
+    from_cast = not (isinstance(start, str) and start.strip()) and bool(members)
+    if not from_cast and (not isinstance(start, str) or not start.strip()):
         raise SceneError("give `start`: the generation_id of the image the shot starts "
-                         "from. Make the image first. (A shot from the prompt alone, or "
-                         "several shots, take `blocks`.)")
+                         "from, or `cast` (the cast names in it) to make that image from "
+                         "the cast. (Several shots take `blocks`.)")
     if seconds is None:
         seconds = 5
     if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) \
@@ -802,7 +848,16 @@ def _shot_blocks(tl: Any, seconds: Any, start: str | None, end: str | None,
     missing = [i + 1 for i, p in enumerate(prompts) if not p]
     out = [{"id": f"b{i + 1}", "kind": "gen", "prompt": prompts[i], "seconds": lengths[i]}
            for i in range(n)]
-    out[0]["start"] = start
+    if from_cast:
+        out[0]["picture"] = "cast"
+        out[0]["who"] = [{"id": e.id, "variant": v} for e, v in characters]
+        if start_plan and start_plan.strip():
+            out[0]["start_plan"] = start_plan.strip()
+    else:
+        out[0]["start"] = start
+        if start_plan and start_plan.strip():
+            said.append("start_plan is for a first picture made from `cast`; with `start` "
+                        "it was left out")
     pace = None
     if end is not None:
         out[-1]["end"] = end
@@ -898,6 +953,16 @@ def _next_step(scene: Scene, out: dict[str, Any], *, editor: bool = True) -> str
     pending = [str(b["n"]) for b in blocks
                if b["kind"] == "gen" and b["plan"]["state"] == "needs_keyframe"]
     if pending:
+        from arthouse import cast_server  # imports this module
+        drawing = set(cast_server.drawing(scene.id))
+        if all(b["id"] in drawing for b in blocks if str(b["n"]) in pending):
+            return (f"The start picture of block(s) {', '.join(pending)} is being drawn; "
+                    + ("the editor shows it when ready. " if editor else "")
+                    + "Tell the user and stop; do not call get_scene again to wait.")
+        if editor:
+            return (f"Block(s) {', '.join(pending)} wait for their start picture: the user "
+                    "makes it in the editor (Generate image), or asks you to "
+                    "(scene_keyframe(scene_id)).")
         return (f"Block(s) {', '.join(pending)} wait for their start picture: make them "
                 "with scene_keyframe(scene_id) before generating the video.")
     invalid = [f"block {b['n']} ({b['plan'].get('problem', 'cannot be made')})"
@@ -952,8 +1017,10 @@ async def scene_update(scene_id: str, version: int | None = None,
             had_takes = any(scene.takes.values())
             _guard_while_generating(scene, pkg, size, blocks)
             _refuse_placeholders(scene, blocks)
-            said = _apply(scene, pkg, version, blocks, title, style, size, by_user,
-                          motion=motion, loras=loras)
+            from arthouse import cast_server  # imports this module
+            fixed = cast_server.fix_blocks(scene, blocks)
+            said = fixed + _apply(scene, pkg, version, blocks, title, style, size, by_user,
+                                  motion=motion, loras=loras)
             fresh = [b for b in blocks or [] if isinstance(b, dict) and b.get("id") is None]
             if fresh and had_takes:
                 said.append(f"{len(fresh)} block(s) came with no id and got a new one: if "
@@ -1326,6 +1393,8 @@ def _apply(scene: Scene, pkg: ModelPackage, version: int | None, blocks: Any, ti
         old = scene.model_copy(deep=True)
         said = scenes.replace_blocks(scene, scenes.blocks_from(scenes.merged(scene, blocks)),
                                      pkg, version=version, by_user=by_user)
+        from arthouse import cast_server  # imports this module
+        cast_server.join_who(scene, old)
         problems = _check_media(scene) + _check_values(scene, pkg)
         if problems:
             scene.blocks = old.blocks

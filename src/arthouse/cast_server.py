@@ -134,6 +134,119 @@ def _join_scene(data_dir: Path, scene_id: str, entry: Entry) -> None:
             scenes.save(data_dir, scene)
 
 
+def _by_name(word: str, everyone: list[Entry]) -> tuple[Entry, str | None]:
+    """The entry (and look) `word` names: an id, a name, or "Name:look"."""
+    name, _, look = str(word).strip().lstrip("@").partition(":")
+    entry = cast_mod.find(Path("."), name.strip(" []"), among=everyone)
+    if entry is None:
+        raise SceneError(f"no one called '{name}' in the cast"
+                         + (f" (there is {', '.join(cast_mod.close_names(name, everyone))})"
+                            if everyone else " (it is empty)"))
+    look = look.strip() or None
+    if look is not None and look not in entry.variants:
+        raise SceneError(f"{entry.name} has no look '{look}'"
+                         + (f" (looks: {', '.join(entry.variants)})" if entry.variants else ""))
+    return entry, look
+
+
+def scene_cast(names: Any) -> list[tuple[Entry, str | None]]:
+    """The entries plan_scene's `cast` names (one name or a list), each once."""
+    if names is None:
+        return []
+    if isinstance(names, str):
+        names = [names]
+    if not isinstance(names, list):
+        raise SceneError("cast is a list of names from the cast, e.g. [\"Mira\"]")
+    everyone = cast_mod.entries(_cfg().data_dir)
+    out: list[tuple[Entry, str | None]] = []
+    for word in names:
+        entry, look = _by_name(word, everyone)
+        if all(e.id != entry.id for e, _ in out):
+            out.append((entry, look))
+    return out
+
+
+def portraits(everyone: list[Entry]) -> dict[str, tuple[Entry, str | None]]:
+    """The generations the characters' pictures were copied from, and whose they are."""
+    out: dict[str, tuple[Entry, str | None]] = {}
+    for entry in everyone:
+        if entry.kind != "character":
+            continue
+        for pic in entry.pictures:
+            if pic.from_generation:
+                out.setdefault(pic.from_generation, (entry, None))
+        for key, variant in entry.variants.items():
+            for pic in variant.pictures:
+                if pic.from_generation:
+                    out.setdefault(pic.from_generation, (entry, key))
+    return out
+
+
+def fix_blocks(scene: Scene, blocks: Any) -> list[str]:
+    """The assistant's blocks made right before they are merged (in place): `who` given
+    by name becomes {id, variant}, and a character's cast portrait given as a block's
+    `start` becomes a picture made from the block's text with that character in it (a
+    portrait is never a shot's first frame). What was changed, in words."""
+    if not isinstance(blocks, list):
+        return []
+    everyone = cast_mod.entries(_cfg().data_dir)
+    found = portraits(everyone)
+    # The scene's own pictures (a frame the user later put in the cast) stay as they are.
+    own = {b.start for b in scene.blocks} | {k.generation_id for b in scene.blocks
+                                               for k in b.keyframes}
+    by_id = {b.id: b for b in scene.blocks}
+    said: list[str] = []
+    for n, item in enumerate(blocks, 1):
+        if not isinstance(item, dict):
+            continue
+        who = item.get("who")
+        if isinstance(who, (str, dict)):
+            who = [who]
+        if isinstance(who, list):
+            fixed = []
+            for w in who:
+                if isinstance(w, dict) and (any(e.id == w.get("id") for e in everyone)
+                                            or w.get("id") in {x.id for b in scene.blocks
+                                                               for x in b.who}):
+                    fixed.append(w)  # an id (one taken out of the cast since goes on)
+                    continue
+                word = w.get("id") if isinstance(w, dict) else w
+                if isinstance(w, dict) and w.get("variant"):
+                    word = f"{word}:{w['variant']}"
+                entry, look = _by_name(str(word), everyone)
+                fixed.append({"id": entry.id, "variant": look})
+            item["who"] = fixed
+        start = item.get("start")
+        if isinstance(start, str) and start in found and start not in own:
+            entry, look = found[start]
+            item["start"] = None
+            item["picture"] = "cast"
+            item["joined"] = False
+            who = item.get("who")
+            if not isinstance(who, list):
+                kept = by_id.get(item.get("id"))
+                who = [w.model_dump() for w in kept.who] if kept is not None else []
+            if all(w.get("id") != entry.id for w in who):
+                who = [*who, {"id": entry.id, "variant": look}]
+            item["who"] = who
+            if entry.id not in scene.cast:
+                scene.cast.append(entry.id)
+            said.append(f"block {n}: {entry.name}'s cast portrait is not a first frame; the "
+                        f"block's start picture is made from its text with {entry.name} in it")
+    return said
+
+
+def join_who(scene: Scene, before: Scene) -> None:
+    """Put in the scene's cast whoever was newly put in a block (the editor offers the
+    whole cast). Someone already in a block before is not put back after `cast remove`."""
+    had = {w.id for b in before.blocks for w in b.who}
+    known = {e.id for e in cast_mod.entries(_cfg().data_dir)}
+    for b in scene.blocks:
+        for w in b.who:
+            if w.id not in scene.cast and w.id not in had and w.id in known:
+                scene.cast.append(w.id)
+
+
 def _previews(data_dir: Path, pairs: list[tuple[Entry, str | None]]) -> list[Any]:
     out = []
     for entry, variant in pairs[:8]:
@@ -411,8 +524,10 @@ def _cast_next(entry: Entry, variant: str | None) -> str:
         return ("Kept by its words. For a character to look the same each time, make a "
                 "square bust portrait on a plain background (render), show it, and when the "
                 "user says it is them, add it with update and generation_id.")
-    return (f"Write {cast_mod.mention(entry, variant)} in a scene block's start_plan or in "
-            "scene_keyframe's prompt: its words, image and LoRAs go in by themselves.")
+    return (f"For a scene with {entry.name}: plan_scene with cast [\"{entry.name}\"] (and no "
+            "`start`: the first picture is made from the cast, never from this portrait); "
+            f"in a block's start_plan, write {cast_mod.mention(entry, variant)}. Its words, "
+            "image and LoRAs go in by themselves.")
 
 
 # --- keyframes ---------------------------------------------------------------------------
@@ -551,11 +666,19 @@ def _compose(text: str, wanted: list[tuple[Entry, str | None]], pkg: ModelPackag
     return prompt, controls, loras, said
 
 
-def who_in(text: str, block: scenes.Block, everyone: list[Entry]
+def written(text: str, name: str) -> bool:
+    """Whether `text` names `name` as written (case and all): "Rose" is the character,
+    "a rose garden" is not."""
+    return re.search(r"(?<![@\w\[])" + re.escape(name) + r"(?![\w\]])", text or "") is not None
+
+
+def who_in(text: str, block: scenes.Block, everyone: list[Entry],
+           in_scene: list[str] | None = None
            ) -> tuple[list[tuple[Entry, str | None]], list[str], list[str]]:
     """Who goes in the block's picture: the block's `who` (as the editor sets it), then
-    the entries its text names with @; what is wrong; and cast names written without @
-    that are in neither (probably meant as mentions)."""
+    the entries its text names with @, then (`in_scene`, the scene's cast) the scene's
+    entries its text names as written, without @; what is wrong; and cast names written
+    without @ that are in none of these (probably meant as mentions)."""
     by_id = {e.id: e for e in everyone}
     found: list[tuple[Entry, str | None]] = []
     for w in block.who:
@@ -569,6 +692,10 @@ def who_in(text: str, block: scenes.Block, everyone: list[Entry]
     for entry, variant in named:
         if all(e.id != entry.id for e, _ in found):
             found.append((entry, variant))
+    for entry in everyone:
+        if in_scene and entry.id in in_scene and written(text, entry.name) \
+                and all(e.id != entry.id for e, _ in found):
+            found.append((entry, None))
     ids = {e.id for e, _ in found}
     loose = [name for name in cast_mod.unmarked(text, everyone)
              if all(e.name != name or e.id not in ids for e in everyone)]
@@ -583,7 +710,7 @@ def mark_names(text: str, wanted: list[tuple[Entry, str | None]]) -> str:
     for entry, variant in wanted:
         if cast_mod.fold(entry.name) in marked:
             continue
-        pattern = r"(?<![@\w\[])" + re.escape(entry.name) + r"(?![\w\]])"
+        pattern = r"(?<![@\w\[])" + re.escape(entry.name) + r"(?![\w\]])"  # as `written`
         # As the name is written: "Rose" is the character, "a rose garden" is not.
         text = re.sub(pattern, lambda _m, e=entry, v=variant: cast_mod.mention(e, v), text)
     return text
@@ -657,7 +784,7 @@ async def scene_keyframe(scene_id: str, block: str | None = None, prompt: str | 
                 if not text:
                     problems.append(f"block {n}: say what its picture shows (`prompt`)")
                     continue
-                wanted, wrong, loose = who_in(text, b, everyone)
+                wanted, wrong, loose = who_in(text, b, everyone, scene.cast)
                 problems += [f"block {n}: {w}" for w in wrong]
                 if loose:
                     warnings.append(f"block {n}: {', '.join(loose)} written without @, so not "
@@ -824,11 +951,12 @@ def _keyframe_next(scene: Scene, left: int, made: list[dict[str, Any]],
 
 def keyframe_stale(scene: Scene, block: scenes.Block) -> str | None:
     """Why the block's start picture no longer matches the cast, if it does not."""
-    why = stale_reasons(block)
+    why = stale_reasons(block, scene.cast)
     return "; ".join(text for _, _, text in why) or None
 
 
-def stale_reasons(block: scenes.Block) -> list[tuple[str, str | None, str]]:
+def stale_reasons(block: scenes.Block, in_scene: list[str] | None = None
+                  ) -> list[tuple[str, str | None, str]]:
     """Why the block's start picture no longer matches what it is made from: (code,
     entry name or None, in words). Codes: "changed" (a cast entry was changed), "gone"
     (taken out of the cast), "who" (someone put in or taken out of the block, or wearing
@@ -869,7 +997,8 @@ def stale_reasons(block: scenes.Block) -> list[tuple[str, str | None, str]]:
                 out.append(("who", entry.name, f"{entry.name} was put in or changed look"))
         who_ids = {w.id for w in block.who}
         for uid in used_ids:
-            if uid not in who_ids and uid in names and cast_mod.fold(names[uid]) not in mentioned:
+            if uid not in who_ids and uid in names and cast_mod.fold(names[uid]) not in mentioned \
+                    and not (in_scene and uid in in_scene and written(kf.text, names[uid])):
                 out.append(("who", names[uid], f"{names[uid]} was taken out"))
     return out
 
@@ -904,11 +1033,11 @@ def picture_error(scene_id: str, block_id: str) -> str | None:
 
 def ask_picture(scene_id: str, block_id: str) -> None:
     """Draw the block's start picture in the background (again, with a new seed, when it
-    has one). Asking for a block already waiting does nothing."""
+    has one). Asking for a block already waiting or being drawn does nothing."""
     with _pic_lock:
         _pic_errors.pop((scene_id, block_id), None)
         queue = _pic_queue.setdefault(scene_id, [])
-        if block_id not in queue:
+        if block_id not in queue and (scene_id, block_id) not in _pic_inflight:
             queue.append(block_id)
         if scene_id in _pic_busy:
             return
@@ -925,8 +1054,9 @@ def _pic_worker(scene_id: str) -> None:
                 _pic_queue.pop(scene_id, None)
                 _pic_busy.discard(scene_id)
                 return
-            # Off the queue before it is drawn: asked again meanwhile, it is drawn again.
-            bid = queue.pop(0)
+            # Left at the head of the queue until it is drawn: asked again meanwhile (a
+            # second click before the page knows), it is not drawn twice.
+            bid = queue[0]
         try:
             out = asyncio.run(make_picture(scene_id, bid))
             if out.get("status") == "failed":
@@ -935,6 +1065,11 @@ def _pic_worker(scene_id: str) -> None:
             if not isinstance(exc, (SceneError, CastError)):
                 logger.exception("picture of block %s of %s", bid, scene_id)
             _pic_errors[(scene_id, bid)] = str(exc) or type(exc).__name__
+        finally:
+            with _pic_lock:
+                left = _pic_queue.get(scene_id) or []
+                if left and left[0] == bid:
+                    left.pop(0)
 
 
 async def make_picture(scene_id: str, bid: str,
@@ -973,7 +1108,7 @@ async def _make_picture(scene_id: str, bid: str,
         if not text:
             raise SceneError(f"block {n}: write what happens first")
         everyone = cast_mod.entries(cfg.data_dir)
-        wanted, wrong, _ = who_in(text, b, everyone)
+        wanted, wrong, _ = who_in(text, b, everyone, scene.cast)
         if wrong:
             raise SceneError("; ".join(wrong))
         pkg, aspect = _settle_model(scene, None, None, wanted, installed)

@@ -65,9 +65,14 @@ the video model goes on it as "Other files for the model" says.
 ## A scene of several clips
 Only a package that `get_guide` says makes scenes.
 1. **The first image.** Use the user's, or make it with the generate-image skill.
+   **With someone from the cast** (a character the user made, or asks for by name):
+   no image first. Put them in the cast if they are not (`cast`), then give
+   `plan_scene` their names in `cast` and no `start`: the scene makes its first picture
+   with them. Never give a cast portrait as `start`.
 2. **One continuous shot** (the usual case): `plan_scene` with `model`, `seconds`,
-   `start` (that image's id), `beats` (one short sentence per moment, in order) and
-   `end` only if it must end on an image. The server lays out the blocks. When the
+   `start` (that image's id) or `cast`, `beats` (one short sentence per moment, in
+   order, naming the cast as in the cast: "Mira glances to the side") and `end` only
+   if it must end on an image. The server lays out the blocks. When the
    result has `missing`, write what happens in those blocks and send `scene_update`.
    Several shots (cuts), or the user's own videos: `blocks` instead, as the
    `plan_scene` description says; make each shot's image first, all one size.
