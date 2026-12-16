@@ -1,5 +1,5 @@
 """`compare_images`: two to four finished images side by side in the chat (mcp-media),
-numbered, for the user to say which to keep."""
+numbered: a change beside the image it came from, or options for the user to choose."""
 from __future__ import annotations
 
 import json
@@ -41,7 +41,53 @@ async def test_an_upscale_beside_its_original(comfy, public):  # noqa: F811
     assert told["status"] == "comparing" and "pod.test" not in result.content[0].text
     assert told["images"] == {"1": {"generation_id": original, "label": "Original"},
                               "2": {"generation_id": upscaled, "label": "Upscale"}}
-    assert "number" in told["next"]
+    # The upscale is what was asked for: the chat goes on from it, it does not ask.
+    assert f"Image 2 (generation_id {upscaled})" in told["next"]
+    assert "Do not ask which to keep" in told["next"]
+
+
+async def test_a_broken_or_missing_ancestor_ends_the_chain(comfy, public):  # noqa: F811
+    cfg = server.settings()
+    original, other = _image(), _image()
+    broken = _image()
+    lost = _image(source_id="no-such-id", operation="upscale")
+    child = _image(source_id=broken, operation="upscale")
+    server.gen_mod._sidecar(cfg.generations_dir, broken).write_text("{not json")
+    for ids in ([original, lost], [other, child]):
+        told = json.loads(server.compare_images(ids).content[0].text)
+        assert "answers with a number" in told["next"]
+
+
+async def test_a_change_is_the_result_whatever_the_order_or_the_chain(comfy, public):  # noqa: F811
+    original = _image()
+    edited = _image(source_id=original, operation="inpaint")
+    upscaled = _image(source_id=edited, operation="upscale")
+    followed = _image(control=[{"kind": "pose", "generation_id": original, "strength": 0.6}])
+    for ids, result in (([original, upscaled], upscaled),  # an upscale after a change
+                        ([upscaled, original], upscaled),  # given newest first
+                        ([original, followed], followed)):  # a render that followed it
+        told = json.loads(server.compare_images(ids).content[0].text)
+        assert f"generation_id {result})" in told["next"] and "answers with a number" not in told["next"]
+
+
+async def test_options_to_choose_from_are_asked_about(comfy, public):  # noqa: F811
+    original = _image()
+    ups = [_image(source_id=original, operation="upscale") for _ in range(2)]
+    for ids in ([_image(seed=1), _image(seed=2)], ups, [original, *ups]):
+        told = json.loads(server.compare_images(ids).content[0].text)
+        assert "answers with a number" in told["next"]
+
+
+async def test_no_page_says_the_change_is_the_result(comfy):  # noqa: F811
+    original = _image()
+    upscaled = _image(source_id=original, operation="upscale")
+    async with Client(server.mcp) as client:
+        result = await client.call_tool("compare_images", {"generation_ids": [original, upscaled]})
+        told = json.loads(result.content[0].text)
+        assert told["status"] == "no page" and "Do not ask which to keep" in told["next"]
+        result = await client.call_tool("compare_images",
+                                        {"generation_ids": [_image(seed=1), _image(seed=2)]})
+        assert "ask which to keep" in json.loads(result.content[0].text)["next"]
 
 
 async def test_seeds_in_a_grid_with_the_callers_labels(comfy, public):  # noqa: F811
