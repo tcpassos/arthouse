@@ -27,6 +27,7 @@ from mcp.server.mcpserver import Context
 from mcp.types import CallToolResult, TextContent
 
 from arthouse import asking, finishing, images, imports, jobs, montage, scenes, video
+from arthouse import cast as cast_mod
 from arthouse import server as srv
 from arthouse.modelpkg import ModelPackage
 from arthouse.render import generate as gen_mod
@@ -304,6 +305,7 @@ def _job_alive(scene_id: str) -> bool:
 def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
     """The scene as the page and the assistant see it."""
     pkg = _pkg(scene)
+    from arthouse import cast_server  # imports this module
     pl = _plans(scene)
     blocks = []
     for n, (b, p) in enumerate(zip(scene.blocks, pl), 1):
@@ -329,6 +331,10 @@ def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
                 item["shown_take"] = takes.index(cur)
             if b.id in scene.errors:
                 item["error"] = scene.errors[b.id]
+            stale = cast_server.keyframe_stale(scene, b)
+            if stale:
+                item["keyframe_stale"] = stale
+            item.pop("keyframes", None)
             if b.id in scene.running:
                 item["progress"] = _progress(scene, b.id)
         blocks.append(item)
@@ -350,6 +356,9 @@ def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
         "scene_id": scene.id, "version": scene.version, "title": scene.title,
         "model": scene.model, "style": scene.style, "size": scene.size,
         "motion": scene.motion, "loras": scene.loras,
+        **({"cast": _cast_names(scene)} if scene.cast else {}),
+        **({"image_model": scene.image_model} if scene.image_model else {}),
+        **({"aspect": scene.aspect} if scene.aspect else {}),
         "blocks": blocks, "seconds": round(sum(p["seconds"] for p in pl), 2),
         "to_generate": [scene.blocks[i].id for i, b in enumerate(scene.blocks) if b.id in todo],
         "estimate_seconds": round(estimate),
@@ -419,6 +428,17 @@ def _for_agent(scene: Scene) -> dict[str, Any]:
         out["changed_by_user"] = ("The user changed the scene in the editor since you last "
                                   "read it: go by the blocks here.")
     return out
+
+
+def _cast_names(scene: Scene) -> list[str]:
+    """The scene's cast as the text names it (@Name), skipping entries gone."""
+    names = []
+    for entry_id in scene.cast:
+        try:
+            names.append(cast_mod.mention(cast_mod.load(_cfg().data_dir, entry_id)))
+        except cast_mod.CastError:
+            continue
+    return names
 
 
 def _editor_shown(ctx: Context | None) -> bool:
@@ -529,13 +549,16 @@ def take_upload(name: str, data: bytes) -> dict[str, Any]:
 
 _BLOCKS_HELP = (
     "Each block is {id, kind: 'gen', prompt, seconds, start?, end?, joined?, motion?, "
-    "end_match?, seed?} (a clip to generate: `start`/`end` are generation_ids of images; "
+    "end_match?, seed?, start_plan?} (a clip to generate: `start`/`end` are generation_ids of images; "
+    "`start_plan` says what its start picture shows, with the cast as @Name, when that "
+    "picture is still to be made (scene_keyframe makes it); "
     "`motion` sets this block's pace when not the scene's; `end_match` 'similar' lets it "
     "end near its end image rather than on it; `seed` keeps it from changing when made "
     "again) or {id, kind: 'video', media, cut_in?, cut_out?, joined?} (a finished video, "
-    "cut in seconds). `joined` (default true) joins a block to the one before in one "
+    "cut in seconds). `joined` (true for a new block) joins a block to the one before in one "
     "continuous shot; false is a cut. `id` may be left out for a new block (one is "
-    "given), and `kind` too: 'video' when the block has `media`, else 'gen'.")
+    "given), and `kind` too: 'video' when the block has `media`, else 'gen'. A field "
+    "you leave out of a block you keep stays as it was; null clears it.")
 
 
 _PLAN_SCENE_DOC = """Lay out a scene of several clips as blocks on a track, and open the scene editor in
@@ -784,6 +807,11 @@ def _next_step(scene: Scene, out: dict[str, Any], *, editor: bool = True) -> str
     if out.get("join_error"):
         return (f"Joining failed: {out['join_error']}. Tell the user; scene_update with "
                 "action \"join\" tries again.")
+    pending = [str(b["n"]) for b in blocks
+               if b["kind"] == "gen" and b["plan"]["state"] == "needs_keyframe"]
+    if pending:
+        return (f"Block(s) {', '.join(pending)} wait for their start picture: make them "
+                "with scene_keyframe(scene_id) before generating the video.")
     invalid = [f"block {b['n']} ({b['plan'].get('problem', 'cannot be made')})"
                for b in blocks if b["kind"] == "gen" and b["plan"]["state"] == "invalid"]
     if invalid:
@@ -1184,8 +1212,8 @@ def _apply(scene: Scene, pkg: ModelPackage, version: int | None, blocks: Any, ti
     said: list[str] = []
     if blocks is not None:
         old = scene.model_copy(deep=True)
-        said = scenes.replace_blocks(scene, scenes.blocks_from(blocks), pkg, version=version,
-                                     by_user=by_user)
+        said = scenes.replace_blocks(scene, scenes.blocks_from(scenes.merged(scene, blocks)),
+                                     pkg, version=version, by_user=by_user)
         problems = _check_media(scene) + _check_values(scene, pkg)
         if problems:
             scene.blocks = old.blocks
@@ -1236,6 +1264,11 @@ def _queue(scene: Scene, ids: list[str], *, again: bool = False) -> None:
                     and scenes.current_take(scene, b.id, p["sig"]) is not None:
                 b.seed = None
                 scenes.bump(scene, by_user=False)
+    pending = [str(n) for n, (b, p) in enumerate(zip(scene.blocks, pl), 1)
+               if p.get("state") == "needs_keyframe" and (not ids or b.id in wanted)]
+    if pending:
+        raise SceneError(f"block(s) {', '.join(pending)} wait for their start picture: "
+                         "make it first (scene_keyframe)")
     invalid = [f"block {n}: {p['problem']}" for n, (b, p) in enumerate(zip(scene.blocks, pl), 1)
                if b.id in wanted and p.get("problem")]
     if invalid:
@@ -1388,6 +1421,8 @@ async def _submit(scene_id: str, bid: str) -> tuple[Generation | None, str | Non
             raise _Skip("has a take")
         if p.get("problem"):
             raise SceneError(p["problem"])
+        if p.get("needs_keyframe"):
+            raise SceneError("its start picture is not made yet (scene_keyframe)")
         prev = scene.blocks[i - 1] if i > 0 else None
         prev_take = (scenes.current_take(scene, prev.id, pl[i - 1]["sig"])
                      if prev is not None and prev.kind == "gen" else None)

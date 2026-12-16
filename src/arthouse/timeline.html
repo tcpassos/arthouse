@@ -291,7 +291,7 @@ function state(i){
  if(ps==='running')return 'run';if(ps==='queued')return 'wait';
  if(!plan(i).op)return 'invalid';
  if(CH[i]||!sv)return takesOf(b).length?'stale':'none';
- return {ready:'ok',stale:'stale',none:'none',failed:'fail',invalid:'invalid'}[ps]||'none';
+ return {ready:'ok',stale:'stale',none:'none',failed:'fail',invalid:'invalid',needs_keyframe:'invalid'}[ps]||'none';
 }
 const todo=()=>B.map((b,i)=>i).filter(i=>['none','stale','fail'].includes(state(i)));
 // What making a block takes: the server's seconds per second of video for its kind and pace.
