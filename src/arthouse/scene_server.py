@@ -267,6 +267,15 @@ def _op_pace_default(pkg: ModelPackage) -> str | None:
     return None
 
 
+def _default_pace(model: str, tl: Any) -> str | None:
+    """A new scene's pace: the timeline's, when the file in use can run it."""
+    pkg = srv.profiled_package(model)
+    runnable = scenes.runnable_motions(pkg) if pkg is not None else []
+    if tl.motion_default and runnable and tl.motion_default not in runnable:
+        return runnable[0]
+    return tl.motion_default
+
+
 def _pace_shown(scene: Scene, pkg: ModelPackage) -> str | None:
     """The scene's pace as the editor shows it: one that cannot run with the file in use
     (natural with a checkpoint that has the speed LoRA merged in) runs at the default."""
@@ -727,7 +736,7 @@ def plan_scene(model: str | None = None, blocks: list[dict[str, Any]] | None = N
             raise SceneError(f"size is one of {tl.size_allowed}")
         scene = Scene(id=scenes.new_id(), model=model, title=title.strip()[:120],
                       style=style.strip(), size=size if size is not None else tl.size_default,
-                      motion=motion if motion is not None else tl.motion_default,
+                      motion=motion if motion is not None else _default_pace(model, tl),
                       loras=_loras(loras, pkg), aspect=aspect,
                       cast=[e.id for e, _ in members])
         _refuse_placeholders(scene, blocks)
@@ -1695,12 +1704,13 @@ async def _submit(scene_id: str, bid: str) -> tuple[Generation | None, str | Non
         if key == "seed" and forced:
             continue  # "another version": a new seed, even when the block keeps one
         inputs[key] = value
-    if "motion" in spec and p.get("pace") \
-            and workflow_mod.runs_with(pkg, op, "motion", p["pace"]):
-        # Always said, so a video it continues does not lend it its own pace. A pace
-        # the file in use cannot run (natural with the speed LoRA merged in) is left
-        # to the workflow's default.
+    if "motion" in spec and p.get("pace"):
+        # Always said, so a video it continues does not lend it its own pace.
         inputs["motion"] = p["pace"]
+    if "motion" in inputs and not workflow_mod.runs_with(pkg, op, "motion", inputs["motion"]):
+        # A pace the file in use cannot run (natural with the speed LoRA merged in) is
+        # left to the workflow's default.
+        del inputs["motion"]
     if "end_image" in spec:
         if p["end"] == "own":
             inputs["end_image"] = b.end

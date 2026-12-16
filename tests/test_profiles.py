@@ -120,3 +120,11 @@ async def test_a_merged_speed_lora_has_no_natural_pace_in_scenes():
     assert scenes.runnable_motions(pkg) == ["fast"]
     assert not workflow_mod.runs_with(pkg, "image_to_video", "motion", "natural")
     assert workflow_mod.runs_with(pkg, "image_to_video", "motion", "fast")
+
+
+async def test_a_new_scene_takes_a_pace_the_file_can_run():
+    from arthouse import scene_server
+    await use("SmoothMix_I2V_6steps_High.safetensors", {"speed_lora": 0})
+    tl = server.packages()["wan22"].timeline
+    assert tl.motion_default == "natural"
+    assert scene_server._default_pace("wan22", tl) == "fast"
