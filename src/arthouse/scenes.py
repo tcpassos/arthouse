@@ -35,7 +35,15 @@ import time
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from arthouse.modelpkg import ModelPackage, Timeline
 
@@ -165,6 +173,14 @@ class Scene(BaseModel):
     #: before the elements had this name keep them as `cast`.
     elements: list[str] = Field(default_factory=list,
                                 validation_alias=AliasChoices("elements", "cast"))
+
+    @model_validator(mode="before")
+    @classmethod
+    def _one_name(cls, value: Any) -> Any:
+        # A file with both names (edited by hand): the new one is kept.
+        if isinstance(value, dict) and "cast" in value and "elements" in value:
+            value = {k: v for k, v in value.items() if k != "cast"}
+        return value
     image_model: str | None = None
     aspect: str | None = None
     blocks: list[Block] = Field(default_factory=list)

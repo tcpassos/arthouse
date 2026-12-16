@@ -361,3 +361,63 @@ def test_a_page_opened_before_the_rename_keeps_the_block_start(world):  # noqa: 
 
 def test_an_old_hidden_picture_stays_out_of_recent_images():
     assert {"cast_ref", "cast_portrait", "cast_try"} <= server.INTERNAL_OPERATIONS
+
+
+def test_an_entry_held_open_is_moved_on_a_later_try(tmp_path, monkeypatch):
+    import shutil as _shutil
+    _old_entry(tmp_path, "cast", "cast-mira-0001", "Mira")
+    _old_entry(tmp_path, "cast", "cast-nora-0002", "Nora")
+    P = type(tmp_path)
+    real_rename, real_copy = P.rename, _shutil.copytree
+
+    def held(self, target):
+        if self.name in ("cast", "cast-nora-0002"):
+            raise PermissionError(str(self))
+        return real_rename(self, target)
+
+    def copy_held(src, dst, *a, **k):
+        if "nora" in str(src):
+            raise PermissionError(str(src))
+        return real_copy(src, dst, *a, **k)
+    monkeypatch.setattr(P, "rename", held)
+    monkeypatch.setattr(_shutil, "copytree", copy_held)
+    assert [e.name for e in elements_mod.entries(tmp_path)] == ["Mira"]
+    assert not list((tmp_path / "elements").glob(".moving-*"))
+    monkeypatch.setattr(P, "rename", real_rename)
+    monkeypatch.setattr(_shutil, "copytree", real_copy)
+    monkeypatch.setattr(elements_mod, "RETRY_SECONDS", 0.0)
+    elements_mod._retry.clear()
+    assert [e.name for e in elements_mod.entries(tmp_path)] == ["Mira", "Nora"]
+    assert not (tmp_path / "cast").exists()
+
+
+def test_an_old_entry_with_a_name_taken_meanwhile_is_left_aside(tmp_path):
+    _old_entry(tmp_path, "elements", "cast-mira-0001", "Mira")
+    _old_entry(tmp_path, "cast", "cast-mira-0099", "MIRA")
+    assert [e.id for e in elements_mod.entries(tmp_path)] == ["cast-mira-0001"]
+    assert (tmp_path / "cast" / "cast-mira-0099").is_dir()
+
+
+def test_an_old_scene_file_is_written_back_with_the_new_names(world):  # noqa: F811
+    _, cfg, _ = world
+    path = cfg.data_dir / "scenes" / "scene-test-0001.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"id": "scene-test-0001", "model": "wan22",
+                                "cast": ["cast-mira-0001"],
+                                "blocks": [{"id": "a", "kind": "gen", "picture": "cast"}]}))
+    scenes.save(cfg.data_dir, scenes.load(cfg.data_dir, "scene-test-0001"))
+    written = json.loads(path.read_text())
+    assert written["elements"] == ["cast-mira-0001"] and "cast" not in written
+    assert written["blocks"][0]["picture"] == "elements"
+    both = Scene.model_validate({"id": "scene-test-0002", "model": "wan22",
+                                 "cast": ["x"], "elements": ["cast-mira-0001"]})
+    assert both.elements == ["cast-mira-0001"]
+
+
+def test_plan_scene_still_takes_the_old_name(world):  # noqa: F811
+    _, cfg, source = world
+    elements_server.elements("add", name="Mira", traits="green eyes", generation_id=source.id)
+    out = json.loads(scene_server.plan_scene(model="wan22", seconds=5, cast=["Mira"],
+                                             beats=["she waves"]).content[0].text)
+    mira = elements_mod.find(cfg.data_dir, "Mira").id
+    assert scenes.load(cfg.data_dir, out["scene_id"]).elements == [mira]

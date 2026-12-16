@@ -49,6 +49,9 @@ _MENTION = re.compile(r"(?<![\w@])@(?:\[([^\[\]:@\n]{1,60})\]|([^\W\d_][\w-]{0,5
 logger = logging.getLogger(__name__)
 _lock = threading.RLock()
 _rooted: set[Path] = set()
+_retry: dict[Path, float] = {}
+#: Seconds before an entry that could not be moved from `cast/` is tried again.
+RETRY_SECONDS = 30.0
 
 
 class ElementError(ValueError):
@@ -174,31 +177,44 @@ def lock() -> threading.RLock:
 
 def root(data_dir: Path) -> Path:
     """The folder of every entry, `elements/`, with what an older arthouse kept in
-    `cast/` moved there (once per process; an old one still running may write there
-    again, and what it writes comes over on the next start)."""
+    `cast/` moved there. Done once per process; when an entry could not be moved (a
+    file held open on Windows) it is tried again a little later. An older arthouse
+    still running may write in `cast/` again: what it writes comes over on the next
+    start."""
     new = data_dir / FOLDER
     if data_dir in _rooted:
         return new
     with _lock:
-        if data_dir not in _rooted:
-            _move_old(data_dir)
-            _rooted.add(data_dir)
+        if data_dir not in _rooted and time.monotonic() >= _retry.get(data_dir, 0.0):
+            try:
+                done = _move_old(data_dir)
+            except OSError as exc:  # `cast/` cannot be read: the entries in `elements/` still are
+                logger.warning("could not read %s: %s", data_dir / OLD_FOLDER, exc)
+                done = False
+            if done:
+                _rooted.add(data_dir)
+            else:
+                _retry[data_dir] = time.monotonic() + RETRY_SECONDS
     return new
 
 
-def _move_old(data_dir: Path) -> None:
+def _move_old(data_dir: Path) -> bool:
+    """Move `cast/` to `elements/`; whether nothing is left to try again."""
     old, new = data_dir / OLD_FOLDER, data_dir / FOLDER
     if not old.is_dir():
-        return
+        return True
     if not new.exists():
         try:
             old.rename(new)
-            return
+            return True
         except FileNotFoundError:
-            return  # another arthouse moved it a moment ago
+            return True  # another arthouse moved it a moment ago
         except OSError as exc:  # e.g. a file held open on Windows: one by one below
             logger.warning("could not move %s to %s: %s", old, new, exc)
-    # Both are there (an older arthouse wrote again): what has no twin comes over.
+    # Both are there (an older arthouse wrote again, or the move above failed): what
+    # has no twin, by id or by name, comes over; a twin is left in `cast/`.
+    names = {fold(e.name) for e in _read_all(new)}
+    done = True
     for sub in (Path(), Path(REMOVED)):
         if not (old / sub).is_dir():
             continue
@@ -209,16 +225,59 @@ def _move_old(data_dir: Path) -> None:
             if target.exists():
                 logger.warning("%s is in %s too: kept the one there", item.name, new)
                 continue
-            try:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(item), str(target))
-            except OSError as exc:
-                logger.warning("could not move %s: %s", item, exc)
+            if sub == Path():
+                name = _name_in(item)
+                if name is not None and fold(name) in names:
+                    logger.warning("%s in %s has the name of an entry in %s: left there",
+                                   item.name, old, new)
+                    continue
+            if not _move_entry(item, target):
+                done = False
     for sub in (old / REMOVED, old):
         try:
             sub.rmdir()
         except OSError:
             pass  # not empty: left as it is
+    return done
+
+
+def _read_all(where: Path) -> list[Entry]:
+    found = []
+    for path in where.glob(f"cast-*/{ENTRY_FILE}") if where.is_dir() else ():
+        try:
+            found.append(Entry.model_validate_json(path.read_text(encoding="utf-8")))
+        except (ValidationError, ValueError, OSError):
+            continue
+    return found
+
+
+def _name_in(item: Path) -> str | None:
+    try:
+        return json.loads((item / ENTRY_FILE).read_text(encoding="utf-8")).get("name")
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def _move_entry(item: Path, target: Path) -> bool:
+    """One entry's folder moved whole, or not at all."""
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        item.rename(target)
+        return True
+    except OSError:
+        pass
+    # A file held open: copied under another name, put in place, then the old removed.
+    part = target.with_name(f".moving-{target.name}")
+    try:
+        shutil.rmtree(part, ignore_errors=True)
+        shutil.copytree(item, part)
+        part.rename(target)
+    except (OSError, shutil.Error) as exc:
+        shutil.rmtree(part, ignore_errors=True)
+        logger.warning("could not move %s: %s", item, exc)
+        return False
+    shutil.rmtree(item, ignore_errors=True)  # what stays is a twin: left alone after
+    return True
 
 
 def folder(data_dir: Path, entry_id: str) -> Path:
@@ -286,16 +345,7 @@ def changed_fields(before: Entry, after: Entry) -> list[str]:
 
 def entries(data_dir: Path) -> list[Entry]:
     """Every entry, by name; one that cannot be read is skipped."""
-    where = root(data_dir)
-    if not where.is_dir():
-        return []
-    found = []
-    for path in where.glob(f"cast-*/{ENTRY_FILE}"):
-        try:
-            found.append(Entry.model_validate_json(path.read_text(encoding="utf-8")))
-        except (ValidationError, ValueError, OSError):
-            continue
-    return sorted(found, key=lambda e: fold(e.name))
+    return sorted(_read_all(root(data_dir)), key=lambda e: fold(e.name))
 
 
 def find(data_dir: Path, name: str, *, among: list[Entry] | None = None) -> Entry | None:
