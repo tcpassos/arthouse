@@ -1,6 +1,6 @@
 [project]
 name = "arthouse"
-version = "0.14.0"
+version = "0.15.0"
 description = "Turn a chat idea into an image through your own ComfyUI: an MCP server and agent skill."
 readme = "README.md"
 license = { text = "MIT" }
