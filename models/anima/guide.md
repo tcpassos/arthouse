@@ -23,7 +23,10 @@ Three blocks, separated by a blank line.
 
 One line, in this order:
 
-1. `masterpiece, best quality, score_7`
+1. quality tags, by model (see "Model versions"): none on the default Anima-Turbo
+   1.2b, whose author advises against any; `masterpiece, best quality, score_7` on
+   the base model and on a fine-tune whose page does not say otherwise;
+   `masterpiece, best quality` on the aesthetic model
 2. the rating: `safe` (default), `sensitive` (swimwear, mild suggestion), `nsfw`, or `explicit`
 3. subject count: boys first, then girls, then others — `1girl`, `2girls`,
    `1boy, 1girl`, `1other`. Count people only (see "Mecha, creatures and objects").
@@ -71,6 +74,12 @@ One comma-separated line: setting, then light, then camera. One setting, one sho
 size, at most one angle.
 
 `street, pavement, lantern, rain, puddle, dusk, cowboy shot, from side`
+
+On the default Anima-Turbo 1.2b, end the line with `anime coloring`: flat, traditional
+anime colours, as its author advises. Without it the model leans 2.5D and dark, and
+lights a sunset from behind (a castle came out as a black silhouette); with it the same
+seeds came out brighter and cleaner. Leave it out when the user asks for a painted,
+2.5D or realistic look, names an artist's style, or a style LoRA is in use.
 
 ## Tag spelling
 
@@ -156,13 +165,13 @@ A near-identical prompt was rendered once and came out as written, with a boy an
 giant mecha:
 
 ```
-masterpiece, best quality, score_7, safe, 1boy, ikari shinji, eva 01, neon genesis evangelion, looking up
+safe, 1boy, ikari shinji, eva 01, neon genesis evangelion, looking up
 
 In the foreground at the bottom center, seen from behind, Ikari Shinji, a boy with short brown hair, wearing a white short-sleeved shirt and black pants, stands on a metal catwalk with his arms at his sides and his head tilted back, looking up.
 
 Behind the catwalk and facing him, EVA 01, a giant purple humanoid mecha with green accents and a single horn on its forehead, towers over the boy, its huge head and shoulders filling the upper half of the image.
 
-hangar, railing, industrial pipe, ceiling light, backlighting, wide shot, from below
+hangar, railing, industrial pipe, ceiling light, backlighting, wide shot, from below, anime coloring
 ```
 
 ## Pose and interaction tags
@@ -253,10 +262,28 @@ The `model`, `steps` and `cfg` params go together. Whenever a render uses anothe
 
 | `model` | `steps` | `cfg` | Notes |
 |---|---|---|---|
-| `anima-turbo-v1.1.safetensors` (default) | 8-12 | 1 | Fast and stable. At cfg 1 the negative prompt has no effect |
+| `anima-turbo-v1.2b.safetensors` (default) | 8 | 1 | Fast and stable. No quality tags; `anime coloring` in block 3. At cfg 1 the negative prompt has no effect |
 | `anima-aesthetic-v1.1.safetensors` | 30-50 | 4-5 | Higher default quality. Leave `score_*` tags out of both prompts |
 | `anima-base-v1.0.safetensors` | 30-50 | 4-5 | Plain default style, most flexible, follows style tags best |
 | any other file (a fine-tune) | 30-50 | 4-5 | Unless its name or page says turbo, distilled or few-step: then 8-12 and 1. Values its page gives win |
+
+### Anima 2.9B fine-tunes
+
+Some fine-tunes are built on Anima-2.9B (the page or name says 2.9B, such as Nova
+Anime AL). They are not distilled: use the steps, cfg and sampler their page gives
+(Nova: `euler_ancestral`, 28-30 steps, cfg 5), and expect about 8 times the time of
+the default (about 55 s an image on an 8 GB card). Their page's quality tags apply.
+
+- A LoRA made for Anima works on them: arthouse renders with a copy of it fitted to
+  the 2.9B model, and the result says so. This needs arthouse on ComfyUI's disk (as
+  on a pod); elsewhere the LoRA is used as it is and changes little.
+- A LoRA made for 2.9B (its page names a "2.9B" version) only works on a 2.9B model;
+  on the default model it changes the wrong layers, and arthouse on ComfyUI's disk
+  refuses the render. `list_library` shows, in `blocks`, the
+  model size each file is for (28 for Anima, 40 for 2.9B). When a LoRA page has both
+  versions, install the one for the model in use.
+- `character` and `instruct` work on them (`instruct` runs at cfg 1 whatever the
+  model). `pose`, `lines`, `depth` and `style` were not measured there.
 
 Leave `sampler` and `scheduler` at their defaults unless the page of the model in
 use asks for others (a fine-tune may name them); pass only names ComfyUI lists.
@@ -274,11 +301,11 @@ up as a render error naming the file.
 Request: Frieren reading in a library in the late afternoon.
 
 ```
-masterpiece, best quality, score_7, safe, 1girl, frieren, sousou no frieren, sitting
+safe, 1girl, frieren, sousou no frieren, sitting
 
 Frieren, an elf with long white hair in twintails, green eyes and pointy ears, wearing a white capelet over a striped shirt, a white skirt and black pantyhose, sits sideways in a wooden chair with her legs tucked up, holding an open book in both hands and reading with half-closed eyes and a faint smile.
 
-library, bookshelf, wooden floor, window, sunbeam, light particles, evening, cowboy shot, from side
+library, bookshelf, wooden floor, window, sunbeam, light particles, evening, cowboy shot, from side, anime coloring
 ```
 
 ### Two characters
@@ -286,13 +313,13 @@ library, bookshelf, wooden floor, window, sunbeam, light particles, evening, cow
 Request: Frieren and Fern sharing an umbrella in the rain.
 
 ```
-masterpiece, best quality, score_7, safe, 2girls, frieren, fern (sousou no frieren), sousou no frieren, shared umbrella
+safe, 2girls, frieren, fern (sousou no frieren), sousou no frieren, shared umbrella
 
 On the left, Fern, with long purple hair, blunt bangs and purple eyes, wearing a black robe over a white dress, holds the umbrella in her right hand above them both and looks sideways with a small frown.
 
 On the right, Frieren, an elf with long white hair in twintails, green eyes and pointy ears, wearing a white capelet over a striped shirt and a white skirt, walks with her shoulder against Fern's, eyes down on an open grimoire held in both hands.
 
-street, pavement, lantern, rain, puddle, dusk, cowboy shot, from side
+street, pavement, lantern, rain, puddle, dusk, cowboy shot, from side, anime coloring
 ```
 
 A near-identical prompt was rendered and gave the scene as written. Note what it does:
@@ -308,15 +335,15 @@ the instruction says, keeping the rest. Nothing is marked.
 Write the `instruction` as a short prompt of two blocks:
 
 ```
-masterpiece, best quality, score_7, safe, 1girl, solo
+safe, 1girl, solo
 
 Change the green trench coat to a red trench coat.
 ```
 
-- Block 1 is the lead tags of the image as it is: quality, the safety tag it was made
-  with, and the count (`1girl, solo`, `2girls`, `no humans`). Never leave the safety
-  tag out: without `safe` the model has put a suggestive character into a scene
-  that had none. Add the trigger of a style LoRA the image was made with.
+- Block 1 is the lead tags of the image as it is: the quality tags it was made with
+  (none on the default model), the safety tag it was made with, and the count
+  (`1girl, solo`, `2girls`, `no humans`). Never leave the safety tag out: without
+  `safe` the model has put a suggestive character into a scene that had none. Add the trigger of a style LoRA the image was made with.
 - Block 2 is the change, as one order in plain words that names the thing by what it
   looks like: "Add a wide-brimmed straw hat on the woman's head.", "Replace the
   background with a sandy beach and the sea.", "Change the red sofa to a blue sofa."

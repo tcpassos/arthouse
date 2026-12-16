@@ -178,7 +178,7 @@ class FakeComfy:
                 return httpx.Response(200, content=_png(self.mask))
             return httpx.Response(200, content=_png(Image.new("RGB", (896, 1152), "red")))
         if path.startswith("/models/"):
-            return httpx.Response(200, json=["anima-turbo-v1.1.safetensors"])
+            return httpx.Response(200, json=["anima-turbo-v1.2b.safetensors"])
         if path == "/object_info":
             return httpx.Response(200, json=self.info)
         return httpx.Response(404)

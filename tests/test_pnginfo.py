@@ -20,8 +20,8 @@ from arthouse.settings import PROJECT_ROOT
 ONLY_PACKAGE = "anima"
 
 ANIMA = PROJECT_ROOT / "models" / "anima"
-DEFAULT_MODEL = "anima-turbo-v1.1.safetensors"
-DEFAULT_VERSION = 3263843
+DEFAULT_MODEL = "anima-turbo-v1.2b.safetensors"
+DEFAULT_VERSION = 3499121
 
 
 def _png(text: dict[str, str] | None = None) -> bytes:
@@ -262,9 +262,9 @@ async def test_an_image_names_the_civitai_resources_it_used(tmp_path):
     assert gen.parameters == (
         "1girl, solo\n"
         "Negative prompt: blurry\n"
-        "Steps: 10, Sampler: er_sde, Schedule type: simple, CFG scale: 1.0, Seed: 7, "
-        "Size: 896x1152, Model: anima-turbo-v1.1, Civitai resources: "
-        '[{"type":"checkpoint","modelVersionId":3263843},'
+        "Steps: 8, Sampler: euler, Schedule type: simple, CFG scale: 1.0, Seed: 7, "
+        "Size: 896x1152, Model: anima-turbo-v1.2b, Civitai resources: "
+        '[{"type":"checkpoint","modelVersionId":3499121},'
         '{"type":"lora","weight":0.8,"modelVersionId":42}]')
     # arthouse's copy and the file ComfyUI saved carry the same text, next to the graph.
     for path in (gen.images[0], in_output):
@@ -282,8 +282,8 @@ async def test_an_image_with_no_known_resource_still_carries_its_settings(tmp_pa
     assert gen.parameters == (
         "1girl, solo\n"
         "Negative prompt: blurry\n"
-        "Steps: 10, Sampler: er_sde, Schedule type: simple, CFG scale: 1.0, Seed: 7, "
-        "Size: 896x1152, Model: anima-turbo-v1.1")
+        "Steps: 8, Sampler: euler, Schedule type: simple, CFG scale: 1.0, Seed: 7, "
+        "Size: 896x1152, Model: anima-turbo-v1.2b")
     assert Path(gen.images[0]).read_bytes() == in_output.read_bytes()
 
 

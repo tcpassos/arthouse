@@ -384,6 +384,28 @@ fails when a package is missing from it. `models/index.json` is the same list fo
 tools ([comfyforge.app](https://comfyforge.app) reads it); regenerate it after changing a
 package, as [Development](#development) shows.
 
+### A LoRA made for a smaller model
+
+A model can be made larger by putting new blocks between its old ones: Anima-2.9B put
+12 between the 28 of Anima. A LoRA of the smaller model loads on the larger one without
+a warning, and changes the wrong blocks. A package says where the old blocks went:
+
+```yaml
+library:
+  lora:
+    block_maps:
+      - {from: 28, to: 40, map: [0, 1, 3, 4, 6, 7, ...]}   # block i of 28 is block map[i] of 40
+```
+
+arthouse reads the headers of the render's model and of each LoRA (when it shares
+ComfyUI's disk). A LoRA of the smaller model, on the larger one, is rendered with a
+copy whose blocks are renumbered, kept in `.arthouse-remap/` inside the LoRA folder and
+made again when the original changes; the generation, the image's text and Civitai still
+name the original. A LoRA of the larger model is refused on the smaller one.
+`install_file` and `list_library` report the model size a file is for in `blocks`.
+ComfyUI's own LoRA lists show the copies; arthouse leaves them out of its own.
+Video workflows do not renumber LoRAs.
+
 ### Civitai resources in the image
 
 ComfyUI writes the graph into every PNG, and Civitai reads the prompt and the settings
@@ -403,7 +425,7 @@ ways, and keeps the first two in `sources.json` in the data directory:
 library:
   model:
     civitai_versions:
-      anima-turbo-v1.1.safetensors: 3263843   # the id in the file's Civitai download link
+      anima-turbo-v1.2b.safetensors: 3499121   # the id in the file's Civitai download link
 ```
 
 Upload such an image to Civitai and it shows the model and the LoRAs as linked

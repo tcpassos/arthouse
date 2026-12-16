@@ -96,7 +96,7 @@ async def test_a_missing_default_weight_does_not_clear_ready(env):
     client.model_files = model_files
     report = json.loads(await server.check_environment())
     assert report["ready"] is True
-    assert report["weights"][0]["file"] == "anima-turbo-v1.1.safetensors"
+    assert report["weights"][0]["file"] == "anima-turbo-v1.2b.safetensors"
     assert report["weights"][0]["installed"] is False
     # The file of a control is reported the same way, with where to get it.
     lines = next(w for w in report["weights"] if w["kind"] == "control:lines")

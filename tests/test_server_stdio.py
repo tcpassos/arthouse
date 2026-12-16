@@ -68,7 +68,7 @@ class _Comfy(BaseHTTPRequestHandler):
             self._json({"UNETLoader": {}})
         elif path == "/models/diffusion_models":
             # Anima's file is the only image model here, so arthouse picks Anima itself.
-            self._json(["anima-turbo-v1.1.safetensors"])
+            self._json(["anima-turbo-v1.2b.safetensors"])
         elif path.startswith("/models/"):
             self._json([])
         else:

@@ -2,7 +2,7 @@
   "1": {
     "class_type": "UNETLoader",
     "_meta": {"title": "Diffusion model"},
-    "inputs": {"unet_name": "anima-turbo-v1.1.safetensors", "weight_dtype": "default"}
+    "inputs": {"unet_name": "anima-turbo-v1.2b.safetensors", "weight_dtype": "default"}
   },
   "2": {
     "class_type": "CLIPLoader",
@@ -34,9 +34,9 @@
     "_meta": {"title": "Sampler"},
     "inputs": {
       "seed": 0,
-      "steps": 10,
+      "steps": 8,
       "cfg": 1.0,
-      "sampler_name": "er_sde",
+      "sampler_name": "euler",
       "scheduler": "simple",
       "denoise": 1.0,
       "model": ["1", 0],

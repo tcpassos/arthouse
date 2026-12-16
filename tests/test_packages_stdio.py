@@ -19,7 +19,7 @@ from mcp.client.stdio import stdio_client
 from PIL import Image
 
 FP8, NVFP4 = "krea2_turbo_fp8_scaled.safetensors", "krea2_turbo_nvfp4.safetensors"
-ANIMA = "anima-turbo-v1.1.safetensors"
+ANIMA = "anima-turbo-v1.2b.safetensors"
 MODELS = Path(__file__).resolve().parents[1] / "models"
 
 

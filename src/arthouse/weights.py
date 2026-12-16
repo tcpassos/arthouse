@@ -12,6 +12,7 @@ changes, and the model must have those layers, with the same input size.
 from __future__ import annotations
 
 import json
+import re
 import struct
 from pathlib import Path
 from typing import BinaryIO
@@ -307,3 +308,85 @@ def lora_fits(lora: dict[str, tuple[int, ...]], model: dict[str, tuple[int, ...]
     if sized and sum(1 for a, m in sized if a[-1] == m[-1]) / len(sized) < 0.9:
         return "no"
     return "yes"
+
+
+#: A block of the model itself, once the name is stripped of its prefix: `blocks.7.`
+#: or `blocks_7_`. Blocks of a part inside the model (`llm_adapter.blocks.0`) do not
+#: match, because their name does not start there.
+_TOP_BLOCK = re.compile(r"^(blocks[._])(\d+)(?=[._])")
+
+
+def _strip(name: str, prefixes: tuple[str, ...]) -> tuple[str, str]:
+    """(prefix, rest) of a tensor name, by the first of `prefixes` it starts with."""
+    for prefix in prefixes:
+        if name.startswith(prefix):
+            return prefix, name[len(prefix):]
+    return "", name
+
+
+def model_blocks(model: dict[str, tuple[int, ...]]) -> int | None:
+    """How many top-level blocks a model has (`blocks.0` to `blocks.N`): N + 1. None
+    for a model whose layers are not named that way."""
+    found = [int(m.group(2)) for key in model
+             if (m := _TOP_BLOCK.match(_strip(key, MODEL_PREFIXES)[1]))]
+    return max(found) + 1 if found else None
+
+
+def lora_last_block(lora: dict[str, tuple[int, ...]]) -> int | None:
+    """The highest top-level block a LoRA changes, or None when it names none. A LoRA
+    need not change every block, so this is a floor on the model's count, not the
+    count itself."""
+    found = []
+    for key in lora:
+        if key.casefold().startswith(_TEXT_ENCODER):
+            continue
+        m = _TOP_BLOCK.match(_strip(key, LORA_PREFIXES)[1])
+        if m:
+            found.append(int(m.group(2)))
+    return max(found) if found else None
+
+
+def renumbered(key: str, mapping: list[int]) -> str:
+    """`key` with its top-level block number `i` changed to `mapping[i]`. Other keys,
+    and a block past the end of `mapping`, are left as they are."""
+    if key.casefold().startswith(_TEXT_ENCODER):
+        return key
+    prefix, rest = _strip(key, LORA_PREFIXES)
+    m = _TOP_BLOCK.match(rest)
+    if not m or int(m.group(2)) >= len(mapping):
+        return key
+    return f"{prefix}{m.group(1)}{mapping[int(m.group(2))]}{rest[m.end():]}"
+
+
+def write_renumbered(src: Path, dst: Path, mapping: list[int],
+                     note: dict[str, str] | None = None) -> int:
+    """Copy the safetensors LoRA `src` to `dst` with its blocks renumbered by
+    `mapping`. Only the header changes: the tensor bytes are copied as they are, since
+    their offsets count from the end of the header. Returns how many keys changed."""
+    size = src.stat().st_size
+    with open(src, "rb") as f:
+        header = safetensors_header(f, size)
+        start = f.tell()
+        new: dict = {}
+        changed = 0
+        for key, value in header.items():
+            if key == "__metadata__":
+                continue
+            name = renumbered(key, mapping)
+            changed += name != key
+            if name in new:
+                raise HeaderError(f"two tensors would be named {name}")
+            new[name] = value
+        meta = dict(header.get("__metadata__") or {})
+        meta.update(note or {})
+        if meta:
+            new = {"__metadata__": meta, **new}
+        body = json.dumps(new, separators=(",", ":")).encode("utf-8")
+        body += b" " * (-len(body) % 8)
+        with open(dst, "wb") as out:
+            out.write(struct.pack("<Q", len(body)))
+            out.write(body)
+            f.seek(start)
+            while chunk := f.read(1 << 20):
+                out.write(chunk)
+    return changed
