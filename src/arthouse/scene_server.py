@@ -933,7 +933,9 @@ def _next_step(scene: Scene, out: dict[str, Any], *, editor: bool = True) -> str
         left = len([b for b in blocks if b["plan"]["state"] in ("queued", "running")])
         return (f"Still generating: {left} block(s) to go, about "
                 f"{max(1, round(out.get('remaining_seconds', 0) / 60))} min."
-                + (" The editor shows the progress." if editor else "")
+                + (" The editor shows the progress and, where the chat allows it, sends "
+                   "a message here when the video is done (the user confirms it): then "
+                   "call get_scene and do what it says." if editor else "")
                 + " The blocks are joined into one video by themselves at the end. Tell "
                 "the user and stop; do not call get_scene again to wait.")
     if out["joining"]:
@@ -1074,6 +1076,11 @@ async def scene_update(scene_id: str, version: int | None = None,
         return _told({"status": "error", "error": str(exc)}, error=True)
 
 
+#: The finished video each scene's editor last told the chat about: one copy of the
+#: editor tells, once (in memory: after a restart the next one tells again).
+_told_done: dict[str, str] = {}
+
+
 @mcp.tool(meta={"ui": {"visibility": ["app"]}}, structured_output=False)
 async def scene_edit(scene_id: str, version: int | None = None,
                blocks: list[dict[str, Any]] | None = None, title: str | None = None,
@@ -1093,6 +1100,12 @@ async def scene_edit(scene_id: str, version: int | None = None,
     cfg = _cfg()
     cancel: list[Generation] = []
     picture: str | None = None
+    if action == "tell":
+        # "The video is done" goes to the chat from one editor only, once per video.
+        first = bool(block) and _told_done.get(scene_id) != block
+        if first:
+            _told_done[scene_id] = str(block)
+        return _told({"tell": first})
     try:
         with scenes.lock():
             scene = scenes.load(cfg.data_dir, scene_id)
