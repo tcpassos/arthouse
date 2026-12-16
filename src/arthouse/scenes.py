@@ -76,6 +76,25 @@ class Block(BaseModel):
     seed: int | None = Field(default=None, ge=0, le=2**32 - 1)
     motion: str | None = None
     end_match: Literal["exact", "similar"] = "exact"
+    #: What the block's start picture shows, when it is still to be made from the cast
+    #: (arthouse.cast mentions, e.g. "@Mira opens the door"): a pending keyframe.
+    start_plan: str | None = Field(default=None, max_length=PROMPT_MAX)
+    #: The start pictures made from the plan, oldest first (the one in use is `start`).
+    keyframes: list[Keyframe] = Field(default_factory=list)
+
+
+class Keyframe(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    #: The picture made, the text it was made from, the image package, and each cast
+    #: entry used: {"id", "variant", "hash"} (arthouse.cast.used_hash).
+    generation_id: str
+    text: str = ""
+    package: str | None = None
+    used: list[dict[str, Any]] = Field(default_factory=list)
+    created_at: float = Field(default_factory=time.time)
+
+
+Block.model_rebuild()
 
 
 class Take(BaseModel):
@@ -107,6 +126,11 @@ class Scene(BaseModel):
     #: (as run_workflow takes them: {name, strength, low?}).
     motion: str | None = None
     loras: list[dict[str, Any]] = Field(default_factory=list)
+    #: The cast entries the scene uses (arthouse.cast ids), the image package its
+    #: keyframes are made with, and its shape ("16:9", "9:16", "1:1").
+    cast: list[str] = Field(default_factory=list)
+    image_model: str | None = None
+    aspect: str | None = None
     blocks: list[Block] = Field(default_factory=list)
     #: Every take of a block, oldest first, and the one chosen (an index), by block id.
     takes: dict[str, list[Take]] = Field(default_factory=dict)
@@ -225,6 +249,10 @@ def normalize(blocks: list[Block], tl: Timeline) -> list[str]:
         blocks[0].joined = True
     for i, b in enumerate(blocks):
         if b.kind == "gen":
+            if i > 0 and b.joined and not b.start and b.start_plan and b.start_plan.strip():
+                b.joined = False
+                said.append(f"block {i + 1} starts from a new picture (start_plan), so the "
+                            "seam before it was cut")
             whole = float(min(max(round(b.seconds), 1), tl.max_seconds))
             if whole != b.seconds:
                 said.append(f"block {i + 1}: seconds are whole numbers from 1 to "
@@ -239,7 +267,8 @@ def normalize(blocks: list[Block], tl: Timeline) -> list[str]:
                 said.append(f"block {i + 1} ends at its own image, so the seam to block "
                             f"{i + 2} was cut")
         else:
-            b.start = b.end = None
+            b.start = b.end = b.start_plan = None
+            b.keyframes = []
             b.seed = b.motion = None
             b.end_match = "exact"
             b.cut_in = max(0.0, b.cut_in)
@@ -249,7 +278,8 @@ def normalize(blocks: list[Block], tl: Timeline) -> list[str]:
 
 
 def _starts_at_image(block: Block) -> bool:
-    return block.kind == "video" or bool(block.start)
+    return block.kind == "video" or bool(block.start) or bool(
+        block.start_plan and block.start_plan.strip())
 
 
 def _sig(*parts: Any) -> str:
@@ -284,6 +314,15 @@ def plans(scene: Scene, pkg: ModelPackage, media_seconds: dict[str, float] | Non
         problem = None
         start = "image" if b.start else ("continue" if prev is not None and tl.ops.continue_
                                          else "text")
+        # A start picture still to make from the cast: planned as if it were there, and
+        # not generated until it is (state "needs_keyframe").
+        pending = bool(b.start_plan and b.start_plan.strip()) and start != "image"
+        if pending and start == "continue":
+            pending = False
+            warnings.append("continues the block before, so its start_plan is not used: "
+                            "cut the seam to start it from a new picture")
+        if pending:
+            start = "image"
         if b.end and tl.end_frame:
             end, end_ref = "own", b.end
         elif nxt is not None and tl.end_frame and nxt.kind == "gen" and nxt.start:
@@ -292,7 +331,7 @@ def plans(scene: Scene, pkg: ModelPackage, media_seconds: dict[str, float] | Non
             end, end_ref = "next_video", f"{nxt.media}@{nxt.cut_in}"
         else:
             end, end_ref = "free", None
-        start_ref: Any = b.start
+        start_ref: Any = ("plan", b.start_plan.strip()) if pending and b.start_plan else b.start
         trim_before = 0
         if start == "continue":
             prev_plan = out[i - 1]
@@ -354,6 +393,7 @@ def plans(scene: Scene, pkg: ModelPackage, media_seconds: dict[str, float] | Non
                     "pace": pace,
                     "min_seconds": lo, "max_seconds": hi, "seconds": round(real, 3),
                     "trim_before": trim_before, "sig": sig, "warnings": warnings,
+                    **({"needs_keyframe": True} if pending else {}),
                     **({"problem": problem} if problem else {})})
     for i, b in enumerate(blocks):
         out[i]["state"] = state(scene, b, out[i])
@@ -434,13 +474,15 @@ def current_take(scene: Scene, block_id: str, sig: str) -> Take | None:
 
 
 def state(scene: Scene, block: Block, plan: dict[str, Any]) -> str:
-    """ready | running | queued | failed | stale | none | invalid."""
+    """ready | running | queued | failed | stale | none | invalid | needs_keyframe."""
     if block.kind == "video":
         return "ready"
     if block.id in scene.running:
         return "running"
     if block.id in scene.queue:
         return "queued"
+    if plan.get("needs_keyframe"):
+        return "needs_keyframe"
     if plan.get("problem"):
         return "invalid"
     if current_take(scene, block.id, plan["sig"]) is not None:
@@ -486,6 +528,41 @@ def _with_defaults(raw: list[Any]) -> list[Any]:
                 taken.add(new)
             if item.get("kind") is None:
                 item["kind"] = "video" if item.get("media") else "gen"
+        out.append(item)
+    return out
+
+
+#: Kept from the block as it was, whatever a caller sends: what the server made.
+_SERVER_FIELDS = ("keyframes",)
+
+
+def merged(scene: Scene, raw: Any) -> Any:
+    """`raw` blocks with what each left out taken from the scene's block of the same id
+    and kind: the editor and the assistant send the fields they know, and a field one
+    of them does not show (a block's start_plan, its seed) is not lost. A field sent as
+    null is cleared."""
+    if not isinstance(raw, list):
+        return raw
+    old = {b.id: b for b in scene.blocks}
+    out: list[Any] = []
+    for item in raw:
+        if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"] in old:
+            before = old[item["id"]]
+            kind = item.get("kind") or ("video" if item.get("media") else
+                                        "gen" if "prompt" in item or "start" in item
+                                        else before.kind)
+            if kind == before.kind:
+                kept = before.model_dump(exclude={"id"})
+                sent = {k: v for k, v in item.items() if k not in _SERVER_FIELDS}
+                # Another start picture (or none) put in by hand: the plan of the one
+                # made from the cast no longer says what the block starts at.
+                if "start" in sent and sent["start"] != before.start and "start_plan" not in sent:
+                    kept["start_plan"] = None
+                item = {**kept, "kind": kind, **sent}
+            else:
+                item = {k: v for k, v in item.items() if k not in _SERVER_FIELDS}
+        elif isinstance(item, dict):
+            item = {k: v for k, v in item.items() if k not in _SERVER_FIELDS}
         out.append(item)
     return out
 

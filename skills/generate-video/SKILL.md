@@ -71,6 +71,15 @@ Only a package that `get_guide` says makes scenes.
    result has `missing`, write what happens in those blocks and send `scene_update`.
    Several shots (cuts), or the user's own videos: `blocks` instead, as the
    `plan_scene` description says; make each shot's image first, all one size.
+   **Someone or somewhere that comes back** (a character across cuts, a place, a
+   style): keep it in the cast, once (`cast`; `cast` with "list" when the user names
+   someone, to see who is there). A character's image is a square bust portrait on a
+   plain background: make it, show it, and add it when the user says it is them. Then
+   a block after a cut gets `start_plan` instead of `start`, with the cast as
+   `@Name` ("@Mira waits at the bus stop, rain"), and `scene_keyframe` makes those
+   pictures from the cast; write `@` every time. A look that comes back in several
+   scenes (winter clothes, hair tied up) is a variant, `@Mira:winter`; a change for one
+   picture goes only in its text. Places and things come back by their words only.
 3. **The editor is on screen** when the result says so: the user reorders, retimes
    and generates there. Say in one sentence what you laid out and how long it takes
    (`estimate_seconds`). Call `render_scene` only when they ask; a result with

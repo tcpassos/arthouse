@@ -1,0 +1,410 @@
+"""The cast: the characters, places, things and styles a user keeps, for any scene.
+
+An entry has a kind, a name, what it looks like in words (`traits`, what never changes,
+and `look`, the clothes and the hair, which a variant replaces), optional tags for a
+tag vocabulary, its pictures (the first is its anchor) and the LoRAs it is drawn with.
+Each entry is a folder of the data directory, `cast/<id>/`, with `entry.json` and
+copies of its pictures, so an entry stands on its own: removing a generation does not
+break it, and copying the folder takes the cast to another machine.
+
+A prompt names an entry as `@Mira`, `@[Café da Esquina]`, or with a variant
+`@Mira:winter`. `resolve` finds the entries a text names; `describe` is what an entry
+adds to a prompt; `used_hash` says what a picture made from an entry was made from, so a
+later change shows the picture as out of date.
+
+This module is pure: it knows nothing of ComfyUI or of scenes.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import secrets
+import shutil
+import threading
+import time
+import unicodedata
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+FOLDER = "cast"
+REMOVED = "_removed"
+ENTRY_FILE = "entry.json"
+TEXT_MAX = 600
+NAME_MAX = 60
+MAX_IMAGES = 8
+MAX_VARIANTS = 12
+KINDS = ("character", "place", "object", "style")
+_ID = re.compile(r"^cast-[0-9a-z-]{4,60}$")
+_VARIANT = re.compile(r"^[a-z0-9][a-z0-9-]{0,29}$")
+#: `@Name`, `@[Name with spaces]`, each optionally followed by `:variant` glued to it.
+_MENTION = re.compile(r"(?<![\w@])@(?:\[([^\[\]:@\n]{1,60})\]|([^\W\d_][\w-]{0,59}))"
+                      r"(?::([^\W_][\w-]{0,29}))?", re.UNICODE)
+_lock = threading.RLock()
+
+
+class CastError(ValueError):
+    """An entry that cannot be read, found or changed."""
+
+
+class Picture(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    #: The copy in the entry's folder, and the generation it was copied from.
+    file: str
+    view: str = "anchor"
+    from_generation: str | None = None
+
+
+class Lora(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    #: The image package the LoRA is for, its file, strength and trigger words.
+    package: str
+    name: str
+    strength: float = 1.0
+    trigger: str = ""
+
+
+class Variant(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    #: What replaces the entry's `look` (and its tags'), its own pictures (an empty
+    #: list: the entry's anchor), and LoRA strengths that differ from the entry's.
+    look: str = Field(default="", max_length=TEXT_MAX)
+    tags_look: str = Field(default="", max_length=TEXT_MAX)
+    pictures: list[Picture] = Field(default_factory=list)
+    loras: list[Lora] = Field(default_factory=list)
+
+
+class Entry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    version: int = 1
+    kind: Literal["character", "place", "object", "style"] = "character"
+    name: str = Field(min_length=1, max_length=NAME_MAX)
+    traits: str = Field(default="", max_length=TEXT_MAX)
+    look: str = Field(default="", max_length=TEXT_MAX)
+    #: Tags for a tag vocabulary, by vocabulary name (e.g. "danbooru"):
+    #: {"traits": ..., "look": ...}.
+    tags: dict[str, dict[str, str]] = Field(default_factory=dict)
+    pictures: list[Picture] = Field(default_factory=list)
+    loras: list[Lora] = Field(default_factory=list)
+    variants: dict[str, Variant] = Field(default_factory=dict)
+    #: The image package its anchor was made with.
+    made_with: str | None = None
+    created_at: float = Field(default_factory=time.time)
+    updated_at: float = Field(default_factory=time.time)
+
+
+# --- names -------------------------------------------------------------------------------
+
+def fold(name: str) -> str:
+    """A name as it is compared: no case, no accents, single spaces."""
+    text = unicodedata.normalize("NFKD", name)
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    return " ".join(text.casefold().split())
+
+
+def check_name(name: Any) -> str:
+    if not isinstance(name, str) or not name.strip():
+        raise CastError("give the entry a `name`")
+    name = " ".join(name.split())
+    if len(name) > NAME_MAX:
+        raise CastError(f"a name has up to {NAME_MAX} characters")
+    if any(c in name for c in "[]:@\n"):
+        raise CastError("a name cannot hold [ ] : or @")
+    if not any(c.isalpha() for c in name):
+        raise CastError("a name needs a letter")
+    return name
+
+
+def check_variant(name: Any) -> str:
+    if not isinstance(name, str):
+        raise CastError("a variant is a short word, e.g. \"winter\"")
+    key = fold(name).replace(" ", "-")
+    if not _VARIANT.match(key):
+        raise CastError("a variant is a short word of letters, digits and -, e.g. \"winter\"")
+    return key
+
+
+def mention(entry: Entry, variant: str | None = None) -> str:
+    """How a prompt names the entry."""
+    base = f"@{entry.name}" if re.fullmatch(r"[^\W\d_][\w-]*", entry.name) else f"@[{entry.name}]"
+    return f"{base}:{variant}" if variant else base
+
+
+def _slug(name: str) -> str:
+    text = re.sub(r"[^a-z0-9]+", "-", fold(name)).strip("-")
+    return (text or "entry")[:40].strip("-") or "entry"
+
+
+def new_id(name: str) -> str:
+    return f"cast-{_slug(name)}-{secrets.token_hex(2)}"
+
+
+def safe_id(entry_id: Any) -> str:
+    if not isinstance(entry_id, str) or not _ID.match(entry_id):
+        raise CastError(f"no cast entry '{entry_id}'")
+    return entry_id
+
+
+# --- keeping entries ---------------------------------------------------------------------
+
+def lock() -> threading.RLock:
+    """Held while an entry is read, changed and written back."""
+    return _lock
+
+
+def folder(data_dir: Path, entry_id: str) -> Path:
+    return data_dir / FOLDER / safe_id(entry_id)
+
+
+def load(data_dir: Path, entry_id: str) -> Entry:
+    path = folder(data_dir, entry_id) / ENTRY_FILE
+    try:
+        return Entry.model_validate_json(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise CastError(f"no cast entry '{entry_id}'") from None
+    except (ValidationError, ValueError, OSError) as exc:
+        raise CastError(f"cast entry '{entry_id}' could not be read: {exc}") from None
+
+
+def save(data_dir: Path, entry: Entry) -> None:
+    """Write the entry, checked as it will be read back (a field too long would make it
+    unreadable, and so lost)."""
+    try:
+        entry = Entry.model_validate(entry.model_dump())
+    except ValidationError as exc:
+        err = exc.errors()[0]
+        raise CastError(f"{'.'.join(str(x) for x in err.get('loc', ()))}: {err.get('msg')}"
+                        ) from None
+    where = folder(data_dir, entry.id)
+    path = where / ENTRY_FILE
+    where.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(entry.model_dump_json(indent=1), encoding="utf-8")
+    tmp.replace(path)
+
+
+def entries(data_dir: Path) -> list[Entry]:
+    """Every entry, by name; one that cannot be read is skipped."""
+    root = data_dir / FOLDER
+    if not root.is_dir():
+        return []
+    found = []
+    for path in root.glob(f"cast-*/{ENTRY_FILE}"):
+        try:
+            found.append(Entry.model_validate_json(path.read_text(encoding="utf-8")))
+        except (ValidationError, ValueError, OSError):
+            continue
+    return sorted(found, key=lambda e: fold(e.name))
+
+
+def find(data_dir: Path, name: str, *, among: list[Entry] | None = None) -> Entry | None:
+    """The entry of this name (or id), whatever the case and the accents."""
+    wanted = fold(name)
+    for entry in among if among is not None else entries(data_dir):
+        if fold(entry.name) == wanted or entry.id == name:
+            return entry
+    return None
+
+
+def close_names(name: str, among: list[Entry]) -> list[str]:
+    """Names like `name`, for an error that says which exist."""
+    wanted = fold(name)
+    near = [e.name for e in among if wanted[:3] and fold(e.name).startswith(wanted[:3])]
+    return near or [e.name for e in among][:8]
+
+
+def copy_picture(data_dir: Path, entry: Entry, source: str, *, view: str,
+                 from_generation: str | None) -> Picture:
+    """Copy a generation's picture into the entry's folder."""
+    src = Path(source)
+    if not src.is_file():
+        raise CastError("that picture is not on the disk any more")
+    where = folder(data_dir, entry.id)
+    where.mkdir(parents=True, exist_ok=True)
+    suffix = src.suffix.lower() if src.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp") else ".png"
+    name = f"{_slug(view)}-{secrets.token_hex(3)}{suffix}"
+    shutil.copyfile(src, where / name)
+    return Picture(file=name, view=view, from_generation=from_generation)
+
+
+def picture_path(data_dir: Path, entry: Entry, picture: Picture) -> Path:
+    return folder(data_dir, entry.id) / Path(picture.file).name
+
+
+def anchor(entry: Entry, variant: str | None = None) -> Picture | None:
+    """The picture that stands for the entry (or its variant): the variant's own first
+    picture, else the entry's."""
+    if variant and entry.variants.get(variant) and entry.variants[variant].pictures:
+        return entry.variants[variant].pictures[0]
+    return entry.pictures[0] if entry.pictures else None
+
+
+def move_out(data_dir: Path, entry: Entry) -> None:
+    """Take the entry out of the cast, into `cast/_removed/`, where it can be found
+    by hand."""
+    src = folder(data_dir, entry.id)
+    dest = data_dir / FOLDER / REMOVED / f"{entry.id}-{int(time.time())}"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(src), str(dest))
+
+
+def touch(entry: Entry) -> None:
+    entry.version += 1
+    entry.updated_at = time.time()
+
+
+# --- in a prompt -------------------------------------------------------------------------
+
+def mentions(text: str) -> list[tuple[str, str | None, tuple[int, int]]]:
+    """The entries a text names: (name, variant or None, span), in order."""
+    out = []
+    for m in _MENTION.finditer(text or ""):
+        name = (m.group(1) or m.group(2) or "").strip()
+        # A trailing dash is punctuation, not part of the name.
+        name = name.rstrip("-") if m.group(2) else name
+        if name:
+            variant = fold(m.group(3)).replace(" ", "-").rstrip("-") if m.group(3) else None
+            out.append((name, variant, m.span()))
+    return out
+
+
+def resolve(text: str, among: list[Entry]) -> tuple[list[tuple[Entry, str | None]], list[str]]:
+    """The entries `text` names, with their variants, each once in order; and what is
+    wrong (an unknown name or variant), in words."""
+    found: list[tuple[Entry, str | None]] = []
+    problems: list[str] = []
+    for name, variant, _ in mentions(text):
+        entry = find(Path("."), name, among=among)
+        if entry is None:
+            problems.append(f"no one called @{name} in the cast"
+                            + (f" (there is {', '.join(close_names(name, among))})"
+                               if among else " (it is empty)"))
+            continue
+        if variant and variant not in entry.variants and not entry.variants:
+            # "@Mira:10pm": no variants at all, so the colon was the text's own.
+            variant = None
+        elif variant and variant not in entry.variants:
+            have = ", ".join(entry.variants)
+            problems.append(f"{entry.name} has no variant '{variant}' (variants: {have}). "
+                            "A change for one picture only goes in the text, not after the "
+                            "name")
+            continue
+        if all(e.id != entry.id or v != variant for e, v in found):
+            found.append((entry, variant))
+    return found, problems
+
+
+#: What stands for an entry in a prompt when its name need not be there: a name a model
+#: does not know is drawn as text (a sign reading "MIRA").
+_STAND_IN = {"character": "the character", "place": "the place", "object": "the object",
+             "style": "this style"}
+
+
+def named(found: list[tuple[Entry, str | None]]) -> set[str]:
+    """The kinds whose entries a prompt must name to tell them apart: more than one
+    entry (not variant) of that kind."""
+    kinds = [e.kind for e in {e.id: e for e, _ in found}.values()]
+    return {k for k in kinds if kinds.count(k) > 1}
+
+
+def plain_text(text: str, found: list[tuple[Entry, str | None]]) -> str:
+    """The text as the model reads it: each mention replaced by the entry's name when
+    the names are needed to tell entries apart (`named`), else by "the character", "the
+    place"..."""
+    names = named(found)
+
+    def name_of(m: re.Match) -> str:
+        name = (m.group(1) or m.group(2) or "").strip()
+        tail = ""
+        if m.group(2):
+            stripped = name.rstrip("-")
+            tail, name = name[len(stripped):], stripped
+        entry = find(Path("."), name, among=[e for e, _ in found])
+        if entry is None:
+            return m.group(0)
+        variant = m.group(3)
+        if variant and fold(variant).replace(" ", "-").rstrip("-") not in entry.variants:
+            tail += ":" + variant  # "@Mira:10pm": the colon was the text's own
+        return (entry.name if entry.kind in names else _STAND_IN[entry.kind]) + tail
+    return _MENTION.sub(name_of, text or "")
+
+
+def unmarked(text: str, among: list[Entry]) -> list[str]:
+    """Names of the cast written in `text` without `@`: probably meant as mentions."""
+    marked = {fold(n) for n, _, _ in mentions(text)}
+    out = []
+    bare = re.sub(r"[^\w]+", " ", _MENTION.sub(" ", text or ""))
+    folded = " " + fold(bare) + " "
+    for entry in among:
+        key = fold(entry.name)
+        if key not in marked and f" {key} " in folded:
+            out.append(entry.name)
+    return out
+
+
+def describe(entry: Entry, variant: str | None = None, vocabulary: str | None = None) -> str:
+    """What the entry adds to a prompt: its traits and its look (the variant's in place
+    of its own), in tags when the model reads that vocabulary and the entry has them."""
+    var = entry.variants.get(variant) if variant else None
+    tags = entry.tags.get(vocabulary) if vocabulary else None
+    if tags and (tags.get("traits") or tags.get("look")):
+        traits = tags.get("traits") or entry.traits
+        look = (var.tags_look or var.look) if var and (var.tags_look or var.look) else (
+            tags.get("look") or entry.look)
+    else:
+        traits = entry.traits
+        look = (var.look or entry.look) if var else entry.look
+    return ", ".join(p.strip().strip(",").strip() for p in (traits, look) if p and p.strip())
+
+
+def loras_for(entry: Entry, package: str, variant: str | None = None) -> list[Lora]:
+    """The entry's LoRAs for one image package, with the variant's strengths over them."""
+    own = [lo for lo in entry.loras if lo.package == package]
+    var = entry.variants.get(variant) if variant else None
+    if var:
+        over = {(lo.package, lo.name): lo for lo in var.loras}
+        own = [over.pop((lo.package, lo.name), lo) for lo in own]
+        own += [lo for lo in over.values() if lo.package == package]
+    return own
+
+
+def used_hash(data_dir: Path, entry: Entry, variant: str | None, package: str | None) -> str:
+    """What a picture made from the entry is made from: change any of it and the picture
+    is out of date. Changing another variant does not count."""
+    pic = anchor(entry, variant)
+    var = entry.variants.get(variant) if variant else None
+    stamp = None
+    if pic is not None:
+        try:
+            stamp = picture_path(data_dir, entry, pic).stat().st_size
+        except OSError:
+            stamp = None
+    parts = [entry.kind, entry.traits, var.look if var and var.look else entry.look,
+             entry.tags, var.tags_look if var else None, pic.file if pic else None, stamp,
+             [lo.model_dump() for lo in loras_for(entry, package or "", variant)]]
+    return hashlib.sha256(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def summary(entry: Entry, *, long: bool = False) -> dict[str, Any]:
+    """The entry as the assistant reads it: short in a list, whole when asked for."""
+    text = entry.traits + (f"; {entry.look}" if entry.look else "")
+    out: dict[str, Any] = {"name": entry.name, "mention": mention(entry), "kind": entry.kind,
+                           "about": text if long else (text[:80] + ("..." if len(text) > 80 else "")),
+                           "pictures": len(entry.pictures)}
+    if entry.variants:
+        out["variants"] = list(entry.variants)
+    if long:
+        out.update({"id": entry.id, "version": entry.version, "traits": entry.traits,
+                    "look": entry.look, "made_with": entry.made_with,
+                    "views": [p.view for p in entry.pictures]})
+        if entry.tags:
+            out["tags"] = entry.tags
+        if entry.loras:
+            out["loras"] = [lo.model_dump() for lo in entry.loras]
+        if entry.variants:
+            out["variants"] = {k: {"look": v.look, "pictures": len(v.pictures)}
+                               for k, v in entry.variants.items()}
+    return out

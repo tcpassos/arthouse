@@ -1111,7 +1111,7 @@ def _profiled(pkg: ModelPackage) -> ModelPackage:
 
 #: Generations arthouse makes for itself (a scene's cut clips and still frames): kept
 #: so workflows can take them, never offered as the user's recent media.
-INTERNAL_OPERATIONS = frozenset({"clip", "frame"})
+INTERNAL_OPERATIONS = frozenset({"clip", "frame", "cast_ref"})
 
 
 def _recent_media(kind: str) -> list[str]:
@@ -4970,7 +4970,8 @@ def _let_the_editor_load(public_url: str) -> None:
 # Run as `python -m arthouse.server` this module is `__main__`: the scene module must
 # find this one, not load a second copy with an `mcp` of its own.
 sys.modules.setdefault("arthouse.server", sys.modules[__name__])
-from arthouse import scene_server  # noqa: E402  (registers the scene tools on `mcp`)
+# Each registers its tools on `mcp`: the scenes, then the cast.
+from arthouse import cast_server, scene_server  # noqa: E402,F401
 
 
 def main() -> None:
