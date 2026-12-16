@@ -45,7 +45,7 @@ _MENTION = re.compile(r"(?<![\w@])@(?:\[([^\[\]:@\n]{1,60})\]|([^\W\d_][\w-]{0,5
 _lock = threading.RLock()
 
 
-class CastError(ValueError):
+class ElementError(ValueError):
     """An entry that cannot be read, found or changed."""
 
 
@@ -118,23 +118,23 @@ def fold(name: str) -> str:
 
 def check_name(name: Any) -> str:
     if not isinstance(name, str) or not name.strip():
-        raise CastError("give the entry a `name`")
+        raise ElementError("give the entry a `name`")
     name = " ".join(name.split())
     if len(name) > NAME_MAX:
-        raise CastError(f"a name has up to {NAME_MAX} characters")
+        raise ElementError(f"a name has up to {NAME_MAX} characters")
     if any(c in name for c in "[]:@\n"):
-        raise CastError("a name cannot hold [ ] : or @")
+        raise ElementError("a name cannot hold [ ] : or @")
     if not any(c.isalpha() for c in name):
-        raise CastError("a name needs a letter")
+        raise ElementError("a name needs a letter")
     return name
 
 
 def check_variant(name: Any) -> str:
     if not isinstance(name, str):
-        raise CastError("a variant is a short word, e.g. \"winter\"")
+        raise ElementError("a variant is a short word, e.g. \"winter\"")
     key = fold(name).replace(" ", "-")
     if not _VARIANT.match(key):
-        raise CastError("a variant is a short word of letters, digits and -, e.g. \"winter\"")
+        raise ElementError("a variant is a short word of letters, digits and -, e.g. \"winter\"")
     return key
 
 
@@ -155,7 +155,7 @@ def new_id(name: str) -> str:
 
 def safe_id(entry_id: Any) -> str:
     if not isinstance(entry_id, str) or not _ID.match(entry_id):
-        raise CastError(f"no cast entry '{entry_id}'")
+        raise ElementError(f"no cast entry '{entry_id}'")
     return entry_id
 
 
@@ -175,9 +175,9 @@ def load(data_dir: Path, entry_id: str) -> Entry:
     try:
         return Entry.model_validate_json(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        raise CastError(f"no cast entry '{entry_id}'") from None
+        raise ElementError(f"no cast entry '{entry_id}'") from None
     except (ValidationError, ValueError, OSError) as exc:
-        raise CastError(f"cast entry '{entry_id}' could not be read: {exc}") from None
+        raise ElementError(f"cast entry '{entry_id}' could not be read: {exc}") from None
 
 
 def save(data_dir: Path, entry: Entry) -> None:
@@ -188,7 +188,7 @@ def save(data_dir: Path, entry: Entry) -> None:
         entry = Entry.model_validate(entry.model_dump())
     except ValidationError as exc:
         err = exc.errors()[0]
-        raise CastError(f"{'.'.join(str(x) for x in err.get('loc', ()))}: {err.get('msg')}"
+        raise ElementError(f"{'.'.join(str(x) for x in err.get('loc', ()))}: {err.get('msg')}"
                         ) from None
     where = folder(data_dir, entry.id)
     path = where / ENTRY_FILE
@@ -264,7 +264,7 @@ def copy_picture(data_dir: Path, entry: Entry, source: str, *, view: str,
     """Copy a generation's picture into the entry's folder."""
     src = Path(source)
     if not src.is_file():
-        raise CastError("that picture is not on the disk any more")
+        raise ElementError("that picture is not on the disk any more")
     where = folder(data_dir, entry.id)
     where.mkdir(parents=True, exist_ok=True)
     suffix = src.suffix.lower() if src.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp") else ".png"
@@ -303,20 +303,20 @@ def restore(data_dir: Path, removed: str) -> Entry:
     """Put back an entry `move_out` took out, under its own id."""
     m = _REMOVED_NAME.match(removed or "")
     if not m:
-        raise CastError("nothing to put back")
+        raise ElementError("nothing to put back")
     src = data_dir / FOLDER / REMOVED / removed
     dest = folder(data_dir, m.group(1))
     if not (src / ENTRY_FILE).is_file():
-        raise CastError("nothing to put back")
+        raise ElementError("nothing to put back")
     if dest.exists():
-        raise CastError("an entry with that id is in the cast again")
+        raise ElementError("an entry with that id is in the cast again")
     try:
         back = Entry.model_validate_json((src / ENTRY_FILE).read_text(encoding="utf-8"))
     except (OSError, ValidationError, ValueError) as exc:
-        raise CastError(f"it could not be read: {exc}") from None
+        raise ElementError(f"it could not be read: {exc}") from None
     other = find(data_dir, back.name)
     if other is not None:
-        raise CastError(f"{other.name} is in the cast again")
+        raise ElementError(f"{other.name} is in the cast again")
     shutil.move(str(src), str(dest))
     return load(data_dir, m.group(1))
 

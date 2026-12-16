@@ -6,8 +6,8 @@ import json
 
 import pytest
 
-from arthouse import cast as cast_mod
-from arthouse import cast_server, scene_server, scenes
+from arthouse import elements as elements_mod
+from arthouse import elements_server, scene_server, scenes
 from arthouse.scenes import Block, Keyframe, Scene, Who
 from tests.test_edit import world  # noqa: F401  (a fixture)
 
@@ -23,9 +23,9 @@ def _page(result) -> dict:
 
 
 def _mira(cfg, source) -> str:
-    cast_server.cast("add", name="Mira", traits="green eyes, freckles", look="yellow raincoat",
+    elements_server.cast("add", name="Mira", traits="green eyes, freckles", look="yellow raincoat",
                      generation_id=source.id, scene_id=SID)
-    return cast_mod.find(cfg.data_dir, "Mira").id
+    return elements_mod.find(cfg.data_dir, "Mira").id
 
 
 def test_a_picture_block_waits_for_its_text_and_is_cut():
@@ -76,14 +76,14 @@ def test_who_is_in_the_picture_and_plain_names_become_mentions(world):  # noqa: 
     _, cfg, source = world
     scenes.save(cfg.data_dir, _scene())
     mira = _mira(cfg, source)
-    everyone = cast_mod.entries(cfg.data_dir)
+    everyone = elements_mod.entries(cfg.data_dir)
     block = Block(id="a", kind="gen", prompt="Mira lifts the mug", picture="cast",
                   who=[Who(id=mira)])
-    found, wrong, loose = cast_server.who_in(block.prompt, block, everyone)
+    found, wrong, loose = elements_server.who_in(block.prompt, block, everyone)
     assert [e.name for e, _ in found] == ["Mira"] and not wrong and not loose
-    assert cast_server.mark_names("Mira lifts the mug, mira laughs", found) == \
+    assert elements_server.mark_names("Mira lifts the mug, mira laughs", found) == \
         "@Mira lifts the mug, mira laughs"  # case-sensitive: "mira" may be a word, not the name
-    assert cast_server.mark_names("@Mira waves", found) == "@Mira waves"
+    assert elements_server.mark_names("@Mira waves", found) == "@Mira waves"
 
 
 @pytest.mark.asyncio
@@ -100,7 +100,7 @@ async def test_the_editor_draws_a_picture_without_moving_the_version(world):  # 
     blocks = [{"id": "a"}, {"id": "b", "prompt": "Mira lifts the mug", "who": [{"id": mira}]}]
     page = _page(await scene_server.scene_edit(SID, version=version, blocks=blocks))
     version = page["version"]
-    made = await cast_server.make_picture(SID, "b")
+    made = await elements_server.make_picture(SID, "b")
     assert made["status"] == "done"
     scene = scenes.load(cfg.data_dir, SID)
     b = scene.blocks[1]
@@ -149,27 +149,27 @@ def test_a_second_ask_while_drawing_draws_once(monkeypatch):
     async def fake_make(sid, bid, stop=None):
         drawn.append(bid)
         if len(drawn) == 1:
-            cast_server.ask_picture(sid, bid)     # asked again while it is drawn
-            asks["drawing"] = cast_server.drawing(sid)
+            elements_server.ask_picture(sid, bid)     # asked again while it is drawn
+            asks["drawing"] = elements_server.drawing(sid)
         return {"status": "done"}
 
-    monkeypatch.setattr(cast_server, "make_picture", fake_make)
-    with cast_server._pic_lock:
-        cast_server._pic_queue["s1"] = ["b1"]
-        cast_server._pic_busy.add("s1")
-    cast_server._pic_worker("s1")
+    monkeypatch.setattr(elements_server, "make_picture", fake_make)
+    with elements_server._pic_lock:
+        elements_server._pic_queue["s1"] = ["b1"]
+        elements_server._pic_busy.add("s1")
+    elements_server._pic_worker("s1")
     assert drawn == ["b1"] and asks["drawing"] == ["b1"]
-    assert cast_server.drawing("s1") == []
+    assert elements_server.drawing("s1") == []
 
 
 @pytest.mark.asyncio
 async def test_a_scene_from_the_cast_not_from_its_portrait(world, monkeypatch):  # noqa: F811
     _, cfg, source = world
     asked = []
-    monkeypatch.setattr(cast_server, "ask_picture", lambda s, b: asked.append(b))
+    monkeypatch.setattr(elements_server, "ask_picture", lambda s, b: asked.append(b))
     monkeypatch.setattr(scene_server, "_editor_shown", lambda ctx: True)
-    cast_server.cast("add", name="Mira", traits="green eyes", generation_id=source.id)
-    mira = cast_mod.find(cfg.data_dir, "Mira").id
+    elements_server.cast("add", name="Mira", traits="green eyes", generation_id=source.id)
+    mira = elements_mod.find(cfg.data_dir, "Mira").id
     # The cast portrait given as the first image becomes a picture made with her.
     out = _page(scene_server.plan_scene(model="wan22", seconds=5, start=source.id,
                                         beats=["Mira glances to the side"]))
@@ -201,8 +201,8 @@ async def test_a_scene_from_the_cast_not_from_its_portrait(world, monkeypatch): 
 @pytest.mark.asyncio
 async def test_putting_someone_in_a_block_puts_them_in_the_scene(world):  # noqa: F811
     _, cfg, source = world
-    cast_server.cast("add", name="Mira", traits="green eyes", generation_id=source.id)
-    mira = cast_mod.find(cfg.data_dir, "Mira").id
+    elements_server.cast("add", name="Mira", traits="green eyes", generation_id=source.id)
+    mira = elements_mod.find(cfg.data_dir, "Mira").id
     scenes.save(cfg.data_dir, _scene(Block(id="a", kind="gen", prompt="walks", picture="cast")))
     view = scene_server.view(scenes.load(cfg.data_dir, SID), for_page=True)
     assert [e["name"] for e in view["cast_entries"]] == ["Mira"]
@@ -210,7 +210,7 @@ async def test_putting_someone_in_a_block_puts_them_in_the_scene(world):  # noqa
     page = _page(await scene_server.scene_edit(SID, blocks=[{"id": "a", "who": [{"id": mira}]}]))
     assert scenes.load(cfg.data_dir, SID).cast == [mira]
     # Taken out of the scene's cast in the chat, she is not put back by the next save.
-    cast_server.cast("remove", name="Mira", scene_id=SID)
+    elements_server.cast("remove", name="Mira", scene_id=SID)
     await scene_server.scene_edit(SID, version=page["version"],
                                   blocks=[{"id": "a", "prompt": "runs"}])
     assert scenes.load(cfg.data_dir, SID).cast == []
@@ -218,10 +218,10 @@ async def test_putting_someone_in_a_block_puts_them_in_the_scene(world):  # noqa
 
 def test_fix_blocks_keeps_the_scenes_own_pictures_and_who(world):  # noqa: F811
     _, cfg, source = world
-    cast_server.cast("add", name="Mira", traits="green eyes", generation_id=source.id)
-    cast_server.cast("add", name="Leo", traits="tall")
-    mira = cast_mod.find(cfg.data_dir, "Mira").id
-    leo = cast_mod.find(cfg.data_dir, "Leo").id
+    elements_server.cast("add", name="Mira", traits="green eyes", generation_id=source.id)
+    elements_server.cast("add", name="Leo", traits="tall")
+    mira = elements_mod.find(cfg.data_dir, "Mira").id
+    leo = elements_mod.find(cfg.data_dir, "Leo").id
     # A frame of the scene the user later made Mira's picture: not converted.
     scene = _scene(Block(id="a", kind="gen", start=source.id, prompt="x", joined=False),
                    Block(id="b", kind="gen", prompt="y", who=[Who(id=leo), Who(id="gone-entry")],
@@ -229,13 +229,13 @@ def test_fix_blocks_keeps_the_scenes_own_pictures_and_who(world):  # noqa: F811
     items = [{"id": "a", "start": source.id}, {"id": "b", "start": source.id},
              {"id": "c", "who": [{"id": "gone-entry"}]}]   # one taken out of the cast since
     scene.blocks[0].start = source.id
-    assert cast_server.fix_blocks(scene, items) == []
+    assert elements_server.fix_blocks(scene, items) == []
     scene = _scene(Block(id="b", kind="gen", prompt="y", who=[Who(id=leo)], joined=False))
     item = {"id": "b", "start": source.id}
-    assert cast_server.fix_blocks(scene, [item])
+    assert elements_server.fix_blocks(scene, [item])
     assert [w["id"] for w in item["who"]] == [leo, mira]   # Leo stays in
     with pytest.raises(scenes.SceneError):
-        cast_server.fix_blocks(scene, [{"id": "b", "who": ["Nora"]}])
+        elements_server.fix_blocks(scene, [{"id": "b", "who": ["Nora"]}])
 
 
 @pytest.mark.asyncio

@@ -8,8 +8,8 @@ import json
 import pytest
 from PIL import Image
 
-from arthouse import cast as cast_mod
-from arthouse import cast_server, elements_page, scenes, server
+from arthouse import elements as elements_mod
+from arthouse import elements_page, elements_server, scenes, server
 from arthouse.render import generate as gen_mod
 from arthouse.scenes import Block, Scene, Take
 from tests.test_edit import world  # noqa: F401  (a fixture)
@@ -27,10 +27,10 @@ def _save(**kw) -> dict:
     return _out(_page("save", **kw))
 
 
-def _mira(source=None) -> cast_mod.Entry:
-    cast_server.cast("add", name="Mira", traits="green eyes", look="yellow raincoat",
+def _mira(source=None) -> elements_mod.Entry:
+    elements_server.cast("add", name="Mira", traits="green eyes", look="yellow raincoat",
                      generation_id=source.id if source else None)
-    return cast_mod.find(server.settings().data_dir, "Mira")
+    return elements_mod.find(server.settings().data_dir, "Mira")
 
 
 # --- the model ------------------------------------------------------------------------------
@@ -38,39 +38,39 @@ def _mira(source=None) -> cast_mod.Entry:
 def test_an_entry_from_a_newer_arthouse_is_still_read(tmp_path):
     raw = {"id": "cast-mira-0001", "name": "Mira", "someday": 1,
            "variants": {"winter": {"look": "coat", "later": True}}}
-    entry = cast_mod.Entry.model_validate(raw)
+    entry = elements_mod.Entry.model_validate(raw)
     assert entry.variants["winter"].look == "coat" and entry.variants["winter"].name == ""
 
 
 def test_save_notes_the_version_each_field_changed_in(tmp_path):
-    entry = cast_mod.Entry(id="cast-mira-0001", name="Mira", traits="green eyes")
-    cast_mod.save(tmp_path, entry)
+    entry = elements_mod.Entry(id="cast-mira-0001", name="Mira", traits="green eyes")
+    elements_mod.save(tmp_path, entry)
     entry.look = "red coat"
-    entry.variants["winter"] = cast_mod.Variant(look="scarf")
-    cast_mod.touch(entry)
-    cast_mod.save(tmp_path, entry)
-    kept = cast_mod.load(tmp_path, entry.id)
+    entry.variants["winter"] = elements_mod.Variant(look="scarf")
+    elements_mod.touch(entry)
+    elements_mod.save(tmp_path, entry)
+    kept = elements_mod.load(tmp_path, entry.id)
     assert kept.field_versions == {"look": 2, "variant:winter": 2}
 
 
 def test_a_new_name_keeps_each_mention_s_variant():
-    mira = cast_mod.Entry(id="cast-mira-0001", name="Mira Sol")
+    mira = elements_mod.Entry(id="cast-mira-0001", name="Mira Sol")
     text = "@Mira:winter runs; @Mira-chan stays; @Miranda waits; @Mira- then @Mira-:x"
-    assert cast_mod.renamed(text, "Mira", mira) == (
+    assert elements_mod.renamed(text, "Mira", mira) == (
         "@[Mira Sol]:winter runs; @Mira-chan stays; @Miranda waits; @[Mira Sol]- then "
         "@[Mira Sol]:x")
 
 
 def test_an_entry_taken_out_can_be_put_back(tmp_path):
-    entry = cast_mod.Entry(id="cast-mira-0001", name="Mira")
-    cast_mod.save(tmp_path, entry)
-    token = cast_mod.move_out(tmp_path, entry)
-    assert cast_mod.entries(tmp_path) == []
-    assert cast_mod.restore(tmp_path, token).name == "Mira"
-    with pytest.raises(cast_mod.CastError):
-        cast_mod.restore(tmp_path, token)
-    with pytest.raises(cast_mod.CastError):
-        cast_mod.restore(tmp_path, "../../etc")
+    entry = elements_mod.Entry(id="cast-mira-0001", name="Mira")
+    elements_mod.save(tmp_path, entry)
+    token = elements_mod.move_out(tmp_path, entry)
+    assert elements_mod.entries(tmp_path) == []
+    assert elements_mod.restore(tmp_path, token).name == "Mira"
+    with pytest.raises(elements_mod.ElementError):
+        elements_mod.restore(tmp_path, token)
+    with pytest.raises(elements_mod.ElementError):
+        elements_mod.restore(tmp_path, "../../etc")
 
 
 # --- the page -------------------------------------------------------------------------------
@@ -91,11 +91,11 @@ def test_the_page_creates_an_entry_and_reads_it_back(world):  # noqa: F811
 def test_a_field_the_chat_changed_meanwhile_is_asked_about(world):  # noqa: F811
     mira = _mira()
     seen = mira.version
-    cast_server.cast("update", name="Mira", look="green raincoat")
+    elements_server.cast("update", name="Mira", look="green raincoat")
     refused = _save(id=mira.id, seen=seen, fields={"look": "blue raincoat", "traits": "grey eyes"})
     assert refused["code"] == "conflict"
     assert refused["conflicts"] == [{"field": "look", "now": "green raincoat"}]
-    assert cast_mod.load(server.settings().data_dir, mira.id).traits == "green eyes"
+    assert elements_mod.load(server.settings().data_dir, mira.id).traits == "green eyes"
     # A field nobody else changed goes through; the other is kept when the user says so.
     done = _save(id=mira.id, seen=seen, fields={"look": "blue raincoat", "traits": "grey eyes"},
                  keep_mine=["look"])
@@ -106,13 +106,13 @@ def test_a_field_the_chat_changed_meanwhile_is_asked_about(world):  # noqa: F811
 
 def test_new_words_drop_the_old_tags_and_say_so(world):  # noqa: F811
     _, cfg, source = world
-    cast_server.cast("add", name="Mira", traits="green eyes", look="coat",
+    elements_server.cast("add", name="Mira", traits="green eyes", look="coat",
                      generation_id=source.id, tags={"traits": "green_eyes", "look": "coat"})
-    mira = cast_mod.find(cfg.data_dir, "Mira")
+    mira = elements_mod.find(cfg.data_dir, "Mira")
     _save(id=mira.id, seen=mira.version, fields={"traits": "blue eyes"})
-    mira = cast_mod.find(cfg.data_dir, "Mira")
+    mira = elements_mod.find(cfg.data_dir, "Mira")
     assert mira.tags_stale and "traits" not in next(iter(mira.tags.values()))
-    assert "tags_stale" in cast_mod.summary(mira, long=True)
+    assert "tags_stale" in elements_mod.summary(mira, long=True)
 
 
 def test_a_picture_is_cut_from_an_image_and_kept_as_one(world):  # noqa: F811
@@ -120,11 +120,11 @@ def test_a_picture_is_cut_from_an_image_and_kept_as_one(world):  # noqa: F811
     mira = _mira()
     out = _save(id=mira.id, seen=mira.version,
                 picture={"generation_id": source.id, "rect": [0.1, 0.1, 0.5, 0.5]})
-    mira = cast_mod.find(cfg.data_dir, "Mira")
+    mira = elements_mod.find(cfg.data_dir, "Mira")
     cut = gen_mod.load_generation(cfg.generations_dir, mira.pictures[0].from_generation)
-    assert cut.id != source.id and cut.operation == cast_server.CAST_REF
+    assert cut.id != source.id and cut.operation == elements_server.CAST_REF
     assert cut.id not in server._recent_media("image")
-    with Image.open(cast_mod.picture_path(cfg.data_dir, mira, mira.pictures[0])) as img:
+    with Image.open(elements_mod.picture_path(cfg.data_dir, mira, mira.pictures[0])) as img:
         assert img.size == (448, 576)
     assert mira.made_with == "anima" and out["entry"]["photo"]
     tiny = _save(id=mira.id, picture={"generation_id": source.id, "rect": [0, 0, 0.01, 0.01]})
@@ -169,7 +169,7 @@ def test_taking_out_leaves_the_scenes_and_undo_puts_it_back(world):  # noqa: F81
     mira = _mira()
     scenes.save(cfg.data_dir, Scene(id="scene-test-0001", model="wan22", cast=[mira.id]))
     out = _out(_page("remove", id=mira.id))
-    assert out["scene_ids"] == ["scene-test-0001"] and cast_mod.entries(cfg.data_dir) == []
+    assert out["scene_ids"] == ["scene-test-0001"] and elements_mod.entries(cfg.data_dir) == []
     assert scenes.load(cfg.data_dir, "scene-test-0001").cast == []
     back = _out(_page("restore", removed=out["removed"],
                                             scene_ids=out["scene_ids"]))
@@ -184,7 +184,7 @@ def test_the_studio_opens_on_an_entry_or_a_draft(world):  # noqa: F811
     draft = elements_page.elements_studio(name="Nora", traits="tall")
     assert draft.structured_content["draft"]["name"] == "Nora"
     assert "no pages" in _out(draft)["next"]
-    assert cast_mod.find(server.settings().data_dir, "Nora") is None  # nothing kept yet
+    assert elements_mod.find(server.settings().data_dir, "Nora") is None  # nothing kept yet
 
 
 def test_the_page_is_served_and_says_nothing_with_a_middle_dot(world):  # noqa: F811
@@ -221,7 +221,7 @@ def test_the_page_does_not_delete_what_a_block_still_names(world):  # noqa: F811
     scenes.save(cfg.data_dir, Scene(id="scene-test-0001", model="wan22", blocks=[
         Block(id="a", kind="gen", prompt="@Mira waves")]))
     refused = _out(_page("remove", id=mira.id))
-    assert refused["code"] == "mentioned" and cast_mod.entries(cfg.data_dir)
+    assert refused["code"] == "mentioned" and elements_mod.entries(cfg.data_dir)
 
 
 def test_new_looks_and_a_put_back_entry_never_take_a_name_twice(world):  # noqa: F811
@@ -232,18 +232,18 @@ def test_new_looks_and_a_put_back_entry_never_take_a_name_twice(world):  # noqa:
     assert taken["code"] == "variant_taken"
     assert "two variants" in _save(id=mira.id, variants={"Summer": {"look": "a"},
                                                          "summer": {"look": "b"}})["error"]
-    token = cast_mod.move_out(cfg.data_dir, cast_mod.find(cfg.data_dir, "Mira"))
-    cast_server.cast("add", name="Mira", traits="another one")
-    with pytest.raises(cast_mod.CastError, match="again"):
-        cast_mod.restore(cfg.data_dir, token)
+    token = elements_mod.move_out(cfg.data_dir, elements_mod.find(cfg.data_dir, "Mira"))
+    elements_server.cast("add", name="Mira", traits="another one")
+    with pytest.raises(elements_mod.ElementError, match="again"):
+        elements_mod.restore(cfg.data_dir, token)
 
 
 def test_a_look_the_chat_deleted_is_asked_about(world):  # noqa: F811
     _, cfg, _ = world
     mira = _mira()
     _save(id=mira.id, variants={"winter": {"look": "coat"}})
-    seen = cast_mod.find(cfg.data_dir, "Mira").version
-    cast_server.cast("remove", name="Mira", variant="winter")
+    seen = elements_mod.find(cfg.data_dir, "Mira").version
+    elements_server.cast("remove", name="Mira", variant="winter")
     out = _save(id=mira.id, seen=seen, variants={"winter": {"look": "long coat"}})
     assert out["code"] == "conflict" and out["conflicts"] == [{"field": "variant:winter", "now": None}]
 
@@ -269,7 +269,7 @@ def test_the_first_portrait_becomes_the_picture_and_stays_out_of_recent(world): 
     out = _page("portrait", id=mira.id, portraits=2)
     assert out.is_error is False, _out(out)
     _settle(mira.id)
-    mira = cast_mod.find(cfg.data_dir, "Mira")
+    mira = elements_mod.find(cfg.data_dir, "Mira")
     seen = json.loads(elements_page.elements_view())["entries"][0]
     assert len(seen["candidates"]) == 2 and mira.pictures
     assert mira.pictures[0].from_generation in [c["generation_id"] for c in seen["candidates"]]
@@ -284,7 +284,7 @@ def test_a_portrait_of_unsaved_words_is_not_made_the_picture(world):  # noqa: F8
     mira = _mira()
     _page("portrait", id=mira.id, portraits=1, draft={"traits": "blue eyes"})
     _settle(mira.id)
-    assert cast_mod.find(cfg.data_dir, "Mira").pictures == []
+    assert elements_mod.find(cfg.data_dir, "Mira").pictures == []
     assert len(json.loads(elements_page.elements_view())["entries"][0]["candidates"]) == 1
 
 
@@ -379,9 +379,9 @@ def test_a_new_character_is_created_even_when_its_portraits_must_wait(world):  #
     try:
         out = _save(fields={"name": "Lia", "traits": "short hair"}, portraits=2)
         assert out["status"] == "done" and out["portrait_error"] == "busy"
-        assert cast_mod.find(cfg.data_dir, "Lia") is not None
+        assert elements_mod.find(cfg.data_dir, "Lia") is not None
         assert "portraits is 1 or 2" in _save(fields={"name": "Ana"}, portraits=-1)["error"]
-        assert cast_mod.find(cfg.data_dir, "Ana") is None
+        assert elements_mod.find(cfg.data_dir, "Ana") is None
     finally:
         with work._lock:
             work._queue.clear()
@@ -404,7 +404,7 @@ def test_a_bust_redone_from_a_marked_part_follows_that_part(world):  # noqa: F81
         with work._lock:
             work._alive = False
     cut = gen_mod.load_generation(cfg.generations_dir, followed)
-    assert followed != source.id and cut.operation == cast_server.CAST_REF
+    assert followed != source.id and cut.operation == elements_server.CAST_REF
 
 
 def _portrait_of(entry_id: str, **kw) -> gen_mod.Generation | None:

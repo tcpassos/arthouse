@@ -24,10 +24,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from arthouse import cast as cast_mod
-from arthouse import cast_server, jobs
+from arthouse import elements as elements_mod
+from arthouse import elements_server, jobs
 from arthouse import server as srv
-from arthouse.cast import CastError, Entry
+from arthouse.elements import ElementError, Entry
 from arthouse.modelpkg import ModelPackage
 from arthouse.render import control as control_mod
 from arthouse.render import generate as gen_mod
@@ -54,7 +54,7 @@ BUST = {"danbooru": "upper body, looking at viewer, simple background, white bac
               "background"}
 
 
-class WorkRefused(CastError):
+class WorkRefused(ElementError):
     """A picture that cannot be asked for now; `code` says why, for the page."""
 
     def __init__(self, message: str, code: str) -> None:
@@ -111,14 +111,14 @@ def with_draft(entry: Entry, draft: dict[str, Any], variant: str | None) -> Entr
     for f in ("traits", "look"):
         value = draft.get(f)
         if isinstance(value, str) and value.strip() != getattr(copy, f):
-            setattr(copy, f, value.strip()[:cast_mod.TEXT_MAX])
+            setattr(copy, f, value.strip()[:elements_mod.TEXT_MAX])
             for kept in copy.tags.values():
                 kept.pop(f, None)
     look = draft.get("variant_look")
     if variant and isinstance(look, str):
-        var = copy.variants.setdefault(variant, cast_mod.Variant())
+        var = copy.variants.setdefault(variant, elements_mod.Variant())
         if look.strip() != var.look:
-            var.look, var.tags_look = look.strip()[:cast_mod.TEXT_MAX], ""
+            var.look, var.tags_look = look.strip()[:elements_mod.TEXT_MAX], ""
     return copy
 
 
@@ -221,7 +221,7 @@ def seconds(package: str) -> float | None:
 # --- candidates ---------------------------------------------------------------------------
 
 def _drafts_path(data_dir: Path, entry_id: str) -> Path:
-    return cast_mod.folder(data_dir, entry_id) / DRAFTS
+    return elements_mod.folder(data_dir, entry_id) / DRAFTS
 
 
 def candidates(data_dir: Path, entry_id: str) -> dict[str, Any]:
@@ -241,7 +241,7 @@ def _write_drafts(data_dir: Path, entry_id: str, drafts: dict[str, Any]) -> None
 
 
 def forget_candidate(data_dir: Path, entry_id: str, gen_id: str) -> None:
-    with cast_mod.lock():
+    with elements_mod.lock():
         drafts = candidates(data_dir, entry_id)
         kept = [c for c in drafts.get("portraits", []) if c.get("generation_id") != gen_id]
         if len(kept) != len(drafts.get("portraits", [])):
@@ -276,7 +276,7 @@ def collect_after_restart() -> None:
         return
     _collected = True
     data_dir = _cfg().data_dir
-    for entry in cast_mod.entries(data_dir):
+    for entry in elements_mod.entries(data_dir):
         pending = candidates(data_dir, entry.id).get("pending")
         if pending:
             try:
@@ -349,14 +349,14 @@ async def _package(entry: Entry) -> ModelPackage:
     for name in (entry.portrait_model, *follows, entry.made_with, *known):
         if name in known and (installed is None or name in installed):
             return known[name]
-    raise CastError("no image model is installed here")
+    raise ElementError("no image model is installed here")
 
 
 async def _make(item: Item) -> None:
     cfg = _cfg()
     try:
-        entry = cast_mod.load(cfg.data_dir, item.entry_id)
-    except CastError:
+        entry = elements_mod.load(cfg.data_dir, item.entry_id)
+    except ElementError:
         return
     if item.gen_id:  # collected after a restart
         gen = gen_mod.load_generation(cfg.generations_dir, item.gen_id)
@@ -369,40 +369,40 @@ async def _make(item: Item) -> None:
     pkg = await _package(entry)
     started = time.monotonic()
     if item.kind == PORTRAIT:
-        size = cast_server._size_name(pkg, "1:1")
+        size = elements_server._size_name(pkg, "1:1")
         dims = pkg.operation(gen_mod.OPERATION).sizes[size]
-        about = cast_mod.describe(shown, item.variant, pkg.vocabulary)
+        about = elements_mod.describe(shown, item.variant, pkg.vocabulary)
         prompt = ", ".join(p for p in (BUST.get(pkg.vocabulary, BUST[None]), about) if p)
         control = None
         if item.picture and "character" in pkg.controls:
             # Asked for: a missing control file is told, not passed over.
             control = {"generation_id": item.picture, "kind": "character"}
-        elif (cast_mod.anchor(entry) is not None and shown.traits == entry.traits
+        elif (elements_mod.anchor(entry) is not None and shown.traits == entry.traits
               and await _can_follow(pkg, "character")):
             # The same face as the picture, unless the face itself is being rewritten.
             try:
-                control = {"generation_id": cast_server._reference(pkg, entry, None, dims),
+                control = {"generation_id": elements_server._reference(pkg, entry, None, dims),
                            "kind": "character"}
-            except CastError as exc:
+            except ElementError as exc:
                 logger.warning("portrait of %s from words alone: %s", entry.id, exc)
         loras = [{"name": lo.name, "strength": lo.strength}
-                 for lo in cast_mod.loras_for(shown, pkg.name, item.variant)]
-        triggers = [lo.trigger for lo in cast_mod.loras_for(shown, pkg.name, item.variant)
+                 for lo in elements_mod.loras_for(shown, pkg.name, item.variant)]
+        triggers = [lo.trigger for lo in elements_mod.loras_for(shown, pkg.name, item.variant)
                     if lo.trigger]
         if triggers:
             prompt = ", ".join([*triggers, prompt])
     else:
-        size = cast_server._size_name(pkg, "16:9")
+        size = elements_server._size_name(pkg, "16:9")
         dims = pkg.operation(gen_mod.OPERATION).sizes[size]
-        everyone = [shown if e.id == shown.id else e for e in cast_mod.entries(cfg.data_dir)]
+        everyone = [shown if e.id == shown.id else e for e in elements_mod.entries(cfg.data_dir)]
         text = _marked(item.text, shown)
-        wanted, _ = cast_mod.resolve(text, everyone)
+        wanted, _ = elements_mod.resolve(text, everyone)
         if not any(e.id == shown.id for e, _ in wanted):
             wanted.insert(0, (shown, item.variant))
         else:
             wanted = [(e, item.variant if e.id == shown.id and not v else v) for e, v in wanted]
         scene = Scene(id="scene-elements-try", model="")
-        prompt, controls, loras, _ = cast_server._compose(text, wanted, pkg, scene, dims)
+        prompt, controls, loras, _ = elements_server._compose(text, wanted, pkg, scene, dims)
         controls = [c for c in controls if await _can_follow(pkg, c.get("kind"))]
         control = controls[0] if len(controls) == 1 else controls or None
     if _is_cancelled(item):
@@ -478,9 +478,9 @@ async def _can_follow(pkg: ModelPackage, kind: str | None) -> bool:
 def _marked(text: str, entry: Entry) -> str:
     """The text with the entry's name written as a mention where it was written bare."""
     out = text
-    if cast_mod.unmarked(out, [entry]):
+    if elements_mod.unmarked(out, [entry]):
         out = re.sub(rf"(?<![\w@\[]){re.escape(entry.name)}(?![\w\]])",
-                     lambda _: cast_mod.mention(entry), out, flags=re.IGNORECASE)
+                     lambda _: elements_mod.mention(entry), out, flags=re.IGNORECASE)
     return out
 
 
@@ -495,10 +495,10 @@ async def _finish(item: Item, gen: gen_mod.Generation) -> None:
                 if t["id"] == item.id:
                     t.update(status="done", generation_id=gen.id)
             return
-    with cast_mod.lock():
+    with elements_mod.lock():
         try:
-            entry = cast_mod.load(cfg.data_dir, item.entry_id)
-        except CastError:
+            entry = elements_mod.load(cfg.data_dir, item.entry_id)
+        except ElementError:
             _drop_generation(gen.id)
             return
         drafts = candidates(cfg.data_dir, entry.id)
@@ -516,13 +516,13 @@ async def _finish(item: Item, gen: gen_mod.Generation) -> None:
         # drawn from the words the entry has (not from text the user did not save).
         if (item.promote and not item.variant and not entry.pictures
                 and item.made_from == words_hash(entry, None)):
-            pic = cast_mod.copy_picture(cfg.data_dir, entry, gen.images[0], view="anchor",
+            pic = elements_mod.copy_picture(cfg.data_dir, entry, gen.images[0], view="anchor",
                                         from_generation=gen.id)
             entry.pictures = [pic]
             if gen.model in srv.image_packages():
                 entry.made_with = gen.model
-            cast_mod.touch(entry)
-            cast_mod.save(cfg.data_dir, entry)
+            elements_mod.touch(entry)
+            elements_mod.save(cfg.data_dir, entry)
 
 
 def _set_pending(item: Item, gen_id: str | None) -> None:
@@ -530,7 +530,7 @@ def _set_pending(item: Item, gen_id: str | None) -> None:
     if item.kind != PORTRAIT:
         return
     data_dir = _cfg().data_dir
-    with cast_mod.lock():
+    with elements_mod.lock():
         drafts = candidates(data_dir, item.entry_id)
         pending = [p for p in drafts.get("pending", []) if p.get("id") != item.id
                    and p.get("generation_id") not in (gen_id, item.gen_id)]

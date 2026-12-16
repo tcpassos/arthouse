@@ -77,7 +77,7 @@ class Block(BaseModel):
     motion: str | None = None
     end_match: Literal["exact", "similar"] = "exact"
     #: What the block's start picture shows, when it is still to be made from the cast
-    #: (arthouse.cast mentions, e.g. "@Mira opens the door"): a pending keyframe.
+    #: (arthouse.elements mentions, e.g. "@Mira opens the door"): a pending keyframe.
     start_plan: str | None = Field(default=None, max_length=PROMPT_MAX)
     #: The start pictures made from the plan, oldest first (the one in use is `start`).
     keyframes: list[Keyframe] = Field(default_factory=list)
@@ -98,7 +98,7 @@ class Who(BaseModel):
 class Keyframe(BaseModel):
     model_config = ConfigDict(extra="forbid")
     #: The picture made, the text it was made from, the image package, and each cast
-    #: entry used: {"id", "variant", "hash"} (arthouse.cast.used_hash).
+    #: entry used: {"id", "variant", "hash"} (arthouse.elements.used_hash).
     generation_id: str
     text: str = ""
     package: str | None = None
@@ -154,7 +154,7 @@ class Scene(BaseModel):
     #: (as run_workflow takes them: {name, strength, low?}).
     motion: str | None = None
     loras: list[dict[str, Any]] = Field(default_factory=list)
-    #: The cast entries the scene uses (arthouse.cast ids), the image package its
+    #: The cast entries the scene uses (arthouse.elements ids), the image package its
     #: keyframes are made with, and its shape ("16:9", "9:16", "1:1").
     cast: list[str] = Field(default_factory=list)
     image_model: str | None = None

@@ -27,7 +27,7 @@ from mcp.server.mcpserver import Context
 from mcp.types import CallToolResult, TextContent
 
 from arthouse import asking, finishing, images, imports, jobs, montage, scenes, video
-from arthouse import cast as cast_mod
+from arthouse import elements as elements_mod
 from arthouse import server as srv
 from arthouse.modelpkg import ModelPackage
 from arthouse.render import generate as gen_mod
@@ -324,9 +324,9 @@ def _job_alive(scene_id: str) -> bool:
 def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
     """The scene as the page and the assistant see it."""
     pkg = _pkg(scene)
-    from arthouse import cast_server  # imports this module
+    from arthouse import elements_server  # imports this module
     pl = _plans(scene)
-    drawing = set(cast_server.drawing(scene.id))
+    drawing = set(elements_server.drawing(scene.id))
     blocks = []
     for n, (b, p) in enumerate(zip(scene.blocks, pl), 1):
         item: dict[str, Any] = {"n": n, **b.model_dump(exclude_defaults=False)}
@@ -351,7 +351,7 @@ def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
                 item["shown_take"] = takes.index(cur)
             if b.id in scene.errors:
                 item["error"] = scene.errors[b.id]
-            why = cast_server.stale_reasons(b, scene.cast)
+            why = elements_server.stale_reasons(b, scene.cast)
             if why:
                 item["keyframe_stale"] = "; ".join(text for _, _, text in why)
                 if for_page:
@@ -364,7 +364,7 @@ def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
                 item["pictures"] = [k.generation_id for k in b.keyframes[-PICTURES_SHOWN:]]
             if b.id in drawing:
                 item["drawing"] = True
-            failed = cast_server.picture_error(scene.id, b.id)
+            failed = elements_server.picture_error(scene.id, b.id)
             if failed:
                 item["picture_error"] = failed
             if b.id in scene.running:
@@ -447,7 +447,7 @@ def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
         out["media"] = media
         out["recent"] = [i for i in recent if i in media]
         out["cast_entries"] = _cast_entries(scene)
-        with_ = cast_server.picture_with(scene)
+        with_ = elements_server.picture_with(scene)
         if with_:
             out["picture_with"] = with_
         out["page_epoch"] = scene.page_epoch
@@ -465,8 +465,8 @@ def _to_tell(scene: Scene, out: dict[str, Any] | None = None,
         return None
     if scene.queue or scene.running or scene.joining:
         return None
-    from arthouse import cast_server  # imports this module
-    if cast_server.drawing(scene.id):
+    from arthouse import elements_server  # imports this module
+    if elements_server.drawing(scene.id):
         return None
     source = _final_source(scene, pl)
     now = out if out is not None else finishing.state(source)
@@ -495,7 +495,7 @@ def _cast_entries(scene: Scene) -> list[dict[str, Any]]:
     put in a block, with their looks. Read only: the cast is made and changed in the
     chat."""
     data_dir = _cfg().data_dir
-    everyone = {e.id: e for e in cast_mod.entries(data_dir)}
+    everyone = {e.id: e for e in elements_mod.entries(data_dir)}
     order = [i for i in scene.cast if i in everyone]
     order += [i for i in everyone if i not in scene.cast]
     out = []
@@ -511,12 +511,12 @@ def _cast_entries(scene: Scene) -> list[dict[str, Any]]:
     return out
 
 
-def _cast_picture(entry: cast_mod.Entry, variant: str | None) -> dict[str, str] | None:
+def _cast_picture(entry: elements_mod.Entry, variant: str | None) -> dict[str, str] | None:
     """The url and thumb of the entry's picture (or its look's own), from the
     generation it was copied from: the editor loads media as it loads the blocks'."""
     if variant is not None and not entry.variants[variant].pictures:
         return None
-    pic = cast_mod.anchor(entry, variant)
+    pic = elements_mod.anchor(entry, variant)
     gen = _gen(pic.from_generation) if pic is not None and pic.from_generation else None
     if gen is None or gen.status != "done" or not gen.images:
         return None
@@ -550,8 +550,8 @@ def _cast_names(scene: Scene) -> list[str]:
     names = []
     for entry_id in scene.cast:
         try:
-            names.append(cast_mod.mention(cast_mod.load(_cfg().data_dir, entry_id)))
-        except cast_mod.CastError:
+            names.append(elements_mod.mention(elements_mod.load(_cfg().data_dir, entry_id)))
+        except elements_mod.ElementError:
             continue
     return names
 
@@ -776,7 +776,7 @@ def plan_scene(model: str | None = None, blocks: list[dict[str, Any]] | None = N
                beats: list[str] | None = None, cast: list[str] | str | None = None,
                start_plan: str | None = None, aspect: str | None = None,
                ctx: Context | None = None) -> CallToolResult:
-    from arthouse import cast_server  # imports this module
+    from arthouse import elements_server  # imports this module
     cfg = _cfg()
     short_said: list[str] = []
     missing_beats: list[int] = []
@@ -787,9 +787,9 @@ def plan_scene(model: str | None = None, blocks: list[dict[str, Any]] | None = N
         model = model or package or ""
         if not model:
             raise SceneError("give `model`: the video package, e.g. \"wan22\"")
-        members = cast_server.scene_cast(cast)
-        if aspect is not None and aspect not in cast_server.ASPECTS:
-            raise SceneError(f"aspect is one of: {', '.join(cast_server.ASPECTS)}")
+        members = elements_server.scene_cast(cast)
+        if aspect is not None and aspect not in elements_server.ASPECTS:
+            raise SceneError(f"aspect is one of: {', '.join(elements_server.ASPECTS)}")
         short = any(x is not None for x in (seconds, start, end, beats, start_plan))
         if blocks is not None and short:
             raise SceneError("give `blocks`, or `seconds`/`start`/`end`/`beats` for one "
@@ -816,7 +816,7 @@ def plan_scene(model: str | None = None, blocks: list[dict[str, Any]] | None = N
                       loras=_loras(loras, pkg), aspect=aspect,
                       cast=[e.id for e, _ in members])
         _refuse_placeholders(scene, blocks)
-        short_said += cast_server.fix_blocks(scene, blocks)
+        short_said += elements_server.fix_blocks(scene, blocks)
         said = scenes.replace_blocks(scene, scenes.blocks_from(blocks), pkg, version=None,
                                      by_user=False)
         problems = _check_media(scene) + _check_values(scene, pkg)
@@ -825,7 +825,7 @@ def plan_scene(model: str | None = None, blocks: list[dict[str, Any]] | None = N
         _seen(scene)
         if _editor_shown(ctx):
             scene.page_epoch = 1
-        cast_server.join_who(scene, Scene(id=scene.id, model=model))
+        elements_server.join_who(scene, Scene(id=scene.id, model=model))
         with scenes.lock():
             scenes.save(cfg.data_dir, scene)
         drawn = _draw_pictures(scene) if _editor_shown(ctx) else []
@@ -856,11 +856,11 @@ def plan_scene(model: str | None = None, blocks: list[dict[str, Any]] | None = N
 def _draw_pictures(scene: Scene) -> list[str]:
     """Ask for the start pictures the scene waits for that can be made now (their block
     has text): the editor opens drawing them. The numbers of the blocks asked."""
-    from arthouse import cast_server  # imports this module
+    from arthouse import elements_server  # imports this module
     asked = []
     for n, (b, p) in enumerate(zip(scene.blocks, _plans(scene)), 1):
         if p.get("needs_keyframe") and not p.get("needs_text"):
-            cast_server.ask_picture(scene.id, b.id)
+            elements_server.ask_picture(scene.id, b.id)
             asked.append(str(n))
     return asked
 
@@ -1061,8 +1061,8 @@ def _next_step(scene: Scene, out: dict[str, Any], *, editor: bool = True) -> str
     pending = [str(b["n"]) for b in blocks
                if b["kind"] == "gen" and b["plan"]["state"] == "needs_keyframe"]
     if pending:
-        from arthouse import cast_server  # imports this module
-        drawing = set(cast_server.drawing(scene.id))
+        from arthouse import elements_server  # imports this module
+        drawing = set(elements_server.drawing(scene.id))
         if all(b["id"] in drawing for b in blocks if str(b["n"]) in pending):
             return (f"The start picture of block(s) {', '.join(pending)} is being drawn; "
                     + ("the editor shows it when ready. " if editor else "")
@@ -1125,8 +1125,8 @@ async def scene_update(scene_id: str, version: int | None = None,
             had_takes = any(scene.takes.values())
             _guard_while_generating(scene, pkg, size, blocks)
             _refuse_placeholders(scene, blocks)
-            from arthouse import cast_server  # imports this module
-            fixed = cast_server.fix_blocks(scene, blocks)
+            from arthouse import elements_server  # imports this module
+            fixed = elements_server.fix_blocks(scene, blocks)
             said = fixed + _apply(scene, pkg, version, blocks, title, style, size, by_user,
                                   motion=motion, loras=loras)
             fresh = [b for b in blocks or [] if isinstance(b, dict) and b.get("id") is None]
@@ -1178,7 +1178,7 @@ async def scene_edit(scene_id: str, version: int | None = None,
     `quality` the scene video's chosen quality, which action "improve" makes; action
     "picture" draws `block`'s start picture from its text and who is in it, again with a
     new seed when it has one; `motion` the scene's pace, for every block that sets none)."""
-    from arthouse import cast_server  # imports this module
+    from arthouse import elements_server  # imports this module
     cfg = _cfg()
     cancel: list[Generation] = []
     picture: str | None = None
@@ -1278,7 +1278,7 @@ async def scene_edit(scene_id: str, version: int | None = None,
         await _after(scene, cancel)
         if picture is not None:
             # Pressing "Generate image" is the yes to one picture: no approval asked.
-            cast_server.ask_picture(scene.id, picture)
+            elements_server.ask_picture(scene.id, picture)
         if render is not None:
             _start_job(scene.id)
         return _told(view(scene, for_page=True))
@@ -1599,8 +1599,8 @@ def _apply(scene: Scene, pkg: ModelPackage, version: int | None, blocks: Any, ti
         old = scene.model_copy(deep=True)
         said = scenes.replace_blocks(scene, scenes.blocks_from(scenes.merged(scene, blocks)),
                                      pkg, version=version, by_user=by_user)
-        from arthouse import cast_server  # imports this module
-        cast_server.join_who(scene, old)
+        from arthouse import elements_server  # imports this module
+        elements_server.join_who(scene, old)
         problems = _check_media(scene) + _check_values(scene, pkg)
         if problems:
             scene.blocks = old.blocks
@@ -1735,7 +1735,7 @@ def _resume_if_lost(scene: Scene) -> None:
 
 
 async def _work(scene_id: str, job: jobs.Job) -> None:
-    from arthouse import cast_server  # imports this module
+    from arthouse import elements_server  # imports this module
     cfg = _cfg()
     unreachable = 0
     while True:
@@ -1773,7 +1773,7 @@ async def _work(scene_id: str, job: jobs.Job) -> None:
         if gen is None and _needs_picture(scene, bid):
             job.step(f"picture of block {bid}")
             try:
-                made = await cast_server.make_picture(
+                made = await elements_server.make_picture(
                     scene_id, bid, stop=lambda: scenes.load(cfg.data_dir, scene_id).stopping)
                 if made.get("status") in ("busy", "stopped", "dropped"):
                     # Drawn by the editor right now (looked at again in a moment), a stop
@@ -1783,7 +1783,7 @@ async def _work(scene_id: str, job: jobs.Job) -> None:
                     continue
                 failed = made.get("error") if made.get("status") == "failed" else None
             except Exception as exc:
-                if not isinstance(exc, (SceneError, cast_mod.CastError, RenderInputError,
+                if not isinstance(exc, (SceneError, elements_mod.ElementError, RenderInputError,
                                         ComfyError, OSError, ValueError)):
                     logger.exception("picture of block %s of %s", bid, scene_id)
                 failed = str(exc) or type(exc).__name__
