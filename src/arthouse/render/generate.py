@@ -67,6 +67,10 @@ class Generation(BaseModel):
     sides: list[str] | None = None
     #: For `instruct`: what the image was told to change. `prompt` stays a description.
     instruction: str | None = None
+    #: For `instruct`: the earlier image's params that the package's instruct params
+    #: replaced for this run (a cfg made for the edit file). A later change of this
+    #: image takes them back.
+    replaced_params: dict[str, Any] | None = None
     #: For `inpaint` with `area`: the part that was found instead of painted, which
     #: detector found it, and how many separate regions it found.
     area: dict[str, Any] | None = None

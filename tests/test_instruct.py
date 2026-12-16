@@ -202,3 +202,87 @@ async def test_check_environment_says_what_instruct_lacks(monkeypatch, tmp_path)
     weight = next(w for w in report["weights"] if w["kind"] == "edit:instruct")
     assert weight["file"] == EDIT_LORA and weight["installed"] is False
     assert weight["url"].endswith("/" + EDIT_LORA)
+
+
+ANIMA_LORA = "AnimaEdit_v4_pre.safetensors"
+
+
+@pytest.fixture
+def anima(krea):
+    fake, cfg, _, source = krea
+    fake.files, fake.types = [ANIMA_LORA], ["AnimaRefAdapter"]
+    base = source.model_copy(update={
+        "negative_prompt": "blurry", "params": {"cfg": 4.5, "steps": 28}})
+    gen_mod.save_generation(cfg.generations_dir, base)
+    return fake, cfg, base
+
+
+def _sampler(graph):
+    return next(n for n in graph.values() if n["class_type"] == "KSampler")["inputs"]
+
+
+def _negative(graph):
+    return graph[_sampler(graph)["negative"][0]]["inputs"]["text"]
+
+
+def test_instruct_params_name_real_generate_params_and_no_file(tmp_path):
+    for bad in ("      steps: many\n", "      model: other.safetensors\n", "      nope: 1\n"):
+        root = tmp_path / str(len(list(tmp_path.iterdir())))
+        shutil.copytree(MODELS / "anima", root)
+        text = (root / "model.yaml").read_text()
+        (root / "model.yaml").write_text(text.replace("    params:\n      cfg: 1.0\n",
+                                                      "    params:\n" + bad))
+        with pytest.raises(PackageError, match="instruct"):
+            load_package(root)
+    assert load_package(MODELS / "anima").instruct().params == {"cfg": 1.0}
+
+
+@pytest.mark.asyncio
+async def test_instruct_runs_at_its_own_cfg_and_keeps_the_negative(anima):
+    fake, cfg, base = anima
+    done = _summary(await server.edit(base.id, "instruct", instruction="Make her smile."))
+    assert done["status"] == "done", done
+    sampler = _sampler(fake.submitted[-1])
+    assert sampler["cfg"] == 1.0 and sampler["steps"] == 28
+    assert _negative(fake.submitted[-1]) == "blurry"
+    stored = gen_mod.load_generation(cfg.generations_dir, done["generation_id"])
+    assert stored.negative_prompt == "blurry" and stored.params["cfg"] == 1.0
+    # What the caller passes wins over the package's instruct params and the negative.
+    asked = _summary(await server.edit(base.id, "instruct", instruction="Make her smile.",
+                                       negative_prompt="lowres", params={"cfg": 2.0}))
+    assert _sampler(fake.submitted[-1])["cfg"] == 2.0
+    assert _negative(fake.submitted[-1]) == "lowres"
+    assert gen_mod.load_generation(cfg.generations_dir,
+                                   asked["generation_id"]).negative_prompt == "lowres"
+
+
+@pytest.mark.asyncio
+async def test_a_later_change_of_an_instruct_result_goes_back_to_the_image_cfg(anima):
+    fake, cfg, base = anima
+    first = _summary(await server.edit(base.id, "instruct", instruction="Make her smile."))
+    second = _summary(await server.edit(first["generation_id"], "instruct",
+                                        instruction="Add a hat."))
+    assert _sampler(fake.submitted[-1])["cfg"] == 1.0
+    redone = _summary(await server.edit(second["generation_id"], "redraw"))
+    assert redone["status"] == "done", redone
+    assert _sampler(fake.submitted[-1])["cfg"] == 4.5
+    assert gen_mod.load_generation(cfg.generations_dir,
+                                   redone["generation_id"]).params["cfg"] == 4.5
+    # Asked for, the cfg is the caller's. The value is kept on the result itself, so it
+    # does not need the first image any more.
+    _summary(await server.edit(second["generation_id"], "redraw", params={"cfg": 3.0}))
+    assert _sampler(fake.submitted[-1])["cfg"] == 3.0
+    (cfg.generations_dir / f"{base.id}.json").unlink()
+    _summary(await server.edit(second["generation_id"], "upscale"))
+    assert _sampler(fake.submitted[-1])["cfg"] == 4.5
+
+
+@pytest.mark.asyncio
+async def test_a_cfg_asked_for_on_the_instruct_is_the_one_handed_on(anima):
+    fake, cfg, base = anima
+    asked = _summary(await server.edit(base.id, "instruct", instruction="Make her smile.",
+                                       params={"cfg": 2.0}))
+    assert gen_mod.load_generation(cfg.generations_dir,
+                                   asked["generation_id"]).replaced_params is None
+    _summary(await server.edit(asked["generation_id"], "redraw"))
+    assert _sampler(fake.submitted[-1])["cfg"] == 2.0
