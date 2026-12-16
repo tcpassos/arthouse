@@ -1,0 +1,614 @@
+"""The Elements page: where the user creates and edits the characters, places, things
+and styles that pictures and scenes come back to (arthouse.cast keeps them).
+
+`elements_studio` opens the page in the chat, on one entry or on a new one the
+assistant filled in. The page reads every entry through a resource (a chat program
+asks the user before each tool a page calls, never before a read) and calls
+`elements_page` only when the user saves, takes an entry out or puts it back. Nothing
+the user types is kept before Save.
+
+A save names the version of the entry the page read: a field someone else (the chat)
+changed since is refused with what it is now, so the page can ask which to keep;
+fields nobody else changed go through. Renaming writes the new name in every scene
+that mentions the old one, and the clips made from those blocks stay current.
+
+Imported at the end of `server`, after `cast_server`.
+"""
+from __future__ import annotations
+
+import base64
+import io
+import json
+import logging
+import secrets
+from importlib import resources
+from pathlib import Path
+from typing import Any
+
+import mcp_media
+from mcp.server.mcpserver import Context
+from mcp.types import CallToolResult, TextContent
+from PIL import Image as PILImage
+
+from arthouse import cast as cast_mod
+from arthouse import cast_server, images, imports, scene_server, scenes
+from arthouse import server as srv
+from arthouse.cast import CastError, Entry
+from arthouse.render import generate as gen_mod
+from arthouse.scenes import Scene, SceneError
+
+logger = logging.getLogger(__name__)
+mcp = srv.mcp
+
+PAGE_URI = "ui://arthouse/elements"
+VIEW_URI = "arthouse://elements/view"
+UPLOAD_URI = "arthouse://elements/upload"
+#: Start of the name a file the page sends is taken under (see server._take_upload).
+UPLOAD_PREFIX = "elements-"
+#: How many of the latest images the page offers to take a picture from.
+RECENT_MAX = 24
+#: The fields of an entry a save may change, as `field_versions` names them.
+FIELDS = ("name", "kind", "traits", "look")
+#: The smallest side of a cut, in pixels.
+CROP_MIN = 64
+
+
+def _cfg():
+    return srv.settings()
+
+
+def _told(payload: dict[str, Any], *, error: bool = False, page: bool = False) -> CallToolResult:
+    text = json.dumps(payload, ensure_ascii=False, indent=1)
+    meta = {"arthouse/elements": {"resource": VIEW_URI}} if page else None
+    structured = {k: payload[k] for k in ("open", "draft") if k in payload} if page else None
+    return CallToolResult(is_error=error, content=[TextContent(type="text", text=text)],
+                          structured_content=structured, meta=meta)
+
+
+class _Refused(CastError):
+    """A save the page should explain in its own words: `code` says which."""
+
+    def __init__(self, message: str, code: str, **more: Any) -> None:
+        super().__init__(message)
+        self.code = code
+        self.more = more
+
+
+# --- what the page shows ------------------------------------------------------------------
+
+_thumbs: dict[tuple[str, float], str] = {}
+
+
+def _data_thumb(path: Path) -> str | None:
+    """A small JPEG of a file arthouse cannot link to, as a data URL (kept per file)."""
+    try:
+        key = (str(path), path.stat().st_mtime)
+    except OSError:
+        return None
+    if key not in _thumbs:
+        try:
+            with PILImage.open(path) as img:
+                img = img.convert("RGB")
+                img.thumbnail((320, 320))
+                buf = io.BytesIO()
+                img.save(buf, format="JPEG", quality=82)
+        except (OSError, ValueError):
+            return None
+        if len(_thumbs) > 256:
+            _thumbs.clear()
+        _thumbs[key] = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+    return _thumbs[key]
+
+
+def _photo(data_dir: Path, entry: Entry, pic: cast_mod.Picture | None) -> str | None:
+    """Where the page loads a picture of the entry from: the image it was taken from,
+    or its own copy when that image is gone."""
+    if pic is None:
+        return None
+    gen = cast_server._gen(pic.from_generation)
+    if gen is not None and gen.images and Path(gen.images[0]).is_file():
+        url = srv._image_url(gen.images[0])
+        if url:
+            return url
+    return _data_thumb(cast_mod.picture_path(data_dir, entry, pic))
+
+
+def _in_use(all_scenes: list[Scene], entry: Entry) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """The scenes that use the entry, with the numbers of the blocks that name it; and
+    how many start pictures in use were made from it, by variant ("" for none)."""
+    used: list[dict[str, Any]] = []
+    pictures: dict[str, int] = {}
+    for s in all_scenes:
+        blocks = []
+        for i, b in enumerate(s.blocks, 1):
+            texts = (b.prompt, b.start_plan or "")
+            if any(cast_mod.fold(n) == cast_mod.fold(entry.name)
+                   for t in texts for n, _, _ in cast_mod.mentions(t)):
+                blocks.append(i)
+            current = next((k for k in b.keyframes if k.generation_id == b.start), None)
+            for u in current.used if current else []:
+                if u.get("id") == entry.id:
+                    key = u.get("variant") or ""
+                    pictures[key] = pictures.get(key, 0) + 1
+        if entry.id in s.cast or blocks:
+            used.append({"id": s.id, "title": s.title, "blocks": blocks})
+    return used, pictures
+
+
+def _entry_view(data_dir: Path, entry: Entry, all_scenes: list[Scene]) -> dict[str, Any]:
+    used, pictures = _in_use(all_scenes, entry)
+    return {
+        "id": entry.id, "version": entry.version, "field_versions": entry.field_versions,
+        "kind": entry.kind, "name": entry.name, "mention": cast_mod.mention(entry),
+        "traits": entry.traits, "look": entry.look,
+        "photo": _photo(data_dir, entry, cast_mod.anchor(entry)),
+        "variants": [{"key": k, "name": v.name or k.replace("-", " ").capitalize(), "look": v.look,
+                      "photo": _photo(data_dir, entry, v.pictures[0]) if v.pictures else None}
+                     for k, v in entry.variants.items()],
+        "scenes": used, "pictures": pictures,
+        "updated_at": entry.updated_at,
+    }
+
+
+def _recent() -> list[dict[str, Any]]:
+    out = []
+    for gen_id in srv._recent_media("image")[:RECENT_MAX]:
+        gen = cast_server._gen(gen_id)
+        url = srv._image_url(gen.images[0]) if gen and gen.images else None
+        if url:
+            out.append({"generation_id": gen_id, "url": url, "size": [gen.width, gen.height]})
+    return out
+
+
+def view() -> dict[str, Any]:
+    """Everything the page shows: each entry, and the images it can take a picture from."""
+    data_dir = _cfg().data_dir
+    all_scenes = scenes.recent(data_dir, limit=10_000)
+    return {"entries": [_entry_view(data_dir, e, all_scenes) for e in cast_mod.entries(data_dir)],
+            "recent": _recent(), "kinds": list(cast_mod.KINDS),
+            "can_upload": srv._has_public_url()}
+
+
+@mcp.resource(PAGE_URI, name="elements", title="Elements",
+              description="A page where the user creates and edits characters, places, "
+                          "things and styles.",
+              mime_type=mcp_media.RESOURCE_MIME)
+def elements_html() -> str:
+    srv.page_fetched()
+    return resources.files("arthouse").joinpath("elements.html").read_text(encoding="utf-8")
+
+
+@mcp.resource(VIEW_URI, name="elements-view", title="Elements", mime_type="application/json",
+              description="For the Elements page, not for the assistant: every entry as it is now.")
+def elements_view() -> str:
+    try:
+        return json.dumps(view(), ensure_ascii=False)
+    except (CastError, SceneError, OSError) as exc:
+        return json.dumps({"error": str(exc)})
+
+
+@mcp.resource(UPLOAD_URI, name="elements-upload", title="Elements upload",
+              mime_type="application/json",
+              description="For the Elements page, not for the assistant: where to send a "
+                          "picture the user drops.")
+def elements_upload() -> str:
+    cfg = _cfg()
+    if not srv._has_public_url():
+        return json.dumps({"error": "this arthouse has no public address to send files to"})
+    name = f"{UPLOAD_PREFIX}{secrets.token_hex(6)}.bin"
+    return json.dumps({"url": f"{cfg.public_url}{images.PREFIX}{name}?key={srv.uploads.open(name)}"})
+
+
+def take_upload(name: str, data: bytes) -> dict[str, Any]:
+    """Keep a picture the user dropped on the page, as a finished generation."""
+    cfg = _cfg()
+    if len(data) > imports.MAX_BYTES:
+        raise images.UploadRefused(f"a picture up to {imports.MAX_BYTES // 2**20} MB")
+    try:
+        gen = srv._save_import(cfg, "", imports.prepared(data, srv.IMPORT_AREA),
+                               gen_mod.new_generation_id())
+    except (imports.ImportFailed, OSError) as exc:
+        raise images.UploadRefused(str(exc)) from exc
+    srv.uploads.close(name)
+    return {"generation_id": gen.id, "url": srv._image_url(gen.images[0]),
+            "size": [gen.width, gen.height]}
+
+
+# --- the tools ----------------------------------------------------------------------------
+
+_STUDIO_DOC = """Open the Elements page in the chat, where the user creates and edits their
+characters, places, things and styles by hand: name, words, outfits (variants) and picture.
+Use it when the user wants to see or edit them themselves, or to make a new one with
+the page (give what you know: name, kind, traits, look; the page shows it as a draft the
+user saves). Nothing is kept until the user presses Save on the page; read the result
+with `cast` afterwards. To change an entry yourself, use `cast`."""
+
+
+@mcp.tool(meta={"ui": {"resourceUri": PAGE_URI}, "ui/resourceUri": PAGE_URI},
+          description=_STUDIO_DOC, structured_output=False)
+def elements_studio(name: str | None = None, kind: str | None = None,
+                    traits: str | None = None, look: str | None = None,
+                    ctx: Context | None = None) -> CallToolResult:
+    cfg = _cfg()
+    out: dict[str, Any] = {"status": "open"}
+    try:
+        if kind is not None and kind not in cast_mod.KINDS:
+            raise CastError(f"kind is one of: {', '.join(cast_mod.KINDS)}")
+        found = cast_mod.find(cfg.data_dir, name) if name else None
+        if found is not None:
+            out["open"] = found.id
+            out["entry"] = cast_mod.summary(found)
+        elif name or traits or look:
+            draft = {"name": cast_mod.check_name(name) if name else "",
+                     "kind": kind or "character",
+                     "traits": (traits or "").strip()[:cast_mod.TEXT_MAX],
+                     "look": (look or "").strip()[:cast_mod.TEXT_MAX]}
+            out["draft"] = draft
+    except CastError as exc:
+        return _told({"status": "error", "error": str(exc)}, error=True)
+    if srv._shows_pages(ctx):
+        out["next"] = ("The Elements page is on screen. Say so in one sentence: the user "
+                       "edits there and saves with its button; nothing is kept before that.")
+    else:
+        out["next"] = ("This chat shows no pages. Use the `cast` tool to add or change "
+                       "the entry with the user instead.")
+    return _told(out, page=True)
+
+
+@mcp.tool(meta={"ui": {"visibility": ["app"]}}, structured_output=False)
+def elements_page(action: str, id: str | None = None, seen: int | None = None,
+                  fields: dict[str, Any] | None = None,
+                  variants: dict[str, Any] | None = None,
+                  picture: dict[str, Any] | None = None,
+                  keep_mine: list[str] | None = None,
+                  removed: str | None = None,
+                  scene_ids: list[str] | None = None) -> CallToolResult:
+    """For the Elements page, not for the assistant. `save` creates (no `id`) or changes
+    an entry: `fields` among name, kind, traits, look; `variants` by key, each
+    {name?, look?, picture?} or null to delete it; `picture` {generation_id, rect?}
+    with rect [x, y, w, h] as fractions of the image. `seen` is the entry's version the
+    page read; `keep_mine` the fields to save over a change made since. `remove` takes
+    the entry out of every scene and aside; `restore` puts back what `removed` names,
+    in `scene_ids`. `view` is what the view resource gives, for a chat program that
+    lets the page call tools but not read resources."""
+    data_dir = _cfg().data_dir
+    try:
+        if action == "save":
+            return _told(_save(data_dir, id, seen, fields or {}, variants or {}, picture,
+                               set(keep_mine or [])))
+        if action == "view":
+            return _told(view())
+        if action == "remove":
+            return _told(_remove(data_dir, cast_mod.safe_id(id)))
+        if action == "restore":
+            return _told(_restore(data_dir, removed or "", scene_ids or []))
+        raise CastError("action is view, save, remove or restore")
+    except _Refused as exc:
+        return _told({"status": "error", "error": str(exc), "code": exc.code, **exc.more},
+                     error=True)
+    except (CastError, SceneError, OSError) as exc:
+        return _told({"status": "error", "error": str(exc)}, error=True)
+
+
+# --- saving -------------------------------------------------------------------------------
+
+def _text(value: Any, field: str) -> str:
+    if not isinstance(value, str):
+        raise CastError(f"{field} is a text")
+    value = value.strip()
+    if len(value) > cast_mod.TEXT_MAX:
+        raise _Refused(f"{field} takes up to {cast_mod.TEXT_MAX} characters", "too_long",
+                       field=field)
+    return value
+
+
+def _picture_in(value: Any) -> tuple[gen_mod.Generation, Any]:
+    """The image a picture is taken from and the part of it, checked before anything
+    is written."""
+    if not isinstance(value, dict) or not isinstance(value.get("generation_id"), str):
+        raise CastError("picture is {generation_id, rect?}")
+    gen = cast_server._picture_from(value["generation_id"])
+    rect = value.get("rect")
+    if rect is not None:
+        try:
+            x, y, w, h = (float(v) for v in rect)
+        except (TypeError, ValueError):
+            raise CastError("rect is [x, y, w, h], fractions of the image") from None
+        if not (0 <= x < 1 and 0 <= y < 1 and 0 < w <= 1 and 0 < h <= 1):
+            raise CastError("rect is [x, y, w, h], fractions of the image")
+        rect = (x, y, w, h)
+    return gen, rect
+
+
+def _cut(gen: gen_mod.Generation, rect: tuple[float, float, float, float] | None
+         ) -> gen_mod.Generation:
+    """The image to keep as a picture: the generation itself, or the part `rect` marks
+    of it, kept as an image of its own (not offered among the user's recent ones)."""
+    if rect is None:
+        return gen
+    x, y, w, h = rect
+    try:
+        with PILImage.open(gen.images[0]) as img:
+            img = img.convert("RGB")
+            box = (round(x * img.width), round(y * img.height),
+                   min(img.width, round((x + w) * img.width)),
+                   min(img.height, round((y + h) * img.height)))
+            if box[2] - box[0] < CROP_MIN or box[3] - box[1] < CROP_MIN:
+                raise _Refused("the part marked is too small", "cut_too_small")
+            if box == (0, 0, img.width, img.height):
+                return gen
+            part = img.crop(box)
+    except OSError as exc:
+        raise CastError(f"the image could not be read: {exc}") from None
+    model = gen.model if gen.model in srv.image_packages() else ""
+    cut = srv._save_import(_cfg(), model, part, gen_mod.new_generation_id())
+    cut.operation = cast_server.CAST_REF
+    gen_mod.save_generation(_cfg().generations_dir, cut)
+    return cut
+
+
+def _conflict(entry: Entry, seen: int | None, field: str, keep_mine: set[str]) -> bool:
+    """Whether someone else changed `field` after the version the page read."""
+    return (seen is not None and field not in keep_mine
+            and entry.field_versions.get(field, 0) > seen)
+
+
+def _drop_tags(entry: Entry, field: str) -> None:
+    for kept in entry.tags.values():
+        if kept.pop(field, None):
+            entry.tags_stale = True
+
+
+def _mentions_of(all_scenes: list[Scene], entry: Entry, variant: str | None = None
+                 ) -> list[str]:
+    """The scenes whose blocks name the entry (with that variant, when given)."""
+    out = []
+    for s in all_scenes:
+        if any(cast_mod.fold(n) == cast_mod.fold(entry.name) and (variant is None or v == variant)
+               for b in s.blocks for t in (b.prompt, b.start_plan or "")
+               for n, v, _ in cast_mod.mentions(t)):
+            out.append(s.title or s.id)
+    return out
+
+
+def _save(data_dir: Path, entry_id: str | None, seen: int | None, fields: dict[str, Any],
+          variants: dict[str, Any], picture: dict[str, Any] | None,
+          keep_mine: set[str]) -> dict[str, Any]:
+    if set(fields) - set(FIELDS):
+        raise CastError(f"fields are {', '.join(FIELDS)}")
+    with cast_mod.lock(), scenes.lock():
+        everyone = cast_mod.entries(data_dir)
+        if entry_id:
+            entry = cast_mod.load(data_dir, cast_mod.safe_id(entry_id))
+        else:
+            name = cast_mod.check_name(fields.get("name"))
+            entry = Entry(id=cast_mod.new_id(name), name=name)
+            seen = None
+        old_name = entry.name
+        conflicts: list[dict[str, Any]] = []
+        wanted: dict[str, Any] = {}
+        for field, value in fields.items():
+            if field == "name":
+                value = cast_mod.check_name(value)
+                other = cast_mod.find(data_dir, value, among=everyone)
+                if other is not None and other.id != entry.id:
+                    raise _Refused(f"{other.name} is in the cast already", "name_taken")
+            elif field == "kind":
+                if value not in cast_mod.KINDS:
+                    raise CastError(f"kind is one of: {', '.join(cast_mod.KINDS)}")
+            else:
+                value = _text(value, field)
+            if value == getattr(entry, field):
+                continue
+            if _conflict(entry, seen, field, keep_mine):
+                conflicts.append({"field": field, "now": getattr(entry, field)})
+            wanted[field] = value
+        changes: dict[str, dict[str, Any] | None] = {}
+        for given, change in variants.items():
+            key = cast_mod.check_variant(given)
+            if key in changes:
+                raise CastError(f"two variants are '{key}'")
+            if change is not None and not isinstance(change, dict):
+                raise CastError("a variant is {name?, look?, picture?, new?} or null")
+            var = entry.variants.get(key)
+            if change is not None and change.get("new"):
+                if var is not None:
+                    raise _Refused(f"{entry.name} has the variant '{key}' already",
+                                   "variant_taken", variant=key)
+            elif (var is None and change is None) or _unchanged(var, key, change):
+                continue
+            elif _conflict(entry, seen, f"variant:{key}", keep_mine):
+                conflicts.append({"field": f"variant:{key}", "now": None if var is None else
+                                  {"name": var.name or key, "look": var.look}})
+            changes[key] = change
+        if conflicts:
+            raise _Refused("changed in the chat since the page read it", "conflict",
+                           conflicts=conflicts,
+                           entry=_entry_view(data_dir, entry,
+                                             scenes.recent(data_dir, limit=10_000)))
+        all_scenes = scenes.recent(data_dir, limit=10_000)
+        # Everything is checked, and the images read, before a file is written.
+        pending: list[tuple[str | None, gen_mod.Generation, Any]] = []
+        if picture is not None:
+            pending.append((None, *_picture_in(picture)))
+        for field, value in wanted.items():
+            setattr(entry, field, value)
+            if field in ("traits", "look"):
+                _drop_tags(entry, field)
+        for key, change in changes.items():
+            pic = _change_variant(entry, key, change, all_scenes, data_dir)
+            if pic is not None:
+                pending.append((key, *_picture_in(pic)))
+        rewrites = [] if entry.name == old_name else [
+            r for s in all_scenes
+            if (r := _renamed_scene(scenes.load(data_dir, s.id), old_name, entry)) is not None]
+        written: list[Path] = []
+        try:
+            for key, gen, rect in pending:
+                source = _cut(gen, rect)
+                pic = cast_mod.copy_picture(data_dir, entry, source.images[0],
+                                            view="anchor" if key is None else f"{key}-anchor",
+                                            from_generation=source.id)
+                written.append(cast_mod.picture_path(data_dir, entry, pic))
+                if key is None:
+                    entry.pictures = [pic, *entry.pictures[1:]]
+                    if gen.model in srv.image_packages():
+                        entry.made_with = gen.model
+                else:
+                    var = entry.variants[key]
+                    var.pictures = [pic, *var.pictures[1:]]
+            if entry_id:
+                cast_mod.touch(entry)
+            cast_mod.save(data_dir, entry)
+        except BaseException:
+            for path in written:
+                path.unlink(missing_ok=True)
+            raise
+        for s in rewrites:
+            scenes.save(data_dir, s)
+        out: dict[str, Any] = {"status": "done", "id": entry.id,
+                               "entry": _entry_view(data_dir, entry,
+                                                    scenes.recent(data_dir, limit=10_000))}
+    if rewrites:
+        out["renamed_in"] = [s.id for s in rewrites]
+    return out
+
+
+def _unchanged(var: cast_mod.Variant | None, key: str, change: dict[str, Any] | None) -> bool:
+    """A variant sent as it is: nothing to save, and nothing to ask about."""
+    return (var is not None and change is not None and change.get("picture") is None
+            and change.get("look", var.look) == var.look
+            and change.get("name", var.name or key) == (var.name or key))
+
+
+def _change_variant(entry: Entry, key: str, change: dict[str, Any] | None,
+                    all_scenes: list[Scene], data_dir: Path) -> dict[str, Any] | None:
+    """Change the variant's words (or delete it); its new picture, to take later."""
+    var = entry.variants.get(key)
+    if change is None:
+        used = list(dict.fromkeys(cast_server._variant_in_use(data_dir, entry.id, key)
+                                  + _mentions_of(all_scenes, entry, key)))
+        if used:
+            raise _Refused(f"{cast_mod.mention(entry, key)} is used in {', '.join(used)}",
+                           "variant_in_use", variant=key, scenes=used[:5])
+        del entry.variants[key]
+        return None
+    if set(change) - {"name", "look", "picture", "new"}:
+        raise CastError("a variant is {name?, look?, picture?, new?}")
+    if var is None:
+        if len(entry.variants) >= cast_mod.MAX_VARIANTS:
+            raise _Refused(f"an entry has up to {cast_mod.MAX_VARIANTS} variants",
+                           "too_many_variants")
+        var = cast_mod.Variant()
+        entry.variants[key] = var
+    if "name" in change:
+        name = " ".join(str(change["name"] or "").split())
+        if len(name) > cast_mod.NAME_MAX:
+            raise CastError(f"a variant's name has up to {cast_mod.NAME_MAX} characters")
+        var.name = "" if name == key else name
+    if "look" in change:
+        look = _text(change["look"], "look")
+        if look != var.look:
+            var.look = look
+            if var.tags_look:
+                var.tags_look = ""
+                entry.tags_stale = True
+    if not var.look:
+        raise _Refused("a variant needs its look", "variant_needs_look", variant=key)
+    return change.get("picture")
+
+
+# --- a new name in the scenes -------------------------------------------------------------
+
+def _renamed_scene(scene: Scene, old: str, entry: Entry) -> Scene | None:
+    """A copy of the scene with the new name written where the old one was mentioned,
+    and the clips made before still current; None when it never names it."""
+    copy = scene.model_copy(deep=True)
+    touched = False
+    for b in copy.blocks:
+        prompt = cast_mod.renamed(b.prompt, old, entry)
+        plan = cast_mod.renamed(b.start_plan, old, entry) if b.start_plan else b.start_plan
+        if prompt != b.prompt or plan != b.start_plan:
+            if len(prompt) > scenes.PROMPT_MAX or len(plan or "") > scenes.PROMPT_MAX:
+                raise _Refused(f"the new name makes a block of {scene.title or scene.id} "
+                               "too long", "name_too_long_for_scene")
+            b.prompt, b.start_plan = prompt, plan
+            touched = True
+        for k in b.keyframes:
+            text = cast_mod.renamed(k.text, old, entry)
+            if text != k.text:
+                k.text = text
+                touched = True
+    if not touched:
+        return None
+    _resign(scene, copy)
+    scenes.bump(copy, by_user=False)
+    return copy
+
+
+def _resign(before: Scene, after: Scene) -> None:
+    """Carry the takes of `before` over to `after`, whose texts say the same with
+    another name: what a take was made from has not changed. Block by block, in order:
+    a block that continues the one before is signed with that one's chosen take."""
+    try:
+        pkg = scene_server._pkg(before)
+        media = scene_server._media_seconds(before)
+        old = scenes.plans(before, pkg, media)
+        old_key = scenes.result_key(before, old)
+        for i, b in enumerate(after.blocks):
+            new = scenes.plans(after, pkg, media)
+            was, now = old[i]["sig"], new[i]["sig"]
+            if was == now:
+                continue
+            for take in after.takes.get(b.id, []):
+                if take.sig == was:
+                    take.sig = now
+            if after.running_sig.get(b.id) == was:
+                after.running_sig[b.id] = now
+        new_key = scenes.result_key(after, scenes.plans(after, pkg, media))
+    except (SceneError, ValueError) as exc:
+        logger.warning("scene %s not re-signed after a rename: %s", before.id, exc)
+        return
+    if after.result_key == old_key:
+        after.result_key = new_key
+    if after.join_error_key == old_key:
+        after.join_error_key = new_key
+
+
+# --- taking out and putting back ----------------------------------------------------------
+
+def _remove(data_dir: Path, entry_id: str) -> dict[str, Any]:
+    with cast_mod.lock(), scenes.lock():
+        entry = cast_mod.load(data_dir, entry_id)
+        all_scenes = scenes.recent(data_dir, limit=10_000)
+        named = _mentions_of(all_scenes, entry)
+        if named:
+            # Its blocks would name no one: the user rewrites them first.
+            raise _Refused(f"{cast_mod.mention(entry)} is written in {', '.join(named)}",
+                           "mentioned", scenes=named[:5])
+        token = cast_mod.move_out(data_dir, entry)
+        taken: list[str] = []
+        for s in all_scenes:
+            scene = scenes.load(data_dir, s.id)
+            if entry.id in scene.cast:
+                scene.cast.remove(entry.id)
+                scenes.bump(scene, by_user=False)
+                scenes.save(data_dir, scene)
+                taken.append(scene.id)
+    return {"status": "done", "removed": token, "scene_ids": taken}
+
+
+def _restore(data_dir: Path, removed: str, scene_ids: list[str]) -> dict[str, Any]:
+    with cast_mod.lock(), scenes.lock():
+        entry = cast_mod.restore(data_dir, removed)
+        for sid in scene_ids[:200]:
+            try:
+                scene = scenes.load(data_dir, scenes.safe_id(sid))
+            except SceneError:
+                continue
+            if entry.id not in scene.cast:
+                scene.cast.append(entry.id)
+                scenes.bump(scene, by_user=False)
+                scenes.save(data_dir, scene)
+    return {"status": "done", "id": entry.id,
+            "entry": _entry_view(data_dir, entry, scenes.recent(data_dir, limit=10_000))}

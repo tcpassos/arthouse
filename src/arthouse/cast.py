@@ -50,7 +50,7 @@ class CastError(ValueError):
 
 
 class Picture(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="ignore")
     #: The copy in the entry's folder, and the generation it was copied from.
     file: str
     view: str = "anchor"
@@ -58,7 +58,7 @@ class Picture(BaseModel):
 
 
 class Lora(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="ignore")
     #: The image package the LoRA is for, its file, strength and trigger words.
     package: str
     name: str
@@ -67,9 +67,11 @@ class Lora(BaseModel):
 
 
 class Variant(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="ignore")
     #: What replaces the entry's `look` (and its tags'), its own pictures (an empty
     #: list: the entry's anchor), and LoRA strengths that differ from the entry's.
+    #: `name` is how the page shows it ("Winter"); the key stays what prompts write.
+    name: str = Field(default="", max_length=NAME_MAX)
     look: str = Field(default="", max_length=TEXT_MAX)
     tags_look: str = Field(default="", max_length=TEXT_MAX)
     pictures: list[Picture] = Field(default_factory=list)
@@ -77,7 +79,7 @@ class Variant(BaseModel):
 
 
 class Entry(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="ignore")
     id: str
     version: int = 1
     kind: Literal["character", "place", "object", "style"] = "character"
@@ -92,6 +94,12 @@ class Entry(BaseModel):
     variants: dict[str, Variant] = Field(default_factory=dict)
     #: The image package its anchor was made with.
     made_with: str | None = None
+    #: Its words changed and its tags were dropped: the assistant should write new ones.
+    tags_stale: bool = False
+    #: The entry's `version` when each field last changed ("name", "traits", "look",
+    #: "variant:<key>"), so a page that read an older version is refused only for a
+    #: field someone else changed since.
+    field_versions: dict[str, int] = Field(default_factory=dict)
     created_at: float = Field(default_factory=time.time)
     updated_at: float = Field(default_factory=time.time)
 
@@ -172,6 +180,7 @@ def load(data_dir: Path, entry_id: str) -> Entry:
 def save(data_dir: Path, entry: Entry) -> None:
     """Write the entry, checked as it will be read back (a field too long would make it
     unreadable, and so lost)."""
+    given = entry
     try:
         entry = Entry.model_validate(entry.model_dump())
     except ValidationError as exc:
@@ -180,10 +189,41 @@ def save(data_dir: Path, entry: Entry) -> None:
                         ) from None
     where = folder(data_dir, entry.id)
     path = where / ENTRY_FILE
+    try:
+        before: Entry | None = Entry.model_validate_json(path.read_text(encoding="utf-8"))
+    except (OSError, ValidationError, ValueError):
+        before = None
+    if before is not None:
+        for key in changed_fields(before, entry):
+            entry.field_versions[key] = entry.version
+        # New tags were written (any of them: the assistant writes what it was told
+        # is missing in one call).
+        if entry.tags_stale and (any(
+                text and before.tags.get(vocab, {}).get(field) != text
+                for vocab, kept in entry.tags.items() for field, text in kept.items()) or any(
+                v.tags_look and (before.variants.get(k) or Variant()).tags_look != v.tags_look
+                for k, v in entry.variants.items())):
+            entry.tags_stale = False
+    # The caller goes on with its own object: it sees what was written.
+    given.field_versions, given.tags_stale = dict(entry.field_versions), entry.tags_stale
     where.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(entry.model_dump_json(indent=1), encoding="utf-8")
     tmp.replace(path)
+
+
+def changed_fields(before: Entry, after: Entry) -> list[str]:
+    """The fields (as `field_versions` names them) that differ between two versions."""
+    out = [f for f in ("name", "kind", "traits", "look", "made_with") if
+           getattr(before, f) != getattr(after, f)]
+    if before.pictures[:1] != after.pictures[:1]:
+        out.append("picture")
+    if before.loras != after.loras:
+        out.append("loras")
+    for key in set(before.variants) | set(after.variants):
+        if before.variants.get(key) != after.variants.get(key):
+            out.append(f"variant:{key}")
+    return out
 
 
 def entries(data_dir: Path) -> list[Entry]:
@@ -242,13 +282,40 @@ def anchor(entry: Entry, variant: str | None = None) -> Picture | None:
     return entry.pictures[0] if entry.pictures else None
 
 
-def move_out(data_dir: Path, entry: Entry) -> None:
+def move_out(data_dir: Path, entry: Entry) -> str:
     """Take the entry out of the cast, into `cast/_removed/`, where it can be found
-    by hand."""
+    by hand. The name of its folder there, for `restore`."""
     src = folder(data_dir, entry.id)
-    dest = data_dir / FOLDER / REMOVED / f"{entry.id}-{int(time.time())}"
+    name = f"{entry.id}-{int(time.time())}-{secrets.token_hex(2)}"
+    dest = data_dir / FOLDER / REMOVED / name
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(src), str(dest))
+    return name
+
+
+_REMOVED_NAME = re.compile(r"^(cast-[0-9a-z-]{4,60})-\d+-[0-9a-f]{4}$")
+
+
+def restore(data_dir: Path, removed: str) -> Entry:
+    """Put back an entry `move_out` took out, under its own id."""
+    m = _REMOVED_NAME.match(removed or "")
+    if not m:
+        raise CastError("nothing to put back")
+    src = data_dir / FOLDER / REMOVED / removed
+    dest = folder(data_dir, m.group(1))
+    if not (src / ENTRY_FILE).is_file():
+        raise CastError("nothing to put back")
+    if dest.exists():
+        raise CastError("an entry with that id is in the cast again")
+    try:
+        back = Entry.model_validate_json((src / ENTRY_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValidationError, ValueError) as exc:
+        raise CastError(f"it could not be read: {exc}") from None
+    other = find(data_dir, back.name)
+    if other is not None:
+        raise CastError(f"{other.name} is in the cast again")
+    shutil.move(str(src), str(dest))
+    return load(data_dir, m.group(1))
 
 
 def touch(entry: Entry) -> None:
@@ -332,6 +399,25 @@ def plain_text(text: str, found: list[tuple[Entry, str | None]]) -> str:
     return _MENTION.sub(name_of, text or "")
 
 
+def renamed(text: str, old: str, entry: Entry) -> str:
+    """`text` with each mention of the name `old` written with the entry's name now,
+    its variant kept."""
+    wanted = fold(old)
+
+    def again(m: re.Match) -> str:
+        name = (m.group(1) or m.group(2) or "").strip()
+        tail = ""
+        if m.group(2):
+            stripped = name.rstrip("-")
+            tail, name = name[len(stripped):], stripped
+        if fold(name) != wanted:
+            return m.group(0)
+        variant = m.group(3)
+        # A dash before ":variant" is no punctuation of the text: it goes.
+        return f"{mention(entry)}:{variant}" if variant else mention(entry) + tail
+    return _MENTION.sub(again, text or "")
+
+
 def unmarked(text: str, among: list[Entry]) -> list[str]:
     """Names of the cast written in `text` without `@`: probably meant as mentions."""
     marked = {fold(n) for n, _, _ in mentions(text)}
@@ -402,6 +488,9 @@ def summary(entry: Entry, *, long: bool = False) -> dict[str, Any]:
                     "views": [p.view for p in entry.pictures]})
         if entry.tags:
             out["tags"] = entry.tags
+        if entry.tags_stale:
+            out["tags_stale"] = ("its words changed and the old tags were dropped: write "
+                                 "new tags for them")
         if entry.loras:
             out["loras"] = [lo.model_dump() for lo in entry.loras]
         if entry.variants:
