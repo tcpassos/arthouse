@@ -20,7 +20,8 @@ told from still frames.
 - **Cut or join finished videos**: `video.trim` / `video.join`.
 - **Sharper or smoother**: `improve_video` with the video's id (a clip, a continued
   video, a scene's joined video) and `sharper` (a larger picture) and/or `smoother`
-  (twice the frames a second), either or both. It asks the user first.
+  (twice the frames a second), either or both. With neither it gives the options to
+  offer as a numbered list; the user's pick, in their next message, is their yes.
 
 Who is in the video and where comes from its first image (or, with `text_to_video`,
 from the prompt). Do not look for a LoRA of a
@@ -65,9 +66,14 @@ the video model goes on it as "Other files for the model" says.
 ## A scene of several clips
 Only a package that `get_guide` says makes scenes.
 1. **The first image.** Use the user's, or make it with the generate-image skill.
+   **With someone from the cast** (a character the user made, or asks for by name):
+   no image first. Put them in the cast if they are not (`cast`), then give
+   `plan_scene` their names in `cast` and no `start`: the scene makes its first picture
+   with them. Never give a cast portrait as `start`.
 2. **One continuous shot** (the usual case): `plan_scene` with `model`, `seconds`,
-   `start` (that image's id), `beats` (one short sentence per moment, in order) and
-   `end` only if it must end on an image. The server lays out the blocks. When the
+   `start` (that image's id) or `cast`, `beats` (one short sentence per moment, in
+   order, naming the cast as in the cast: "Mira glances to the side") and `end` only
+   if it must end on an image. The server lays out the blocks. When the
    result has `missing`, write what happens in those blocks and send `scene_update`.
    Several shots (cuts), or the user's own videos: `blocks` instead, as the
    `plan_scene` description says; make each shot's image first, all one size.
@@ -83,7 +89,10 @@ Only a package that `get_guide` says makes scenes.
 3. **The editor is on screen** when the result says so: the user reorders, retimes
    and generates there. Say in one sentence what you laid out and how long it takes
    (`estimate_seconds`). Call `render_scene` only when they ask; a result with
-   `ask_user` or a `next` saying to use the editor: tell them and stop.
+   `ask_user` or a `next` saying to use the editor: tell them and stop. In the
+   editor the user puts cast members in blocks and makes each start picture from the
+   block's text; a new cast member asked for meanwhile goes in with `cast` and the
+   `scene_id`, then `show_scene` brings the editor back below the chat.
 4. **Before you change or discuss a scene**, call `get_scene`: the user may have
    changed it. Change it with `scene_update`, with the `version` you read and all
    the blocks, keeping their ids. Lost the scene? `get_guide` lists recent ones.

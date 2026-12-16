@@ -383,6 +383,18 @@ def _covered(specs: dict[str, ParamSpec], values: dict[str, Any]) -> set[str]:
     return found
 
 
+def runs_with(pkg: ModelPackage, name: str, key: str, value: Any) -> bool:
+    """Whether one value of a param (a pace, say) can run in this workflow as the
+    package is now (its file's profile and form): its preset goes with the defaults and
+    finds its slots."""
+    specs = inputs_of(pkg, name)
+    if key not in specs:
+        return False
+    values = {k: s.default for k, s in specs.items() if s.default is not None}
+    values[key] = value
+    return not _preset_problems(pkg, name, specs, {}, values)
+
+
 def _preset_problems(pkg: ModelPackage, name: str, specs: dict[str, ParamSpec],
                      inputs: dict[str, Any], values: dict[str, Any]) -> list[str]:
     """Why a chosen preset cannot run: a value the call gives for one of its slots, a

@@ -56,7 +56,7 @@ async def test_a_file_brings_its_pair_and_what_its_name_says():
     out = await use("SmoothMix_I2V_6steps_High.safetensors", {"speed_lora": 0, "shift": 8})
     assert out["source"] == "given"
     assert out["defaults"] == {"steps": 4, "shift": 5.0, "speed_lora": 1.0}
-    assert graph_now()["3"]["inputs"]["strength_model"] == 0
+    assert "3" not in graph_now() and "4" not in graph_now()  # speed LoRA 0: loaders bypassed
     out = await use("SmoothMix_I2V_6steps_High.safetensors", {"shift": 5})  # the default: dropped
     assert "shift" not in out["defaults"] and out["params"]["speed_lora"] == 0
 
@@ -108,3 +108,23 @@ async def test_list_library_leaves_out_what_is_not_to_be_named(monkeypatch):
 async def test_wan22_sets_how_large_a_download_may_be():
     library_ = server.packages()["wan22"].library
     assert (library_["model"].max_mb, library_["lora"].max_mb) == (16384, 2048)
+
+
+async def test_a_merged_speed_lora_has_no_natural_pace_in_scenes():
+    from arthouse import scenes
+    pkg = server.profiled_package("wan22")
+    assert "natural" in scenes.runnable_motions(pkg)
+    await use("SmoothMix_I2V_6steps_High.safetensors", {"speed_lora": 0})
+    pkg = server.profiled_package("wan22")
+    assert pkg.params["speed_lora"].default == 0
+    assert scenes.runnable_motions(pkg) == ["fast"]
+    assert not workflow_mod.runs_with(pkg, "image_to_video", "motion", "natural")
+    assert workflow_mod.runs_with(pkg, "image_to_video", "motion", "fast")
+
+
+async def test_a_new_scene_takes_a_pace_the_file_can_run():
+    from arthouse import scene_server
+    await use("SmoothMix_I2V_6steps_High.safetensors", {"speed_lora": 0})
+    tl = server.packages()["wan22"].timeline
+    assert tl.motion_default == "natural"
+    assert scene_server._default_pace("wan22", tl) == "fast"
