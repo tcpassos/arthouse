@@ -317,8 +317,10 @@ the operations `get_guide` lists for the model:
 "Five variations" means five scene sheets that differ on a named axis, and five
 renders one after another. Do not put several scenes in one prompt.
 
-"Four of the same" / "a few to choose from" means the same sheet and the same prompt,
-word for word, rendered that many times with no seed, one after another.
+"Four of the same" / "a few to choose from" means the same sheet and the same prompt
+in one `render` with `count` (2 to 4) and no seed: each comes with its own seed. Then
+`compare_images` with them, as its `next` says, and ask which to keep. For more than
+four, render again. For an open request ("an idea for a logo"), offer `count: 2`.
 
 ## The same character or place again
 

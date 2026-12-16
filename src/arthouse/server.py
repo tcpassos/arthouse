@@ -808,8 +808,10 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
                  size: str | None = None, params: dict[str, Any] | None = None,
                  scene: str | None = None, package: str | None = None,
                  control: dict[str, Any] | list[dict[str, Any]] | None = None,
+                 count: int = 1,
                  ctx: Context | None = None) -> list[Any]:
-    """Render one image and return it. Read `get_guide` first.
+    """Render one image and return it, or 2 to 4 versions to choose from. Read
+    `get_guide` first.
 
     Args:
         prompt: The full positive prompt, exactly as the model should receive it.
@@ -826,11 +828,17 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
             optionally with `strength` and `kind`. Only for models whose guide has
             "Following an earlier image". A list of two such objects, each with its
             `kind`, where that guide says which two go together.
+        count: 2 to 4 for that many versions of the same prompt, each with its own
+            seed (with `seed`: seed, seed+1, ...), to show side by side with
+            compare_images. For an open request ("some ideas for...") or when the
+            user asks for options; 1 otherwise.
 
     Returns a JSON summary (generation_id, seed, image_path) and a preview image. If the
     render outlasts this call the status is "running": call get_generation to collect it.
     """
     cfg = settings()
+    if not isinstance(count, int) or not 1 <= count <= VERSIONS_MAX:
+        return _fail(ValueError(f"count is 1 to {VERSIONS_MAX}"))
     try:
         pkg, _ = await active_package(params, package=package)
         merged = {**_chosen(pkg), **_profile_values(pkg), **(params or {})}
@@ -839,6 +847,11 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
         asked = control_mod.parse_all(control, pkg.controls)
         if asked:
             size, follow = await _follow_all(client, pkg, asked, size)
+        if count > 1:
+            return await _render_versions(client, pkg, count, prompt=prompt,
+                                          negative_prompt=negative_prompt, seed=seed,
+                                          size=size, params=merged or None, scene=scene,
+                                          **follow)
         gen = await gen_mod.start(client, pkg, cfg.generations_dir, prompt=prompt,
                                   negative_prompt=negative_prompt, seed=seed, size=size,
                                   params=merged or None, scene=scene, **follow)
@@ -851,6 +864,80 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
     except (ComfyError, PackageError, RenderInputError, ValueError, OSError) as exc:
         return _fail(exc)
     return _report(gen, show=_shows_pages(ctx))
+
+
+#: The most versions one render makes: what compare_images shows side by side.
+VERSIONS_MAX = 4
+
+
+async def _render_versions(client: ComfyClient, pkg: ModelPackage, count: int, *,
+                           seed: int | None, **start: Any) -> list[Any]:
+    """`count` renders of one prompt, each its own job with its own seed (so each can
+    be made again alone), waited on together: one summary and their previews."""
+    cfg = settings()
+    # A seed given is used as it is for the first; the next ones count up from it.
+    seeds = [None] * count if seed is None else \
+        [seed if k == 0 else (seed + k) % 2**32 for k in range(count)]
+    gens: list[Generation] = []
+    failed: list[str] = []
+    notes: list[str] | None = None
+    for one in seeds:
+        try:
+            gen = await gen_mod.start(client, pkg, cfg.generations_dir, seed=one, **start)
+        except (ComfyError, RenderInputError, ValueError, OSError) as exc:
+            if not gens:
+                raise  # nothing sent: the same error as one render
+            failed.append(str(exc))  # the ones sent are still reported
+            break
+        if notes is None:  # the same for all: read once
+            notes = _trigger_notes(pkg, gen.params, start["prompt"])
+        if notes:
+            gen.notes = list(notes)
+            gen_mod.save_generation(cfg.generations_dir, gen)
+        gens.append(gen)
+    _identify_files(pkg, gens[0].params)
+    deadline = time.monotonic() + cfg.render_wait
+
+    # ComfyUI makes them one after another: waited on in that order, under one budget,
+    # so progress reads as one run. One that cannot be collected stays in the list.
+    for k, gen in enumerate(gens):
+        left = max(1.0, deadline - time.monotonic())
+        try:
+            gens[k] = await _finish_noting(client, gen, cfg.generations_dir, cfg.images_dir,
+                                           timeout=left, **_tagging(pkg))
+        except (ComfyError, OSError) as exc:
+            gen.notes = [*(gen.notes or []), f"could not collect it yet: {exc}"]
+    done = [g for g in gens if g.status == "done"]
+    running = [g for g in gens if g.status == "running"]
+    summary: dict[str, Any] = {
+        "status": "running" if running else "done" if done else "failed",
+        "model": pkg.name, "size": gens[0].size,
+        "versions": [{"generation_id": g.id, "seed": g.seed, "status": g.status,
+                      **({"error": g.error} if g.status == "failed" else {}),
+                      **({"image_path": g.images[0]} if g.status == "done" else {}),
+                      **({"image_url": url} if g.status == "done"
+                         and (url := _image_url(g.images[0])) else {}),
+                      **({"notes": g.notes} if g.notes else {})}
+                     for g in gens],
+    }
+    if failed:
+        summary["not_sent"] = failed
+    if running:
+        summary["next"] = ("Some are still rendering: call get_generation with their ids, "
+                           "then compare_images with every finished one.")
+    elif len(done) >= 2:
+        summary["next"] = (f"Call compare_images with {[g.id for g in done]} (in that "
+                           "order, labelled with the seeds or 1 to "
+                           f"{len(done)}), and ask which to keep.")
+    elif done:
+        summary["next"] = (f"Only {done[0].id} finished: show it as one image (show_images "
+                           "with it when the chat cannot open its path).")
+    result: list[Any] = [json.dumps(summary, ensure_ascii=False, indent=2)]
+    for g in done:
+        preview = _preview(g.images[0])
+        if preview is not None:
+            result.append(preview)
+    return result
 
 
 async def _follow_all(client: ComfyClient, pkg: ModelPackage, asked: list[dict[str, Any]],
