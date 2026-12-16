@@ -6,8 +6,9 @@ has file names. Civitai takes that from a `parameters` text chunk in the format 
 Automatic1111, ending in `Civitai resources: [{"type", "weight", "modelVersionId"}]`.
 An image with that chunk and no `workflow` chunk still opens in ComfyUI from its graph.
 
-The text is written only when at least one file of the render has a known Civitai
-version, and only into PNG files. The pixels are not touched.
+The text is written whenever the render's sampler is known, and only into PNG files:
+the settings and the model's file name always, `Civitai resources` when at least one file
+of the render has a known Civitai version. The pixels are not touched.
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ import json
 import struct
 import zlib
 from collections.abc import Callable
+from pathlib import PurePath
 from typing import Any
 
 from arthouse.modelpkg import ModelPackage
@@ -67,18 +69,33 @@ def resources(pkg: ModelPackage, params: dict[str, Any], lookup: VersionLookup) 
     return found
 
 
+def model_name(pkg: ModelPackage, params: dict[str, Any]) -> str | None:
+    """The render's model as Automatic1111 names it: its file name without the folder or
+    the extension. None when the render names no model file. A comma or a line break,
+    which would end the field, becomes a space."""
+    for _, item, is_lora in files(pkg, params):
+        if not is_lora:
+            stem = PurePath(item["name"].replace("\\", "/")).stem
+            return " ".join(stem.replace(",", " ").split()) or None
+    return None
+
+
 def parameters_text(pkg: ModelPackage, sampler: dict[str, Any] | None, *, prompt: str,
                     negative_prompt: str | None, seed: int, width: int, height: int,
                     params: dict[str, Any], lookup: VersionLookup) -> str | None:
-    """The `parameters` text for one render, or None when there is nothing to link."""
-    used = resources(pkg, params, lookup)
-    if not used or not sampler or not {"steps", "cfg", "sampler_name"} <= sampler.keys():
+    """The `parameters` text for one render, or None when its sampler is not known."""
+    if not sampler or not {"steps", "cfg", "sampler_name"} <= sampler.keys():
         return None
     details = [f"Steps: {sampler['steps']}", f"Sampler: {sampler['sampler_name']}"]
     if sampler.get("scheduler"):
         details.append(f"Schedule type: {sampler['scheduler']}")
-    details += [f"CFG scale: {sampler['cfg']}", f"Seed: {seed}", f"Size: {width}x{height}",
-                "Civitai resources: " + json.dumps(used, separators=(",", ":"))]
+    details += [f"CFG scale: {sampler['cfg']}", f"Seed: {seed}", f"Size: {width}x{height}"]
+    model = model_name(pkg, params)
+    if model:
+        details.append(f"Model: {model}")
+    used = resources(pkg, params, lookup)
+    if used:
+        details.append("Civitai resources: " + json.dumps(used, separators=(",", ":")))
     lines = [prompt.strip()]
     if negative_prompt and negative_prompt.strip():
         lines.append(f"Negative prompt: {negative_prompt.strip()}")
@@ -104,6 +121,23 @@ def embed(data: bytes, text: str, keyword: str = KEYWORD) -> bytes:
 
     Bytes that are not a well-formed PNG are returned as they came.
     """
+    return _rebuild(data, keyword, text)
+
+
+def strip(data: bytes, keyword: str = KEYWORD) -> bytes:
+    """`data` without its text chunk `keyword`. Bytes that are not a well-formed PNG
+    are returned as they came."""
+    return _rebuild(data, keyword, None)
+
+
+def same_image(a: bytes, b: bytes, keyword: str = KEYWORD) -> bool:
+    """True when `a` and `b` are the same PNG file apart from their `keyword` text:
+    how a file on the disk is proven to be the one ComfyUI reported, before it is
+    rewritten."""
+    return a.startswith(_PNG) and strip(a, keyword) == strip(b, keyword)
+
+
+def _rebuild(data: bytes, keyword: str, text: str | None) -> bytes:
     if not data.startswith(_PNG):
         return data
     out, pos, placed = [_PNG], len(_PNG), False
@@ -120,7 +154,8 @@ def embed(data: bytes, text: str, keyword: str = KEYWORD) -> bytes:
                 continue
             out.append(chunk)
             if kind == b"IHDR" and not placed:
-                out.append(_text_chunk(keyword, text))
+                if text is not None:
+                    out.append(_text_chunk(keyword, text))
                 placed = True
     except struct.error:
         return data

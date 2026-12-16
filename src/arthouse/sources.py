@@ -8,7 +8,7 @@ can say which Civitai resources it used (see `render/pnginfo.py`).
 
 The file's size is kept with the answer (and its modification time, when arthouse read the
 file itself): a file of the same name that differs is another file, and the record no
-longer applies. "Civitai does not know this file" is an answer too, and is kept.
+longer applies. "Civitai does not know this file" is an answer too, kept for a week.
 """
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ import hashlib
 import json
 import logging
 import threading
+import time
 from pathlib import Path
 
 import httpx
@@ -56,7 +57,8 @@ def _entry(data_dir: Path, folder: str, name: str, models_dir: Path | None) -> d
         return None
     if models_dir is not None:
         try:
-            stat = (models_dir / folder / name).stat()
+            where = entry.get("path")
+            stat = (Path(where) if isinstance(where, str) else models_dir / folder / name).stat()
         except OSError:
             return entry
         if stat.st_size != entry.get("size") or entry.get("mtime", stat.st_mtime_ns) != stat.st_mtime_ns:
@@ -89,9 +91,21 @@ def page_key(data_dir: Path, folder: str, name: str, *,
     return None
 
 
+#: Seconds a "Civitai does not know this file" answer holds: a model published there
+#: later is then found.
+UNKNOWN_FOR = 7 * 24 * 3600
+
+
 def is_known(data_dir: Path, folder: str, name: str, *, models_dir: Path | None = None) -> bool:
-    """True when there is an answer for `folder/name`, a version or "not on Civitai"."""
-    return _entry(data_dir, folder, name, models_dir) is not None
+    """True when there is an answer for `folder/name`: a version, where it was
+    downloaded from, or a recent "not on Civitai"."""
+    entry = _entry(data_dir, folder, name, models_dir)
+    if entry is None:
+        return False
+    if "civitai_version" in entry and entry["civitai_version"] is None:
+        checked = entry.get("checked")
+        return isinstance(checked, (int, float)) and time.time() - checked < UNKNOWN_FOR
+    return True
 
 
 def civitai_version(data_dir: Path, folder: str, name: str, *,
@@ -107,25 +121,37 @@ def civitai_version(data_dir: Path, folder: str, name: str, *,
 
 
 def identify(data_dir: Path, models_dir: Path, folder: str, name: str, *,
+             path: Path | None = None,
              transport: httpx.BaseTransport | None = None) -> int | None:
     """Ask Civitai which model version the file `folder/name` is, by its SHA-256.
 
     Reads the whole file, so it takes a while for a large one: run it off the event
-    loop. Only the hash is sent. The answer is recorded, also when Civitai does not know
+    loop. Only the hash is sent. `path` is where the file is, when the caller found it
+    in another of ComfyUI's folders for that kind than `models_dir/folder`. The answer is recorded, also when Civitai does not know
     the file. When the file cannot be read or Civitai cannot be reached, nothing is
     recorded and the next call tries again.
     """
     try:
-        root = (models_dir / folder).resolve()
-        path = (root / name).resolve()
-        if not path.is_relative_to(root) or not path.is_file():
+        if path is None:
+            root = (models_dir / folder).resolve()
+            path = (root / name).resolve()
+            if not path.is_relative_to(root):
+                return None
+        if not path.is_file():
             return None
         before = path.stat()
-        digest = hashlib.sha256()
-        with path.open("rb") as handle:
-            while block := handle.read(8 * 2**20):
-                digest.update(block)
-        sha = digest.hexdigest()
+        # A file asked about before and not changed since: its hash is known.
+        earlier = _read(data_dir).get(_key(folder, name))
+        if (isinstance(earlier, dict) and isinstance(earlier.get("sha256"), str)
+                and earlier.get("size") == before.st_size
+                and earlier.get("mtime") == before.st_mtime_ns):
+            sha = earlier["sha256"]
+        else:
+            digest = hashlib.sha256()
+            with path.open("rb") as handle:
+                while block := handle.read(8 * 2**20):
+                    digest.update(block)
+            sha = digest.hexdigest()
         with httpx.Client(transport=transport, timeout=20.0, follow_redirects=True,
                           headers={"user-agent": "arthouse"}) as client:
             response = client.get(BY_HASH + sha)
@@ -140,5 +166,6 @@ def identify(data_dir: Path, models_dir: Path, folder: str, name: str, *,
         logger.warning("could not look up %s/%s on Civitai: %s", folder, name, exc)
         return None
     _write(data_dir, _key(folder, name), {"civitai_version": version, "size": before.st_size,
-                                         "mtime": before.st_mtime_ns, "sha256": sha})
+                                         "mtime": before.st_mtime_ns, "sha256": sha,
+                                         "path": str(path), "checked": int(time.time())})
     return version

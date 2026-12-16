@@ -75,7 +75,8 @@ def test_a_token_the_client_left_as_a_placeholder_is_not_sent(monkeypatch):
 # --- ComfyUI's folders -------------------------------------------------------------------
 
 def _comfyui(tmp_path: Path, *, listed: dict[str, list[str]] | None = None,
-             paths: dict[str, list[str]] | None = None, status: int = 200):
+             paths: dict[str, list[str]] | None = None, status: int = 200,
+             argv: list[str] | None = None):
     """A ComfyUI install in tmp_path and a transport that answers for it."""
     root = tmp_path / "ComfyUI"
     models = root / "models"
@@ -95,6 +96,8 @@ def _comfyui(tmp_path: Path, *, listed: dict[str, list[str]] | None = None,
             return httpx.Response(status, json=paths)
         if request.url.path.startswith("/models/"):
             return httpx.Response(200, json=listed.get(request.url.path[len("/models/"):], []))
+        if request.url.path == "/system_stats" and argv is not None:
+            return httpx.Response(200, json={"system": {"argv": argv}})
         return httpx.Response(404)
     return models, httpx.MockTransport(answer), asked
 
@@ -201,3 +204,56 @@ def test_a_kind_comfyui_keeps_elsewhere_is_written_there(tmp_path, monkeypatch):
     assert server._write_folder(models, "loras") == models / "Lora"
     assert server._write_folder(models, "checkpoints") == models / "checkpoints"
     assert server._write_folder(models, "vae") == models / "vae"
+
+
+# --- ComfyUI's output folder -------------------------------------------------------------
+
+def test_the_output_folder_beside_models_is_found(tmp_path):
+    models, transport, _ = _comfyui(tmp_path)
+    assert comfy_paths.discover("http://127.0.0.1:8188", transport=transport).outputs == ()
+    (models.parent / "output").mkdir()
+    comfy_paths.forget()
+    found = comfy_paths.discover("http://127.0.0.1:8188", transport=transport)
+    assert found.outputs == (models.parent / "output",)
+
+
+@pytest.mark.parametrize("style", ["separate", "equals"])
+def test_the_output_folder_the_command_line_names_comes_first(tmp_path, style):
+    named = tmp_path / "Pictures" / "comfy"
+    named.mkdir(parents=True)
+    argv = (["main.py", "--output-directory", str(named)] if style == "separate"
+            else ["main.py", f"--output-directory={named}"])
+    models, transport, _ = _comfyui(tmp_path, argv=argv)
+    (models.parent / "output").mkdir()
+    found = comfy_paths.discover("http://127.0.0.1:8188", transport=transport)
+    assert found.outputs == (named, models.parent / "output")
+
+
+def test_a_relative_output_folder_or_a_base_directory(tmp_path):
+    base = tmp_path / "base"
+    (base / "output").mkdir(parents=True)
+    _, transport, _ = _comfyui(
+        tmp_path, argv=["main.py", "--output-directory", "out", "--base-directory", str(base)])
+    found = comfy_paths.discover("http://127.0.0.1:8188", transport=transport)
+    # "out" is relative to wherever ComfyUI was started: not taken. The base is.
+    assert found.outputs == ()
+    comfy_paths.forget()
+    _, transport, _ = _comfyui(tmp_path, argv=["main.py", "--base-directory", str(base)])
+    found = comfy_paths.discover("http://127.0.0.1:8188", transport=transport)
+    assert found.outputs == (base / "output",)
+
+
+def test_a_file_in_an_older_folder_name_is_found_for_its_lookup(tmp_path, monkeypatch):
+    models, transport, _ = _comfyui(tmp_path)
+    (models / "unet" / "old.safetensors").write_bytes(b"x")
+    real = comfy_paths.discover
+    monkeypatch.setattr(comfy_paths, "discover",
+                        lambda url, **kw: real(url, transport=transport))
+    monkeypatch.delenv("ARTHOUSE_COMFYUI_MODELS_DIR", raising=False)
+    monkeypatch.setenv("ARTHOUSE_COMFYUI_URL", "http://127.0.0.1:8188")
+    monkeypatch.setenv("ARTHOUSE_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(server, "_settings", None)
+    assert server._model_file(models, "diffusion_models", "old.safetensors") == \
+        (models / "unet" / "old.safetensors").resolve()
+    assert server._model_file(models, "diffusion_models", "../loras") is None
+    assert server._model_file(models, "diffusion_models", "none.safetensors") is None

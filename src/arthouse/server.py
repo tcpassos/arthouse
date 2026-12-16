@@ -19,8 +19,10 @@ import secrets
 import shutil
 import re
 import sys
+import threading
 import time
 from pathlib import Path
+from collections.abc import Callable
 from typing import Annotated, Any, Literal
 from urllib.parse import unquote, urlsplit
 
@@ -2460,9 +2462,24 @@ def _identify_one(folder: str, name: str) -> bool:
         return True
     if root is None or sources.is_known(cfg.data_dir, folder, name, models_dir=root):
         return False
-    task = asyncio.create_task(asyncio.to_thread(sources.identify, cfg.data_dir, root, *key))
+    return _start_identify(root, folder, name)
+
+
+def _start_identify(root: Path, folder: str, name: str) -> bool:
+    """Start the lookup of one file by its hash, wherever in ComfyUI's folders for its
+    kind it is. When it ends, the images saved while it ran get their text again.
+    False when the file is in none of those folders."""
+    path = _model_file(root, folder, name)
+    if path is None:
+        logger.info("%s/%s is in none of ComfyUI's folders; not looked up on Civitai",
+                    folder, name)
+        return False
+    key = (folder, name)
+    task = asyncio.create_task(asyncio.to_thread(
+        sources.identify, settings().data_dir, root, folder, name, path=path))
     _identifying[key] = task
     task.add_done_callback(lambda _, key=key: _identifying.pop(key, None))
+    task.add_done_callback(lambda _, key=key: _in_background(_retag_waiting, key))
     return True
 
 
@@ -2611,22 +2628,51 @@ def _write_folder(root: Path, folder: str) -> Path:
     return root / folder
 
 
-def _has_model_file(root: Path, folder: str, name: str) -> bool:
+def _model_places(root: Path, folder: str) -> list[Path]:
+    """Every folder where ComfyUI looks for a file of one kind: `root/<kind>`, its older
+    names, and the folders the ComfyUI on this computer named for that kind."""
     found = _discovered()
     places = [root / folder, *(root / alias for alias in FOLDER_ALIASES.get(folder, ()))]
     if found is not None:
         places += [p for p in found.folders.get(folder, ()) if p not in places]
-    return any((place / name).exists() for place in places)
+    return places
 
 
-def _shared_output_dir() -> Path | None:
-    """ComfyUI's output folder, when arthouse can write the image it saved there."""
+def _has_model_file(root: Path, folder: str, name: str) -> bool:
+    return any((place / name).exists() for place in _model_places(root, folder))
+
+
+def _model_file(root: Path, folder: str, name: str) -> Path | None:
+    """Where the file `name` of one kind is, in the first of ComfyUI's folders for that
+    kind that has it. Never outside those folders."""
+    for place in _model_places(root, folder):
+        try:
+            base = place.resolve()
+            path = (base / name).resolve()
+        except OSError:
+            continue
+        if path.is_relative_to(base) and path.is_file():
+            return path
+    return None
+
+
+def _output_dirs() -> tuple[Path, ...]:
+    """Folders where ComfyUI may have saved an image arthouse also keeps: the one
+    ARTHOUSE_COMFYUI_OUTPUT_DIR names, else those the ComfyUI on this computer gave.
+    A file there is only rewritten once proven to be that image (render.generate)."""
     cfg = settings()
     root = cfg.comfyui_output_dir
     url, _ = comfyui_url()
-    # The configured ComfyUI's folder: not that of another one `connect` chose.
-    same = url.rstrip("/") == cfg.comfyui_url.rstrip("/")
-    return root if root is not None and root.is_dir() and same else None
+    if root is not None:
+        # The configured ComfyUI's folder: not that of another one `connect` chose.
+        same = url.rstrip("/") == cfg.comfyui_url.rstrip("/")
+        return (root,) if root.is_dir() and same else ()
+    found = _discovered()
+    if found is not None:
+        return found.outputs
+    models = cfg.comfyui_models_dir
+    beside = models.parent / "output" if models is not None and _shares_disk() else None
+    return (beside,) if beside is not None and beside.is_dir() else ()
 
 
 def _civitai_lookup(pkg: ModelPackage):
@@ -2655,7 +2701,8 @@ def _identify_files(pkg: ModelPackage, params: dict[str, Any]) -> None:
     """Start asking Civitai, by hash, about the files of a render arthouse knows nothing of.
 
     Runs beside the render. Only when arthouse can read ComfyUI's files, and never for a
-    file with a recorded answer or one the package names itself."""
+    file with a recorded answer or one the package names itself. The file is looked for
+    in every folder ComfyUI reads that kind from; one that is in none is logged."""
     cfg = settings()
     models_dir = _comfyui_models_dir()
     if models_dir is None or not _shares_disk():
@@ -2666,16 +2713,97 @@ def _identify_files(pkg: ModelPackage, params: dict[str, Any]) -> None:
         if key in _identifying or lookup(*key) is not None or sources.is_known(
                 cfg.data_dir, *key, models_dir=models_dir):
             continue
-        task = asyncio.create_task(asyncio.to_thread(
-            sources.identify, cfg.data_dir, models_dir, *key))
-        _identifying[key] = task
-        task.add_done_callback(lambda _, key=key: _identifying.pop(key, None))
+        _start_identify(models_dir, folder, item["name"])
+
+
+def _settle_for(pkg: ModelPackage):
+    """What a render awaits before its image is saved: the lookups of its own files
+    still running, for up to IDENTIFY_GRACE seconds."""
+    async def settle(gen: gen_mod.Generation | None = None) -> None:
+        keys = ({(folder, item["name"]) for folder, item, _ in pnginfo.files(pkg, gen.params)}
+                if gen is not None else set(_identifying))
+        running = [task for key, task in _identifying.items() if key in keys]
+        if running:
+            await asyncio.wait(running, timeout=IDENTIFY_GRACE)
+    return settle
 
 
 async def _settle() -> None:
+    """Wait for every lookup still running, for up to IDENTIFY_GRACE seconds."""
     running = list(_identifying.values())
     if running:
         await asyncio.wait(running, timeout=IDENTIFY_GRACE)
+
+
+#: Retags running in a thread, kept so they are not collected before they end.
+_background: set[asyncio.Task] = set()
+#: One retag at a time: two lookups of one generation's files may end together.
+_retag_lock = threading.Lock()
+
+
+def _in_background(work: Callable[..., None], *args: Any) -> None:
+    """Run `work` off the event loop: it reads and writes images."""
+    task = asyncio.get_running_loop().create_task(asyncio.to_thread(work, *args))
+    _background.add(task)
+    task.add_done_callback(_background.discard)
+
+
+#: Generations saved while a lookup of one of their files was still running, by
+#: (folder, file): their images get the text again once it ends. Kept while arthouse
+#: runs; an image saved just before it stops keeps the text it was saved with.
+_waiting_tags: dict[tuple[str, str], set[str]] = {}
+
+
+def _tag_later(pkg: ModelPackage):
+    """After a render is saved: remember it for each of its files still being looked up,
+    and write the text again at once if a lookup ended while its images were saved."""
+    def after(gen: gen_mod.Generation) -> None:
+        if gen.status != "done" or not gen.parameters:
+            return
+        waiting = False
+        for folder, item, _ in pnginfo.files(pkg, gen.params):
+            key = (folder, item["name"])
+            if key in _identifying:
+                _waiting_tags.setdefault(key, set()).add(gen.id)
+                waiting = True
+        if not waiting:
+            _in_background(_retag, gen.id, pkg)
+    return after
+
+
+def _retag_waiting(key: tuple[str, str]) -> None:
+    """A lookup ended: write the text again into the images saved while it ran."""
+    cfg = settings()
+    for gen_id in sorted(_waiting_tags.pop(key, ())):
+        if any(gen_id in waiting for waiting in _waiting_tags.values()):
+            continue     # another of its files is still being looked up: wait for that one
+        gen = gen_mod.load_generation(cfg.generations_dir, gen_id)
+        pkg = packages().get(gen.model) if gen is not None else None
+        if pkg is not None:
+            _retag(gen_id, pkg)
+
+
+def _retag(gen_id: str, pkg: ModelPackage) -> None:
+    """Make a saved generation's text again and, when it changed, write it into its
+    images; the generation keeps the new text only once every image has it, so a
+    failure is tried again by the next lookup that ends. Runs in a thread."""
+    cfg = settings()
+    with _retag_lock:
+        try:
+            gen = gen_mod.load_generation(cfg.generations_dir, gen_id)
+            if gen is None or gen.status != "done":
+                return
+            text = pnginfo.parameters_text(
+                pkg, gen.sampler, prompt=gen.prompt, negative_prompt=gen.negative_prompt,
+                seed=gen.seed, width=gen.width, height=gen.height, params=gen.params,
+                lookup=_civitai_lookup(pkg))
+            if not text or text == gen.parameters:
+                return
+            if gen_mod.retag(gen, text, _output_dirs()):
+                gen.parameters = text
+                gen_mod.save_generation(cfg.generations_dir, gen)
+        except Exception:     # a thread of its own: nothing else would report it
+            logger.exception("could not add the metadata to %s", gen_id)
 
 
 def _tagging(pkg: ModelPackage | None) -> dict[str, Any]:
@@ -2683,8 +2811,8 @@ def _tagging(pkg: ModelPackage | None) -> dict[str, Any]:
     a generation whose package arthouse no longer has."""
     if pkg is None:
         return {}
-    return {"pkg": pkg, "civitai_version": _civitai_lookup(pkg), "settle": _settle,
-            "output_dir": _shared_output_dir()}
+    return {"pkg": pkg, "civitai_version": _civitai_lookup(pkg), "settle": _settle_for(pkg),
+            "output_dirs": _output_dirs(), "after": _tag_later(pkg)}
 
 
 def _same_file_key(link: str) -> str:

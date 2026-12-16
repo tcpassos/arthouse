@@ -1194,6 +1194,23 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     `video/teste-fase12/resultado.md`; plano: `release/plano-lancamento-0.15.0.md`, nos
     arquivos do projeto.
 
+70. **Metadados do Civitai também no ComfyUI local** (16/12/2026). No PC do Tiago, a
+    imagem da pasta `output` do ComfyUI chegava ao Civitai só com o prompt: o arthouse só
+    reescrevia esse arquivo com `ARTHOUSE_COMFYUI_OUTPUT_DIR`, e o hash dos arquivos nunca
+    rodava (até a 0.13 exigia `ARTHOUSE_COMFYUI_MODELS_DIR`). Agora: sem a variável, a pasta
+    `output` vem do `--output-directory`/`--base-directory` que o `/system_stats` informa ou
+    fica ao lado da `models` descoberta; um arquivo lá só é trocado se for a mesma imagem
+    que o arthouse baixou, tirando o texto `parameters` (`pnginfo.same_image`). O texto vai
+    sempre que o sampler é conhecido, com `Model:`; `Civitai resources` só com versão
+    conhecida. Quando a consulta por hash termina depois do render, as imagens daquela
+    geração (cópia do arthouse e arquivo do ComfyUI) recebem o texto de novo
+    (`server._retag_waiting`), só enquanto o arthouse roda. A consulta procura o arquivo em
+    todas as pastas que o ComfyUI lê para aquele tipo (`unet`, `extra_model_paths`), e um
+    "o Civitai não conhece" vale uma semana. O pacote anima nomeia no Civitai o Base 1.0 e
+    os Turbo 1.1, 1.2 e 1.2b. Sem leitura do `.metadata.json` do LoRA Manager (decisão do
+    Tiago: nada de depender de um nó opcional). Upload de teste no Civitai confirmou o
+    vínculo do checkpoint pelo `Civitai resources`.
+
 ## 6. O que falta
 
 ### Depende de decisão sua
