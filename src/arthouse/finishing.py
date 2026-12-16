@@ -770,6 +770,23 @@ def _asks(source: Generation, want: dict[str, bool], ctx: Context | None,
     return out
 
 
+def described(now: dict[str, Any]) -> str:
+    """What the improved video is, from `state`'s quality and labels, for the
+    assistant: what it is now and what it was raised from ("" when not known)."""
+    made, names = now.get("quality") or {}, now.get("quality_labels") or {}
+    pairs = {k: names[k] for k in QUALITIES if len(names.get(k) or []) == 2}
+    raised = [k for k in QUALITIES if made.get(k) and k in pairs]
+    if not raised:
+        return ""
+    is_ = ", ".join(pairs[k][1 if made.get(k) else 0] for k in QUALITIES if k in pairs)
+    was = ", ".join(pairs[k][0] for k in raised)
+    out = f" It is {is_} (raised from {was})."
+    if "sharper" in raised:
+        out += (f" Its picture is {pairs['sharper'][1]} already: do not offer to make it "
+                "again at a higher resolution.")
+    return out
+
+
 def _with_next(source: Generation | None, now: dict[str, Any]) -> dict[str, Any]:
     if source is None:
         return now
@@ -779,6 +796,6 @@ def _with_next(source: Generation | None, now: dict[str, Any]) -> dict[str, Any]
                        "improve_video again (no sharper or smoother) when they ask how it "
                        "is going.")
     elif "improved" in now:
-        out["next"] = (f"The improved video is generation {now['improved']['generation_id']}. "
-                       "To show it, call play_video with that id (once).")
+        out["next"] = (f"The improved video is generation {now['improved']['generation_id']}."
+                       f"{described(now)} To show it, call play_video with that id (once).")
     return out

@@ -123,6 +123,9 @@ async def test_the_chat_asks_and_a_yes_counts_only_from_a_later_message(video_pk
     # The scene shows it too, and says to play it.
     view = _out(await scene_server.get_scene(sid))
     assert view["improved"]["generation_id"] == better.id and better.id in view["next"]
+    # It says what the video is now, so a larger size is not offered again.
+    assert "raised from" in view["next"] and "do not offer" in view["next"]
+    assert "raised from" in out["next"]
     refused = await finishing.improve_video(better.id, smoother=True)
     assert refused.is_error and "already improved" in _out(refused)["error"]
 
@@ -389,6 +392,11 @@ async def test_the_ways_to_improve_are_offered_once_and_a_pick_is_the_yes(video_
     assert out.get("improving") or out.get("improved"), out
     await _done(video)
     assert [n for n, _ in video_pkg] == ["interpolate"]
+    view = _out(await scene_server.get_scene(sid))
+    names = view["quality_labels"]
+    assert f"raised from {names['smoother'][0]}" in view["next"]
+    assert f"It is {names['sharper'][0]}, {names['smoother'][1]}" in view["next"]
+    assert "do not offer" not in view["next"] and "quality_new" not in view
 
 
 @pytest.mark.asyncio

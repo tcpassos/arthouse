@@ -527,6 +527,9 @@ def _cast_picture(entry: cast_mod.Entry, variant: str | None) -> dict[str, str] 
 def _for_agent(scene: Scene) -> dict[str, Any]:
     """The view for the assistant, with what the user changed since it last looked."""
     out = view(scene, for_page=False)
+    if "quality" in out:
+        # The video is made: what a plan of it would be called (480p) is not its size.
+        out.pop("quality_new", None)
     for item in out["blocks"]:
         if item["kind"] == "video":
             for key in ("start", "end", "prompt", "seconds", "seed", "motion", "end_match"):
@@ -1032,8 +1035,9 @@ def _next_step(scene: Scene, out: dict[str, Any], *, editor: bool = True) -> str
               "generate it: never extend this video with run_workflow.")
     improved = out.get("improved")
     if improved:
-        return (f"The scene's improved video is generation {improved['generation_id']}. To "
-                "show it, call play_video with that id (once)." + longer)
+        what = finishing.described(out)
+        return (f"The scene's improved video is generation {improved['generation_id']}."
+                f"{what} To show it, call play_video with that id (once)." + longer)
     offer = ""
     source = _final_source(scene)
     if source is not None and out.get("improve_seconds"):
