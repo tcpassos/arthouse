@@ -1131,9 +1131,10 @@ def _profiled(pkg: ModelPackage) -> ModelPackage:
     return pkg
 
 
-#: Generations arthouse makes for itself (a scene's cut clips and still frames): kept
+#: Generations arthouse makes for itself (a scene's cut clips and still frames, the
+#: portraits and tries of the Elements page): kept
 #: so workflows can take them, never offered as the user's recent media.
-INTERNAL_OPERATIONS = frozenset({"clip", "frame", "cast_ref"})
+INTERNAL_OPERATIONS = frozenset({"clip", "frame", "cast_ref", "cast_portrait", "cast_try"})
 
 
 def _recent_media(kind: str) -> list[str]:
@@ -4866,10 +4867,14 @@ def _take_import(import_id: str, data: bytes) -> dict[str, Any]:
 #: The pictures the image route is waiting for (see `images.Uploads`): a page sends
 #: its picture there when the chat program lets it, and to `save_picture` when not.
 def _take_upload(name: str, data: bytes) -> dict[str, Any]:
-    """A file a page sent: a picture for `import_image`, or one dropped on the scene editor."""
+    """A file a page sent: a picture for `import_image`, or one dropped on the scene
+    editor or the Elements page."""
     if name.startswith("scene-"):
         from arthouse import scene_server
         return scene_server.take_upload(name, data)
+    if name.startswith("elements-"):
+        from arthouse import elements_page
+        return elements_page.take_upload(name, data)
     if len(data) > imports.MAX_BYTES:
         raise images.UploadRefused(f"the file is larger than {imports.MAX_BYTES // 2**20} MB")
     return _take_import(Path(name).stem, data)
@@ -5251,15 +5256,16 @@ def _let_the_editor_load(public_url: str) -> None:
     if public_url:
         parts = urlsplit(public_url)
         origin = f"{parts.scheme}://{parts.netloc}"
-        mcp._resource_manager._resources[scene_server.PAGE_URI].meta = {
-            "ui": {"csp": {"resourceDomains": [origin], "connectDomains": [origin]}}}
+        for uri in (scene_server.PAGE_URI, elements_page.PAGE_URI):
+            mcp._resource_manager._resources[uri].meta = {
+                "ui": {"csp": {"resourceDomains": [origin], "connectDomains": [origin]}}}
 
 
 # Run as `python -m arthouse.server` this module is `__main__`: the scene module must
 # find this one, not load a second copy with an `mcp` of its own.
 sys.modules.setdefault("arthouse.server", sys.modules[__name__])
-# Each registers its tools on `mcp`: the scenes, then the cast.
-from arthouse import cast_server, scene_server  # noqa: E402,F401
+# Each registers its tools on `mcp`: the scenes, the elements, then the Elements page.
+from arthouse import elements_server, elements_page, scene_server  # noqa: E402,F401
 
 
 def main() -> None:

@@ -35,7 +35,15 @@ import time
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from arthouse.modelpkg import ModelPackage, Timeline
 
@@ -76,17 +84,23 @@ class Block(BaseModel):
     seed: int | None = Field(default=None, ge=0, le=2**32 - 1)
     motion: str | None = None
     end_match: Literal["exact", "similar"] = "exact"
-    #: What the block's start picture shows, when it is still to be made from the cast
-    #: (arthouse.cast mentions, e.g. "@Mira opens the door"): a pending keyframe.
+    #: What the block's start picture shows, when it is still to be made from the
+    #: elements (arthouse.elements mentions, e.g. "@Mira opens the door"): a pending keyframe.
     start_plan: str | None = Field(default=None, max_length=PROMPT_MAX)
     #: The start pictures made from the plan, oldest first (the one in use is `start`).
     keyframes: list[Keyframe] = Field(default_factory=list)
-    #: Who is in the block, as the editor shows it: cast entry ids, each with the
+    #: Who is in the block, as the editor shows it: element ids, each with the
     #: variant (look) it wears or None. They go in the start picture with the text.
     who: list[Who] = Field(default_factory=list)
-    #: "cast": the block starts on a picture made from its own text (`prompt`), `who`
-    #: and the scene's style, as the editor's "Generate image" asks (no start_plan).
-    picture: Literal["cast"] | None = None
+    #: "elements": the block starts on a picture made from its own text (`prompt`),
+    #: `who` and the scene's style, as the editor's "Generate image" asks (no
+    #: start_plan). Read as "cast" too, its name before.
+    picture: Literal["elements"] | None = None
+
+    @field_validator("picture", mode="before")
+    @classmethod
+    def _old_picture(cls, value: Any) -> Any:
+        return old_picture(value)
 
 
 class Who(BaseModel):
@@ -97,8 +111,8 @@ class Who(BaseModel):
 
 class Keyframe(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    #: The picture made, the text it was made from, the image package, and each cast
-    #: entry used: {"id", "variant", "hash"} (arthouse.cast.used_hash).
+    #: The picture made, the text it was made from, the image package, and each element
+    #: entry used: {"id", "variant", "hash"} (arthouse.elements.used_hash).
     generation_id: str
     text: str = ""
     package: str | None = None
@@ -114,15 +128,15 @@ def picture_text(block: Block) -> str:
     assistant), else its own text when the editor asked for a picture from it."""
     if block.start_plan and block.start_plan.strip():
         return block.start_plan.strip()
-    if block.picture == "cast":
+    if block.picture == "elements":
         return block.prompt.strip()
     return ""
 
 
 def wants_picture(block: Block) -> bool:
-    """Whether the block starts on a picture still to be made from the cast (when it
+    """Whether the block starts on a picture still to be made from the elements (when it
     has no `start`), text or not."""
-    return bool(block.start_plan and block.start_plan.strip()) or block.picture == "cast"
+    return bool(block.start_plan and block.start_plan.strip()) or block.picture == "elements"
 
 
 class Take(BaseModel):
@@ -154,9 +168,19 @@ class Scene(BaseModel):
     #: (as run_workflow takes them: {name, strength, low?}).
     motion: str | None = None
     loras: list[dict[str, Any]] = Field(default_factory=list)
-    #: The cast entries the scene uses (arthouse.cast ids), the image package its
-    #: keyframes are made with, and its shape ("16:9", "9:16", "1:1").
-    cast: list[str] = Field(default_factory=list)
+    #: The elements the scene uses (arthouse.elements ids), the image package its
+    #: keyframes are made with, and its shape ("16:9", "9:16", "1:1"). Scenes written
+    #: before the elements had this name keep them as `cast`.
+    elements: list[str] = Field(default_factory=list,
+                                validation_alias=AliasChoices("elements", "cast"))
+
+    @model_validator(mode="before")
+    @classmethod
+    def _one_name(cls, value: Any) -> Any:
+        # A file with both names (edited by hand): the new one is kept.
+        if isinstance(value, dict) and "cast" in value and "elements" in value:
+            value = {k: v for k, v in value.items() if k != "cast"}
+        return value
     image_model: str | None = None
     aspect: str | None = None
     blocks: list[Block] = Field(default_factory=list)
@@ -350,7 +374,7 @@ def plans(scene: Scene, pkg: ModelPackage, media_seconds: dict[str, float] | Non
         problem = None
         start = "image" if b.start else ("continue" if prev is not None and tl.ops.continue_
                                          else "text")
-        # A start picture still to make from the cast: planned as if it were there, and
+        # A start picture still to make from the elements: planned as if it were there, and
         # not generated until it is (state "needs_keyframe").
         pending = wants_picture(b) and start != "image"
         if pending and start == "continue":
@@ -583,6 +607,11 @@ def _with_defaults(raw: list[Any]) -> list[Any]:
     return out
 
 
+def old_picture(value: Any) -> Any:
+    """`Block.picture` as written before the elements had their name."""
+    return "elements" if value == "cast" else value
+
+
 #: Kept from the block as it was, whatever a caller sends: what the server made.
 _SERVER_FIELDS = ("keyframes",)
 
@@ -597,6 +626,9 @@ def merged(scene: Scene, raw: Any) -> Any:
     old = {b.id: b for b in scene.blocks}
     out: list[Any] = []
     for item in raw:
+        if isinstance(item, dict) and "picture" in item:
+            # A page opened before the rename still says "cast".
+            item = {**item, "picture": old_picture(item["picture"])}
         if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"] in old:
             before = old[item["id"]]
             kind = item.get("kind") or ("video" if item.get("media") else
@@ -606,7 +638,7 @@ def merged(scene: Scene, raw: Any) -> Any:
                 kept = before.model_dump(exclude={"id"})
                 sent = {k: v for k, v in item.items() if k not in _SERVER_FIELDS}
                 # Another start picture (or none) put in by hand: the plan of the one
-                # made from the cast no longer says what the block starts at.
+                # made from the elements no longer says what the block starts at.
                 # Choosing another of the block's own pictures keeps what it is made from.
                 own = {k.generation_id for k in before.keyframes}
                 emptied = "start" in sent and sent["start"] is None and before.start in own
@@ -625,7 +657,7 @@ def merged(scene: Scene, raw: Any) -> Any:
                 # A picture the server made stays while the block still asks for one
                 # and is still cut. To take it away, clear start_plan (or picture) too.
                 if emptied and not told and not item.get("joined") and (
-                            item.get("picture") == "cast"
+                            item.get("picture") == "elements"
                             or (item.get("start_plan") or "").strip()):
                     item["start"] = before.start
             else:

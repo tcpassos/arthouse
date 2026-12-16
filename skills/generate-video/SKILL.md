@@ -66,32 +66,33 @@ the video model goes on it as "Other files for the model" says.
 ## A scene of several clips
 Only a package that `get_guide` says makes scenes.
 1. **The first image.** Use the user's, or make it with the generate-image skill.
-   **With someone from the cast** (a character the user made, or asks for by name):
-   no image first. Put them in the cast if they are not (`cast`), then give
-   `plan_scene` their names in `cast` and no `start`: the scene makes its first picture
-   with them. Never give a cast portrait as `start`.
+   **With someone from the elements** (a character the user made, or asks for by
+   name): no image first. Put them in the elements if they are not (`elements`), then
+   give `plan_scene` their names in `elements` and no `start`: the scene makes its first
+   picture with them. Never give an element's portrait as `start`.
 2. **One continuous shot** (the usual case): `plan_scene` with `model`, `seconds`,
-   `start` (that image's id) or `cast`, `beats` (one short sentence per moment, in
-   order, naming the cast as in the cast: "Mira glances to the side") and `end` only
+   `start` (that image's id) or `elements`, `beats` (one short sentence per moment, in
+   order, naming the elements as they are named there: "Mira glances to the side") and `end` only
    if it must end on an image. The server lays out the blocks. When the
    result has `missing`, write what happens in those blocks and send `scene_update`.
    Several shots (cuts), or the user's own videos: `blocks` instead, as the
    `plan_scene` description says; make each shot's image first, all one size.
    **Someone or somewhere that comes back** (a character across cuts, a place, a
-   style): keep it in the cast, once (`cast`; `cast` with "list" when the user names
-   someone, to see who is there). A character's image is a square bust portrait on a
+   style): keep it in the elements, once (`elements`; `elements` with "list" when the user
+   names someone, to see who is there; `elements_studio` opens the page where the user
+   makes and edits them by hand). A character's image is a square bust portrait on a
    plain background: make it, show it, and add it when the user says it is them. Then
-   a block after a cut gets `start_plan` instead of `start`, with the cast as
+   a block after a cut gets `start_plan` instead of `start`, with the elements as
    `@Name` ("@Mira waits at the bus stop, rain"), and `scene_keyframe` makes those
-   pictures from the cast; write `@` every time. A look that comes back in several
+   pictures from the elements; write `@` every time. A look that comes back in several
    scenes (winter clothes, hair tied up) is a variant, `@Mira:winter`; a change for one
    picture goes only in its text. Places and things come back by their words only.
 3. **The editor is on screen** when the result says so: the user reorders, retimes
    and generates there. Say in one sentence what you laid out and how long it takes
    (`estimate_seconds`). Call `render_scene` only when they ask; a result with
    `ask_user` or a `next` saying to use the editor: tell them and stop. In the
-   editor the user puts cast members in blocks and makes each start picture from the
-   block's text; a new cast member asked for meanwhile goes in with `cast` and the
+   editor the user puts elements in blocks and makes each start picture from the
+   block's text; a new element asked for meanwhile goes in with `elements` and the
    `scene_id`, then `show_scene` brings the editor back below the chat.
 4. **Before you change or discuss a scene**, call `get_scene`: the user may have
    changed it. Change it with `scene_update`, with the `version` you read and all
