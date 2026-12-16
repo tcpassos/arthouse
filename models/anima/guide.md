@@ -333,6 +333,12 @@ Change the green trench coat to a red trench coat.
 - Only the sizes of the list work: change an image before `upscale`, not after.
 - LoRAs the image was made with stay in use. `strength` does not apply. When a result
   is close but not right, try another seed before rewording.
+- It runs at cfg 1, whatever cfg the image was made with: the edit file is made for
+  that, and the base model's cfg 4 to 5 burns the colours and crushes the blacks.
+  Leave `params.cfg` out; a later `redraw` or `upscale` of the result goes back to
+  the image's own cfg by itself.
+- It changes the whole picture: in a shot of two people it can give the change to
+  the wrong one. To change one person among several, mark the area and `inpaint`.
 
 ## The same character or the same style in a new image
 

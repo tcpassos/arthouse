@@ -4038,15 +4038,29 @@ def save_picture(import_id: str, picture: dict[str, str]) -> str:
         return json.dumps({"error": str(exc)})
 
 
+def _before_instruct(source: Generation, kept: dict[str, Any]) -> dict[str, Any]:
+    """The params an instruct result hands on to the next change: those its run took
+    from the package's instruct params go back to what they were before it."""
+    if not source.replaced_params:
+        return kept
+    return {**kept, **{k: v for k, v in source.replaced_params.items() if k in kept}}
+
+
 async def _instruct(pkg: ModelPackage, source: Generation, instruction: str | None,
-                    prompt: str | None, seed: int | None, strength: float | None,
-                    params: dict[str, Any]) -> Generation:
+                    prompt: str | None, negative_prompt: str | None, seed: int | None,
+                    strength: float | None, params: dict[str, Any],
+                    asked: dict[str, Any]) -> Generation:
     """Change `source` as `instruction` says. The image is made again at its own size
-    with the earlier one as reference; `prompt` only describes the result."""
+    with the earlier one as reference; `prompt` only describes the result. `params`
+    are the image's own with the caller's `asked` over them; the package's instruct
+    params go between the two."""
     cfg = settings()
     spec = pkg.instruct()
     if spec is None:
         pkg.edit(modelpkg.INSTRUCT)  # raises, saying what this model can do
+    own = {k: v for k, v in spec.params.items() if k not in asked}
+    replaced = {k: params[k] for k in own if k in params and params[k] != own[k]}
+    params = {**params, **own}
     if not instruction or not instruction.strip():
         raise RenderInputError("'instruction' says what to change, and it is empty")
     if strength is not None:
@@ -4076,12 +4090,14 @@ async def _instruct(pkg: ModelPackage, source: Generation, instruction: str | No
     operation = pkg.operation(gen_mod.OPERATION)
     gen = await gen_mod.start(
         client, pkg, cfg.generations_dir, prompt=prompt or source.prompt,
-        negative_prompt=None, seed=seed, params=params or None, scene=source.scene,
-        operation=modelpkg.INSTRUCT,
+        negative_prompt=(source.negative_prompt if negative_prompt is None
+                         else negative_prompt) if pkg.negative else None,
+        seed=seed, params=params or None, scene=source.scene, operation=modelpkg.INSTRUCT,
         edit=lambda graph: edit_mod.instruct(graph, operation, spec, name,
                                              instruction.strip(), size),
         record={"size": source.size, "width": size[0], "height": size[1],
-                "source_id": source.id, "instruction": instruction.strip()})
+                "source_id": source.id, "instruction": instruction.strip(),
+                "replaced_params": replaced or None})
     _identify_files(pkg, gen.params)
     return await _finish_noting(client, gen, cfg.generations_dir, cfg.images_dir,
                                 timeout=cfg.render_wait, **_tagging(pkg))
@@ -4225,6 +4241,8 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
             generate = package(source.model).operation(gen_mod.OPERATION)
             allowed = set(generate.params) | {e.param for e in package(source.model).library.values()}
         kept = {k: v for k, v in source.params.items() if allowed is None or k in allowed}
+        if source.operation == modelpkg.INSTRUCT:
+            kept = _before_instruct(source, kept)
         merged = {**kept, **(params or {})}
         # An import kept for video (model "") is edited with the image model there is.
         pkg, _ = await active_package(merged, package=source.model or None)
@@ -4240,8 +4258,8 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
                 "this image was brought in and has no prompt: pass `prompt` with a full "
                 "description of it as it should be, written the way get_guide says")
         if operation == modelpkg.INSTRUCT:
-            return _report(compare=_shows_pages(ctx), show=_shows_pages(ctx), gen=await _instruct(pkg, source, instruction, prompt, seed, strength,
-                                           merged))
+            return _report(compare=_shows_pages(ctx), show=_shows_pages(ctx), gen=await _instruct(pkg, source, instruction, prompt, negative_prompt, seed,
+                                           strength, merged, params or {}))
         if instruction is not None:
             raise RenderInputError(f"'instruction' is for the operation '{modelpkg.INSTRUCT}'")
         if operation == modelpkg.EXPAND:

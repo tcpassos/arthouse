@@ -490,6 +490,10 @@ class Instruct(BaseModel):
     also: list[AlsoWire] = Field(default_factory=list)
     #: The largest image it takes, in pixels (width times height).
     max_pixels: int = Field(gt=0)
+    #: Params of `generate` the run takes in place of the earlier image's own, such as
+    #: a cfg the edit file was made for. A value the caller passes still wins. No file
+    #: params: the run keeps the model the image was made with.
+    params: dict[str, Any] = Field(default_factory=dict)
     #: There is no node to leave out, as a control has for a drawing.
     extract: None = Field(default=None, exclude=True)
 
@@ -1067,6 +1071,16 @@ def _validate_instruct(pkg: ModelPackage) -> None:
             control_mod.check_wires(pkg.graphs["generate"], pkg.instruct(), generate)
         except slots.SlotError as exc:
             raise PackageError(f"{pkg.name} {INSTRUCT}: {exc}") from None
+        files = set(pkg.file_folders())
+        for param, value in pkg.instruct().params.items():
+            spec = generate.params.get(param)
+            if spec is None or param in files:
+                raise PackageError(f"{pkg.name} {INSTRUCT}: 'params' sets params of "
+                                   f"generate that name no file, not '{param}'")
+            try:
+                spec.coerce(value)
+            except ValueError as exc:
+                raise PackageError(f"{pkg.name} {INSTRUCT} param '{param}': {exc}") from None
 
 
 def _validate_variants(pkg: ModelPackage) -> None:

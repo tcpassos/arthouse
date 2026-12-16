@@ -105,10 +105,16 @@ operations:
   # of the instruction: the same edits, 14 s each from outside the pod; a style LoRA
   # the image was made with, kept or dropped, and one added to a plain image, left
   # the edit as good. Only sizes of the list were measured.
+  # It runs at cfg 1, the edit file author's setting. On the base model at the cfg
+  # it was made with (4.5, 28 steps, two style LoRAs, RTX 3070) the result came out
+  # burnt: mean saturation 114 against 89, a fifth of the picture near black against
+  # 6%. The same run at cfg 1 matched the image's colours and made the change.
   instruct:
     folder: loras
     file: AnimaEdit_v4_pre.safetensors
     max_pixels: 1100000
+    params:
+      cfg: 1.0
     nodes:
       adapter:
         class_type: AnimaRefAdapter
