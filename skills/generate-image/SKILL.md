@@ -391,9 +391,15 @@ to four images to choose from:
 This is the "show it" of checking a result: look at the result first as always, and
 fix what is off before comparing. Give short `labels` in the user's language
 ("Original", "Upscale", "Seed 42", "Com chapéu"), or leave them out for the
-defaults, and a `title` for what is compared. The choice is not made on the page:
-after it, ask in one line which one they want, by number, and go on from their
-answer. When the result says there is no page, do what its `next` says instead. Do
+defaults, and a `title` for what is compared. A change the user asked for, beside the
+image it started from (an upscale, an edit, a "same but ..."), is shown, not put to a
+choice: the new image is what they asked for, so say what changed and go on from it,
+without asking which to keep; they will say if they want the earlier one back. Ask
+which one they want, by number, only when the images are options to choose from
+(seeds, variations, "a few to choose from") or the user asked to choose; the choice is
+not made on the page. The result's `next` tells the two apart when one image was made
+from the other; when it says to ask but the user asked for one change, do not ask.
+When the result says there is no page, do what its `next` says. Do
 not call it for a first image with no earlier image to set it beside, nor for a video.
 
 ## Showing images

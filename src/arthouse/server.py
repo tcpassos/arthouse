@@ -3373,9 +3373,10 @@ def _picture_size(gen: Generation) -> tuple[int, int] | None:
 def compare_images(generation_ids: list[str], labels: list[str] | None = None,
                    title: str | None = None, ctx: Context | None = None) -> CallToolResult:
     """Show two to four finished images side by side in the chat, numbered, with one
-    zoom for all of them, so the user can compare them closely and say which to keep.
-    Use it after an upscale or an edit (pass the image it came from first), and for
-    several seeds or variations to choose from. `labels`, one per image, are short and
+    zoom for all of them, so the user can compare them closely. Use it after an upscale
+    or an edit (pass the image it came from first: this shows the change, the new image
+    is the result and nobody is asked to choose), and for several seeds or variations
+    to choose from (then the user says which to keep). `labels`, one per image, are short and
     in the user's language ("Original", "Upscale 2x", "Seed 42"); `title` says what is
     compared."""
     def told(text: str, *, error: bool = False) -> CallToolResult:
@@ -3409,13 +3410,16 @@ def compare_images(generation_ids: list[str], labels: list[str] | None = None,
         gens.append(gen)
     names = [str(label).strip()[:60] or fallback for label, fallback in
              zip(labels, _compare_labels(gens))] if labels else _compare_labels(gens)
+    result = _result_of(gens)
     if ctx is not None and not _shows_pages(ctx):
         return told(json.dumps({
             "status": "no page", "images": _numbered(gens, names, links=True),
             "next": "This chat shows no pages. Give the person each image as a numbered "
                     "list item: its `link` exactly as given (it opens the image), else its "
-                    "`image_url` or `image_path`. Say in a line how they differ from what "
-                    "you saw, and ask which to keep."}, ensure_ascii=False))
+                    "`image_url` or `image_path`. " +
+                    (_result_next(gens, result) if result is not None else
+                     "Say in a line how they differ from what you saw, and ask which to "
+                     "keep.")}, ensure_ascii=False))
     pictures = [_media_image(gen, name) for gen, name in zip(gens, names)]
     models = {gen.model for gen in gens}
     pkg = packages().get(next(iter(models))) if len(models) == 1 else None
@@ -3427,13 +3431,62 @@ def compare_images(generation_ids: list[str], labels: list[str] | None = None,
     text, meta = mcp_media.tool_result(
         config, status="comparing", images=numbered,
         next="The images are on screen side by side, numbered as above (these numbers, "
-             "not those of an earlier page). Say so in a sentence and ask which to keep: "
-             "the person answers with a number. Do not paste links. Then go on from the "
-             "generation_id of the one they choose. " +
+             "not those of an earlier page). " +
+             (_result_next(gens, result) if result is not None else
+              "Say so in a sentence and ask which to keep: the person answers with a "
+              "number. Then go on from the generation_id of the one they choose.") +
+             " Do not paste links. " +
              ("Give the paths above too, numbered, in one short line each, as where the "
               "files are: some chats do not show the page." if by_path
               else "If the person says the images do not load, call compare_images again."))
     return CallToolResult(content=[TextContent(type="text", text=text)], meta=meta)
+
+
+#: How far up an image's chain of edits `_result_of` looks for the other image.
+_CHAIN_HOPS = 8
+
+
+def _made_from(gen: Generation, earlier: str) -> bool:
+    """Whether `gen` was made from the generation `earlier`: an edit of it, an edit of
+    an edit of it (an upscale after a change), or a render that followed it."""
+    controls = gen.control if isinstance(gen.control, list) else [gen.control]
+    if any(isinstance(c, dict) and c.get("generation_id") == earlier for c in controls):
+        return True
+    cfg = settings()
+    step: Generation | None = gen
+    for _ in range(_CHAIN_HOPS):
+        if step is None or not step.source_id:
+            return False
+        if step.source_id == earlier:
+            return True
+        try:
+            step = gen_mod.load_generation(cfg.generations_dir, canvas.safe_id(step.source_id))
+        except Exception:  # an unsafe id or a broken sidecar ends the chain
+            return False
+    return False
+
+
+def _result_of(gens: list[Generation]) -> int | None:
+    """For two images where one was made from the other (a change beside the image it
+    started from), the index of the newer one: it is what the person asked for, not one
+    of two options. None for images to choose between."""
+    if len(gens) != 2:
+        return None
+    first, second = gens
+    if _made_from(second, first.id):
+        return 1
+    if _made_from(first, second.id):
+        return 0
+    return None
+
+
+def _result_next(gens: list[Generation], result: int) -> str:
+    """What the model says after a change beside its original: the change is the result
+    the person asked for, so it goes on from it instead of asking which to keep."""
+    return (f"Image {result + 1} (generation_id {gens[result].id}) is the result of what "
+            "the person asked: say so in a sentence, with what changed, and go on from that "
+            "generation_id. Do not ask which to keep, unless the person asked to choose "
+            "between them; they will say if they want the earlier one back.")
 
 
 def _unique(ids: list[str], labels: list[str] | None) -> tuple[list[str], list[str] | None]:
