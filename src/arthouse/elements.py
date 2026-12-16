@@ -1,11 +1,12 @@
-"""The cast: the characters, places, things and styles a user keeps, for any scene.
+"""The elements: the characters, places, things and styles a user keeps, for any scene.
 
 An entry has a kind, a name, what it looks like in words (`traits`, what never changes,
 and `look`, the clothes and the hair, which a variant replaces), optional tags for a
 tag vocabulary, its pictures (the first is its anchor) and the LoRAs it is drawn with.
-Each entry is a folder of the data directory, `cast/<id>/`, with `entry.json` and
+Each entry is a folder of the data directory, `elements/<id>/`, with `entry.json` and
 copies of its pictures, so an entry stands on its own: removing a generation does not
-break it, and copying the folder takes the cast to another machine.
+break it, and copying the folder takes the entry to another machine. Ids keep the
+`cast-` prefix of the name the elements had before.
 
 A prompt names an entry as `@Mira`, `@[Café da Esquina]`, or with a variant
 `@Mira:winter`. `resolve` finds the entries a text names; `describe` is what an entry
@@ -18,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import secrets
 import shutil
@@ -29,7 +31,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-FOLDER = "cast"
+FOLDER = "elements"
+#: Where entries were kept before they were called elements; moved on first read.
+OLD_FOLDER = "cast"
 REMOVED = "_removed"
 ENTRY_FILE = "entry.json"
 TEXT_MAX = 600
@@ -42,10 +46,15 @@ _VARIANT = re.compile(r"^[a-z0-9][a-z0-9-]{0,29}$")
 #: `@Name`, `@[Name with spaces]`, each optionally followed by `:variant` glued to it.
 _MENTION = re.compile(r"(?<![\w@])@(?:\[([^\[\]:@\n]{1,60})\]|([^\W\d_][\w-]{0,59}))"
                       r"(?::([^\W_][\w-]{0,29}))?", re.UNICODE)
+logger = logging.getLogger(__name__)
 _lock = threading.RLock()
+_rooted: set[Path] = set()
+_retry: dict[Path, float] = {}
+#: Seconds before an entry that could not be moved from `cast/` is tried again.
+RETRY_SECONDS = 30.0
 
 
-class CastError(ValueError):
+class ElementError(ValueError):
     """An entry that cannot be read, found or changed."""
 
 
@@ -118,23 +127,23 @@ def fold(name: str) -> str:
 
 def check_name(name: Any) -> str:
     if not isinstance(name, str) or not name.strip():
-        raise CastError("give the entry a `name`")
+        raise ElementError("give the entry a `name`")
     name = " ".join(name.split())
     if len(name) > NAME_MAX:
-        raise CastError(f"a name has up to {NAME_MAX} characters")
+        raise ElementError(f"a name has up to {NAME_MAX} characters")
     if any(c in name for c in "[]:@\n"):
-        raise CastError("a name cannot hold [ ] : or @")
+        raise ElementError("a name cannot hold [ ] : or @")
     if not any(c.isalpha() for c in name):
-        raise CastError("a name needs a letter")
+        raise ElementError("a name needs a letter")
     return name
 
 
 def check_variant(name: Any) -> str:
     if not isinstance(name, str):
-        raise CastError("a variant is a short word, e.g. \"winter\"")
+        raise ElementError("a variant is a short word, e.g. \"winter\"")
     key = fold(name).replace(" ", "-")
     if not _VARIANT.match(key):
-        raise CastError("a variant is a short word of letters, digits and -, e.g. \"winter\"")
+        raise ElementError("a variant is a short word of letters, digits and -, e.g. \"winter\"")
     return key
 
 
@@ -155,7 +164,7 @@ def new_id(name: str) -> str:
 
 def safe_id(entry_id: Any) -> str:
     if not isinstance(entry_id, str) or not _ID.match(entry_id):
-        raise CastError(f"no cast entry '{entry_id}'")
+        raise ElementError(f"no element '{entry_id}'")
     return entry_id
 
 
@@ -166,8 +175,113 @@ def lock() -> threading.RLock:
     return _lock
 
 
+def root(data_dir: Path) -> Path:
+    """The folder of every entry, `elements/`, with what an older arthouse kept in
+    `cast/` moved there. Done once per process; when an entry could not be moved (a
+    file held open on Windows) it is tried again a little later. An older arthouse
+    still running may write in `cast/` again: what it writes comes over on the next
+    start."""
+    new = data_dir / FOLDER
+    if data_dir in _rooted:
+        return new
+    with _lock:
+        if data_dir not in _rooted and time.monotonic() >= _retry.get(data_dir, 0.0):
+            try:
+                done = _move_old(data_dir)
+            except OSError as exc:  # `cast/` cannot be read: the entries in `elements/` still are
+                logger.warning("could not read %s: %s", data_dir / OLD_FOLDER, exc)
+                done = False
+            if done:
+                _rooted.add(data_dir)
+            else:
+                _retry[data_dir] = time.monotonic() + RETRY_SECONDS
+    return new
+
+
+def _move_old(data_dir: Path) -> bool:
+    """Move `cast/` to `elements/`; whether nothing is left to try again."""
+    old, new = data_dir / OLD_FOLDER, data_dir / FOLDER
+    if not old.is_dir():
+        return True
+    if not new.exists():
+        try:
+            old.rename(new)
+            return True
+        except FileNotFoundError:
+            return True  # another arthouse moved it a moment ago
+        except OSError as exc:  # e.g. a file held open on Windows: one by one below
+            logger.warning("could not move %s to %s: %s", old, new, exc)
+    # Both are there (an older arthouse wrote again, or the move above failed): what
+    # has no twin, by id or by name, comes over; a twin is left in `cast/`.
+    names = {fold(e.name) for e in _read_all(new)}
+    done = True
+    for sub in (Path(), Path(REMOVED)):
+        if not (old / sub).is_dir():
+            continue
+        for item in (old / sub).iterdir():
+            if item.name == REMOVED or not item.is_dir():
+                continue
+            target = new / sub / item.name
+            if target.exists():
+                logger.warning("%s is in %s too: kept the one there", item.name, new)
+                continue
+            if sub == Path():
+                name = _name_in(item)
+                if name is not None and fold(name) in names:
+                    logger.warning("%s in %s has the name of an entry in %s: left there",
+                                   item.name, old, new)
+                    continue
+            if not _move_entry(item, target):
+                done = False
+    for sub in (old / REMOVED, old):
+        try:
+            sub.rmdir()
+        except OSError:
+            pass  # not empty: left as it is
+    return done
+
+
+def _read_all(where: Path) -> list[Entry]:
+    found = []
+    for path in where.glob(f"cast-*/{ENTRY_FILE}") if where.is_dir() else ():
+        try:
+            found.append(Entry.model_validate_json(path.read_text(encoding="utf-8")))
+        except (ValidationError, ValueError, OSError):
+            continue
+    return found
+
+
+def _name_in(item: Path) -> str | None:
+    try:
+        return json.loads((item / ENTRY_FILE).read_text(encoding="utf-8")).get("name")
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def _move_entry(item: Path, target: Path) -> bool:
+    """One entry's folder moved whole, or not at all."""
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        item.rename(target)
+        return True
+    except OSError:
+        pass
+    # A file held open: copied under another name, put in place, then the old removed.
+    part = target.with_name(f".moving-{target.name}")
+    try:
+        shutil.rmtree(part, ignore_errors=True)
+        shutil.copytree(item, part)
+        part.rename(target)
+    except (OSError, shutil.Error) as exc:
+        shutil.rmtree(part, ignore_errors=True)
+        logger.warning("could not move %s: %s", item, exc)
+        return False
+    shutil.rmtree(item, ignore_errors=True)  # what stays is a twin: left alone after
+    return True
+
+
 def folder(data_dir: Path, entry_id: str) -> Path:
-    return data_dir / FOLDER / safe_id(entry_id)
+    return root(data_dir) / safe_id(entry_id)
 
 
 def load(data_dir: Path, entry_id: str) -> Entry:
@@ -175,9 +289,9 @@ def load(data_dir: Path, entry_id: str) -> Entry:
     try:
         return Entry.model_validate_json(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        raise CastError(f"no cast entry '{entry_id}'") from None
+        raise ElementError(f"no element '{entry_id}'") from None
     except (ValidationError, ValueError, OSError) as exc:
-        raise CastError(f"cast entry '{entry_id}' could not be read: {exc}") from None
+        raise ElementError(f"element '{entry_id}' could not be read: {exc}") from None
 
 
 def save(data_dir: Path, entry: Entry) -> None:
@@ -188,7 +302,7 @@ def save(data_dir: Path, entry: Entry) -> None:
         entry = Entry.model_validate(entry.model_dump())
     except ValidationError as exc:
         err = exc.errors()[0]
-        raise CastError(f"{'.'.join(str(x) for x in err.get('loc', ()))}: {err.get('msg')}"
+        raise ElementError(f"{'.'.join(str(x) for x in err.get('loc', ()))}: {err.get('msg')}"
                         ) from None
     where = folder(data_dir, entry.id)
     path = where / ENTRY_FILE
@@ -231,16 +345,7 @@ def changed_fields(before: Entry, after: Entry) -> list[str]:
 
 def entries(data_dir: Path) -> list[Entry]:
     """Every entry, by name; one that cannot be read is skipped."""
-    root = data_dir / FOLDER
-    if not root.is_dir():
-        return []
-    found = []
-    for path in root.glob(f"cast-*/{ENTRY_FILE}"):
-        try:
-            found.append(Entry.model_validate_json(path.read_text(encoding="utf-8")))
-        except (ValidationError, ValueError, OSError):
-            continue
-    return sorted(found, key=lambda e: fold(e.name))
+    return sorted(_read_all(root(data_dir)), key=lambda e: fold(e.name))
 
 
 def find(data_dir: Path, name: str, *, among: list[Entry] | None = None) -> Entry | None:
@@ -264,7 +369,7 @@ def copy_picture(data_dir: Path, entry: Entry, source: str, *, view: str,
     """Copy a generation's picture into the entry's folder."""
     src = Path(source)
     if not src.is_file():
-        raise CastError("that picture is not on the disk any more")
+        raise ElementError("that picture is not on the disk any more")
     where = folder(data_dir, entry.id)
     where.mkdir(parents=True, exist_ok=True)
     suffix = src.suffix.lower() if src.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp") else ".png"
@@ -286,11 +391,11 @@ def anchor(entry: Entry, variant: str | None = None) -> Picture | None:
 
 
 def move_out(data_dir: Path, entry: Entry) -> str:
-    """Take the entry out of the cast, into `cast/_removed/`, where it can be found
-    by hand. The name of its folder there, for `restore`."""
+    """Take the entry out, into `elements/_removed/`, where it can be found by hand.
+    The name of its folder there, for `restore`."""
     src = folder(data_dir, entry.id)
     name = f"{entry.id}-{int(time.time())}-{secrets.token_hex(2)}"
-    dest = data_dir / FOLDER / REMOVED / name
+    dest = root(data_dir) / REMOVED / name
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(src), str(dest))
     return name
@@ -303,20 +408,20 @@ def restore(data_dir: Path, removed: str) -> Entry:
     """Put back an entry `move_out` took out, under its own id."""
     m = _REMOVED_NAME.match(removed or "")
     if not m:
-        raise CastError("nothing to put back")
-    src = data_dir / FOLDER / REMOVED / removed
+        raise ElementError("nothing to put back")
+    src = root(data_dir) / REMOVED / removed
     dest = folder(data_dir, m.group(1))
     if not (src / ENTRY_FILE).is_file():
-        raise CastError("nothing to put back")
+        raise ElementError("nothing to put back")
     if dest.exists():
-        raise CastError("an entry with that id is in the cast again")
+        raise ElementError("an entry with that id is in the elements again")
     try:
         back = Entry.model_validate_json((src / ENTRY_FILE).read_text(encoding="utf-8"))
     except (OSError, ValidationError, ValueError) as exc:
-        raise CastError(f"it could not be read: {exc}") from None
+        raise ElementError(f"it could not be read: {exc}") from None
     other = find(data_dir, back.name)
     if other is not None:
-        raise CastError(f"{other.name} is in the cast again")
+        raise ElementError(f"{other.name} is in the elements again")
     shutil.move(str(src), str(dest))
     return load(data_dir, m.group(1))
 
@@ -349,7 +454,7 @@ def resolve(text: str, among: list[Entry]) -> tuple[list[tuple[Entry, str | None
     for name, variant, _ in mentions(text):
         entry = find(Path("."), name, among=among)
         if entry is None:
-            problems.append(f"no one called @{name} in the cast"
+            problems.append(f"no one called @{name} in the elements"
                             + (f" (there is {', '.join(close_names(name, among))})"
                                if among else " (it is empty)"))
             continue
@@ -422,7 +527,7 @@ def renamed(text: str, old: str, entry: Entry) -> str:
 
 
 def unmarked(text: str, among: list[Entry]) -> list[str]:
-    """Names of the cast written in `text` without `@`: probably meant as mentions."""
+    """Names of elements written in `text` without `@`: probably meant as mentions."""
     marked = {fold(n) for n, _, _ in mentions(text)}
     out = []
     bare = re.sub(r"[^\w]+", " ", _MENTION.sub(" ", text or ""))
