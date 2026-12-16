@@ -1363,6 +1363,59 @@ def _wanted(scene: Scene, ids: list[str], *, pictures: bool = False) -> list[sce
             and b.id not in scene.running and b.id not in scene.queue]
 
 
+async def _cannot_run(scene_id: str, ids: list[str]) -> dict[str, Any] | None:
+    """What to answer, before anything is queued, when this ComfyUI cannot run a
+    workflow the blocks to generate need (with the file `use_file` chose); None when it
+    can, or when ComfyUI cannot be asked (the run then says why, block by block)."""
+    cfg = _cfg()
+    with scenes.lock():
+        scene = scenes.load(cfg.data_dir, scene_id)
+        pkg = _pkg(scene)
+        pl = {b.id: p for b, p in zip(scene.blocks, _plans(scene))}
+        # A block waiting for its picture or with a problem is refused by _queue, with
+        # its own reason.
+        ops = {pl[b.id]["op"] for b in _wanted(scene, ids) if pl[b.id].get("op")
+               and not pl[b.id].get("needs_keyframe") and not pl[b.id].get("problem")}
+    if not ops:
+        return None
+    try:
+        info = await srv._object_info()
+    except ComfyError:
+        return None
+    tl = pkg.timeline
+    fallback = tl.ops.continue_fallback if tl else None
+
+    def lacks(op: str) -> dict[str, list[Any]]:
+        try:
+            return workflow_mod.missing(pkg, op, info) if op in pkg.workflows() else {}
+        except Exception:  # noqa: BLE001  (a check: the run says why, if it fails)
+            logger.exception("checking what %s.%s lacks", pkg.name, op)
+            return {}
+
+    short: dict[str, dict[str, list[Any]]] = {}
+    for op in sorted(ops):
+        missing = lacks(op)
+        if missing and tl and op == tl.ops.continue_ and fallback \
+                and fallback in pkg.workflows() and not lacks(fallback):
+            continue  # the plainer continuation runs instead
+        if missing:
+            short[op] = missing
+    if not short:
+        return None
+    out: dict[str, Any] = {
+        "status": "error",
+        "error": (f"this ComfyUI cannot run {', '.join(short)} of package {pkg.name} yet: "
+                  "it lacks what it needs. Nothing was queued; do not tell the user it "
+                  "started."),
+    }
+    if any(srv._lacks_package_files(pkg, missing) for missing in short.values()):
+        out["install_package"] = pkg.name
+        out["next"] = srv._package_remedy(pkg)
+    else:
+        out["next"] = "`check_environment` says what is missing; tell the user."
+    return out
+
+
 def _approval(scene: Scene) -> dict[str, float]:
     """What the person agreed to for the scene, while it holds (half an hour)."""
     found = scene.approval or {}
@@ -1408,9 +1461,9 @@ def _use_approval(scene: Scene, seconds: float) -> None:
 
 
 @mcp.tool(structured_output=False)
-def render_scene(scene_id: str, blocks: list[str] | None = None,
-                 user_confirmed: str | None = None,
-                 ctx: Context | None = None) -> CallToolResult:
+async def render_scene(scene_id: str, blocks: list[str] | None = None,
+                       user_confirmed: str | None = None,
+                       ctx: Context | None = None) -> CallToolResult:
     """Generate a scene's blocks that have no video yet or changed since (or only the
     block ids in `blocks`, made again with a new seed if they have one). Returns at once;
     the editor shows the progress, and get_scene tells you. Generating goes block by
@@ -1418,6 +1471,9 @@ def render_scene(scene_id: str, blocks: list[str] | None = None,
     user's yes: with `ask_user`, ask and stop; `user_confirmed` carries their yes."""
     cfg = _cfg()
     try:
+        short = await _cannot_run(scene_id, blocks or [])
+        if short is not None:
+            return _told(short, error=True)
         with scenes.lock():
             scene = scenes.load(cfg.data_dir, scene_id)
             pkg = _pkg(scene)

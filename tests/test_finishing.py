@@ -75,7 +75,7 @@ async def _scene(blocks: int = 2) -> tuple[str, str]:
     specs = [{"start": image, "prompt": "it stands", "seconds": 1},
              {"prompt": "it flies", "seconds": 2}][:blocks]
     sid = _out(scene_server.plan_scene("clips", specs))["scene_id"]
-    scene_server.render_scene(sid)
+    await scene_server.render_scene(sid)
     s = await _settled(sid)
     source = s.result_id or s.takes[s.blocks[0].id][0].clip_id
     return sid, source
