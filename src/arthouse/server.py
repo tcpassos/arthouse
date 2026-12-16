@@ -5264,7 +5264,7 @@ def _let_the_editor_load(public_url: str) -> None:
 # Run as `python -m arthouse.server` this module is `__main__`: the scene module must
 # find this one, not load a second copy with an `mcp` of its own.
 sys.modules.setdefault("arthouse.server", sys.modules[__name__])
-# Each registers its tools on `mcp`: the scenes, the cast, then the Elements page.
+# Each registers its tools on `mcp`: the scenes, the elements, then the Elements page.
 from arthouse import elements_server, elements_page, scene_server  # noqa: E402,F401
 
 

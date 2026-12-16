@@ -323,7 +323,7 @@ function plan(i,A=B){
  const b=A[i],p=A[i-1],n=A[i+1];
  if(b.type==='video')return null;
  // A block whose start picture is still to be made from its text starts on it, cut.
- const start=b.type==='image'||b.pic==='cast'?'img':(p&&!b.cut&&MODEL.caps.cont?'cont':'text');
+ const start=b.type==='image'||b.pic==='elements'?'img':(p&&!b.cut&&MODEL.caps.cont?'cont':'text');
  const own=b.end&&MODEL.caps.endFrame;
  let end=own?'own':n&&!n.cut&&n.type!=='prompt'&&MODEL.caps.endFrame?(n.type==='image'?'img':'vid'):'free';
  if(start==='text'&&MODEL.caps.text)end='free';
@@ -336,7 +336,7 @@ function kindOf(i,A=B){const b=A[i],pl=plan(i,A);if(!pl||!pl.op)return null;
  return pl.op==='continue'?'continue':pl.op}
 function endNear(i,A=B){const p=plan(i,A);return kindOf(i,A)==='image_end'&&MODEL.caps.endMatch&&p&&p.end==='own'}
 /* a block to start on a picture made from its text, with no text yet */
-const needsText=b=>b.type==='prompt'&&b.pic==='cast'&&!(b.text||'').trim();
+const needsText=b=>b.type==='prompt'&&b.pic==='elements'&&!(b.text||'').trim();
 /* the pace and "ends near the image" of a block, where its kind takes them */
 function knobs(i){
  const b=B[i],k=kindOf(i),pl=plan(i),out=[];
@@ -911,7 +911,7 @@ new ResizeObserver(()=>{scale();if(!S.drag)lane()}).observe($('ed'));
 
 /* the scene's cast: who can be in a block (read only here; the chat makes and changes
    them), who is in each block, and the picture a block starts on */
-const CASTE=()=>(SV&&SV.cast_entries)||[];
+const CASTE=()=>(SV&&SV.element_entries)||[];
 const entryOf=id=>CASTE().find(c=>c.id===id);
 const people=()=>CASTE().filter(c=>c.kind!=='style');
 /* the scene's own cast; the rest of the cast can be put in a block too (it then joins) */
@@ -929,7 +929,7 @@ function castStrip(){
   const badge=im&&n?`<b class="n">${n+1}</b>`:'';
   return `<button type="button" class="cc" data-c="${esc(c.id)}" aria-expanded="${POPC===c.id}">${im?`<div class="av${st?' st':''}" style="background-image:url(&quot;${esc(CU(im))}&quot;)">${badge}</div>`:`<div class="av tx${st?' st':''}">${esc(c.name[0])}</div>`}<span>${esc(st?c.name:c.name)}</span>${im||st?'':`<small>${Lg('sem foto','no photo')}</small>`}</button>`};
  const ps=all.filter(c=>c.kind!=='style'),ss=all.filter(c=>c.kind==='style');
- el.innerHTML=`<p class="ct">${Lg('Elenco','Cast')}</p><div class="rw">${ps.map(card).join('')}${ss.length?`<span class="sep"></span>${ss.map(card).join('')}`:''}</div>`;
+ el.innerHTML=`<p class="ct">${Lg('Elementos','Elements')}</p><div class="rw">${ps.map(card).join('')}${ss.length?`<span class="sep"></span>${ss.map(card).join('')}`:''}</div>`;
  el.querySelectorAll('[data-c]').forEach(x=>x.onclick=e=>{e.stopPropagation();if(POPC===x.dataset.c){closeCast();return}sheet(x.dataset.c,x)});
 }
 function placePop(p,anchor){const ed=$('ed').getBoundingClientRect(),a=anchor.getBoundingClientRect();p.hidden=false;
@@ -944,7 +944,7 @@ function sheet(id,anchor){
  else p.innerHTML=`<div class="ph"><div class="big" style="${im?`background-image:url(&quot;${esc(CU(im))}&quot;)`:''}">${im?'':esc(c.name[0])}</div><div style="flex:1;display:flex;flex-direction:column;gap:6px"><b style="font-size:15px">${esc(c.name)}</b><span class="how">${nb.length?(nb.length===1?Lg(`No bloco ${nb[0]}`,`In block ${nb[0]}`):Lg(`Nos blocos ${andList(nb)}`,`In blocks ${andList(nb)}`)):Lg('Em nenhum bloco','In no block')}</span></div></div>
   ${im?(c.looks.length?`<span class="t">${Lg('Visuais','Looks')}</span><div class="chips"><span class="chip"><i style="background-image:url(&quot;${esc(CU(im))}&quot;)"></i>${Lg('Padrão','Usual')}</span>${c.looks.map(l=>`<span class="chip"><i style="${castPic(c,l.id)?`background-image:url(&quot;${esc(CU(castPic(c,l.id)))}&quot;)`:''}"></i>${esc(lookName(l.id))}</span>`).join('')}</div>`:'')
    :`<p class="w">${Lg('Sem foto, o rosto pode variar.','Without a photo the face may vary.')}</p>`}
-  <p class="how" style="margin:0">${Lg('Para criar ou mudar alguém do elenco, peça na conversa.','To add or change someone in the cast, ask in the chat.')}</p>`;
+  <p class="how" style="margin:0">${Lg('Para criar ou mudar um elemento, abra Elementos ou peça na conversa.','To add or change an element, open Elements or ask in the chat.')}</p>`;
  placePop(p,anchor);castStrip();lane();
 }
 /* who is in the selected block: a tap puts them in or takes them out; someone with
@@ -964,7 +964,7 @@ function whoRow(b){
 function setWho(b,id,variant){save();const who=(b.who||[]).filter(w=>w.id!==id);if(variant!==undefined)who.push({id,variant});b.who=who;
  // Someone in a block that starts on nothing of its own: it starts on a picture made
  // from its text (the old image is kept to choose again).
- if(variant!==undefined&&b.type!=='video'&&!b.pic&&b.type!=='image'){b.pic='cast';b.cut=true}
+ if(variant!==undefined&&b.type!=='video'&&!b.pic&&b.type!=='image'){b.pic='elements';b.cut=true}
  draw();
  // Someone from the rest of the cast: saved now, so they join the scene's cast strip.
  const c=entryOf(id);if(variant!==undefined&&c&&!ofScene(c)){const go=()=>busy?setTimeout(go,300):act({});go()}}
@@ -985,7 +985,7 @@ function staleSay(b){
  if(base&&base.m===b.m&&JSON.stringify(base.who||[])!==JSON.stringify(b.who||[]))return Lg('Quem aparece mudou.','Who is in it changed.');
  if(CH[i])return '';
  const why=(SVB(b.id)||{}).keyframe_stale_why||[];if(!why.length)return '';const x=why[0];
- return x.code==='changed'?Lg(`${x.name} mudou.`,`${x.name} changed.`):x.code==='gone'?Lg('Alguém saiu do elenco.','Someone left the cast.'):x.code==='text'?Lg('O texto mudou.','The text changed.'):Lg('Quem aparece mudou.','Who is in it changed.')}
+ return x.code==='changed'?Lg(`${x.name} mudou.`,`${x.name} changed.`):x.code==='gone'?Lg('Alguém saiu dos elementos.','Someone left the elements.'):x.code==='text'?Lg('O texto mudou.','The text changed.'):Lg('Quem aparece mudou.','Who is in it changed.')}
 /* start and end under the monitor: two picture cards that open their choices */
 const LINKI='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>';
 const PENI='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>';
@@ -994,11 +994,11 @@ const UEND={};
 function startEnd(b){
  const mw=$('mw');if(!b||b.type==='video'){mw.innerHTML='';return}
  const i=B.indexOf(b),prev=B[i-1],canPrev=prev&&MODEL.caps.cont;
- const st=b.pic?'cast':b.type==='image'?'img':(prev&&!b.cut?'prev':null),en=b.end?'img':'free';
+ const st=b.pic?'elements':b.type==='image'?'img':(prev&&!b.cut?'prev':null),en=b.end?'img':'free';
  const prevImg=prev?(prev.type==='video'?thumb(prev.m):prev.type==='image'?MEDIA[prev.m].src:''):'';
  const card=(img,cap,extra,dash)=>`<span class="fc${dash?' dash':''}">${img?`<img src="${U(img)}" alt="">`:''}${extra||''}</span><span class="cap">${cap}</span>`;
- const sCard=st==='cast'&&b.type==='image'?card(MEDIA[b.m].src,Lg('Imagem gerada','Generated image'))
-  :st==='cast'?card('',drawingOf(b)?Lg('Desenhando...','Drawing...'):Lg('Sem imagem','No image'),`<b class="pl">${drawingOf(b)?'<i class="spin"></i>':PENI}</b>`,true)
+ const sCard=st==='elements'&&b.type==='image'?card(MEDIA[b.m].src,Lg('Imagem gerada','Generated image'))
+  :st==='elements'?card('',drawingOf(b)?Lg('Desenhando...','Drawing...'):Lg('Sem imagem','No image'),`<b class="pl">${drawingOf(b)?'<i class="spin"></i>':PENI}</b>`,true)
   :st==='img'?card(MEDIA[b.m].src,Lg('Sua imagem','Your image'))
   :st==='prev'?card(prevImg,Lg('Continua','Carries on'),`<b class="tag">${LINKI}</b>`)
   :card('',Lg('Escolher','Choose'),`<b class="pl">${PLUS}</b>`,true);
@@ -1006,11 +1006,11 @@ function startEnd(b){
  const pics=picsOf(b);
  mw.innerHTML=`<div class="se"><button type="button" class="fb" id="fbs" data-w="start" aria-label="${Lg('Início','Start')}"><span class="lab">${Lg('Início','Start')}</span>${sCard}</button>
   <span class="arr2" aria-hidden="true">&rarr;</span><button type="button" class="fb" id="fbe" data-w="end" aria-label="${Lg('Fim','End')}"${MODEL.caps.endFrame?'':' disabled'}><span class="lab">${Lg('Fim','End')}</span>${eCard}</button></div>
-  ${st==='cast'&&(pics.length||drawingOf(b))&&b.type==='image'?`<div class="vrow"><span class="lab">${Lg('Versões','Versions')}</span><div class="vr">${pics.map(g=>`<button type="button" class="ver" data-pic="${esc(g)}" aria-pressed="${g===b.m}" title="${Lg('Usar esta','Use this one')}"><img src="${U((MEDIA[g]||{}).img||(MEDIA[g]||{}).src)}" alt=""></button>`).join('')}<button type="button" class="ver nv" id="pnew"${drawingOf(b)?' disabled':''} title="${Lg('Outra versão, com outra semente','Another version, with another seed')}" aria-label="${Lg('Outra versão','Another version')}">${drawingOf(b)?'<i class="spin"></i>':PLUS}</button></div></div>`:''}`;
+  ${st==='elements'&&(pics.length||drawingOf(b))&&b.type==='image'?`<div class="vrow"><span class="lab">${Lg('Versões','Versions')}</span><div class="vr">${pics.map(g=>`<button type="button" class="ver" data-pic="${esc(g)}" aria-pressed="${g===b.m}" title="${Lg('Usar esta','Use this one')}"><img src="${U((MEDIA[g]||{}).img||(MEDIA[g]||{}).src)}" alt=""></button>`).join('')}<button type="button" class="ver nv" id="pnew"${drawingOf(b)?' disabled':''} title="${Lg('Outra versão, com outra semente','Another version, with another seed')}" aria-label="${Lg('Outra versão','Another version')}">${drawingOf(b)?'<i class="spin"></i>':PLUS}</button></div></div>`:''}`;
  mw.querySelectorAll('[data-pic]').forEach(x=>x.onclick=()=>{if(x.dataset.pic===b.m)return;save();b.type='image';b.m=x.dataset.pic;draw()});
  const pn=$('pnew');if(pn)pn.onclick=()=>askPicture(b);
  const act2={
-  cast:()=>{save();if(b.type==='image'&&!b.pic)KEPT['own'+b.id]=b.m;b.pic='cast';b.cut=true;const last=pics[pics.length-1];
+  elements:()=>{save();if(b.type==='image'&&!b.pic)KEPT['own'+b.id]=b.m;b.pic='elements';b.cut=true;const last=pics[pics.length-1];
    // Only one character in the scene: they are in the picture (a tap takes them out).
    const chars=CASTE().filter(c=>ofScene(c)&&c.kind==='character');
    if(!(b.who||[]).length&&chars.length===1)b.who=[{id:chars[0].id,variant:null}];
@@ -1021,7 +1021,7 @@ function startEnd(b){
   prev:()=>{save();joinSeam(i);scale();draw();flash(Lg(`${i} e ${i+1} juntos.`,`${i} and ${i+1} joined.`))},
   efree:()=>{save();if(b.end)UEND[b.id]=b.end;delete b.end;draw()},
   eimg:()=>{if(UEND[b.id]&&MEDIA[UEND[b.id]]&&!b.end){save();b.end=UEND[b.id];draw()}else openPop($('fbe'),{well:'end',id:b.id})}};
- const castThumb=st==='cast'&&b.type==='image'?`<span class="ic"><img src="${U(MEDIA[b.m].src)}" alt=""></span>`:`<span class="ic">${people().filter(c=>ofScene(c)&&castPic(c,null)).slice(0,2).map(c=>`<i style="background-image:url(&quot;${esc(CU(castPic(c,null)))}&quot;)"></i>`).join('')||PENI}</span>`;
+ const castThumb=st==='elements'&&b.type==='image'?`<span class="ic"><img src="${U(MEDIA[b.m].src)}" alt=""></span>`:`<span class="ic">${people().filter(c=>ofScene(c)&&castPic(c,null)).slice(0,2).map(c=>`<i style="background-image:url(&quot;${esc(CU(castPic(c,null)))}&quot;)"></i>`).join('')||PENI}</span>`;
  const opt=(key,th,t,on)=>`<button type="button" class="op" data-o="${key}" aria-checked="${!!on}">${th}<span><b>${t}</b></span></button>`;
  const lib=well=>{const ids=[...RECENT,...Object.keys(MEDIA).filter(k=>!RECENT.includes(k))].filter(k=>MEDIA[k]&&MEDIA[k].k==='img').slice(0,8);
   return `<div class="lib">${ids.map(k=>`<button type="button" data-m="${esc(k)}" data-wl="${well}"><img src="${U(MEDIA[k].src)}" alt=""></button>`).join('')}</div><button type="button" class="lk" data-pc="${well}">${Lg('Do computador...','From the computer...')}</button>`};
@@ -1032,7 +1032,7 @@ function startEnd(b){
   placePop(p,anchor)};
  $('fbs').onclick=e=>{e.stopPropagation();let h='';
   if(canPrev)h+=opt('prev',`<span class="ic">${prevImg?`<img src="${U(prevImg)}" alt="">`:''}<b class="tag">${LINKI}</b></span>`,Lg('Continua do anterior','Carries on from the one before'),st==='prev');
-  h+=opt('cast',castThumb,Lg('Gerar imagem','Generate an image'),st==='cast');
+  h+=opt('elements',castThumb,Lg('Gerar imagem','Generate an image'),st==='elements');
   h+=`<div class="op${st==='img'?' on':''}"><span><b>${Lg('Sua imagem','Your image')}</b></span></div>`+lib('start');
   menu($('fbs'),h)};
  $('fbe').onclick=e=>{e.stopPropagation();if(!MODEL.caps.endFrame)return;let h='';

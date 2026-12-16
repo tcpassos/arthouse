@@ -135,7 +135,7 @@ def _in_use(all_scenes: list[Scene], entry: Entry) -> tuple[list[dict[str, Any]]
                 if u.get("id") == entry.id:
                     key = u.get("variant") or ""
                     pictures[key] = pictures.get(key, 0) + 1
-        if entry.id in s.cast or blocks:
+        if entry.id in s.elements or blocks:
             used.append({"id": s.id, "title": s.title, "blocks": blocks})
     return used, pictures
 
@@ -287,7 +287,7 @@ characters, places, things and styles by hand: name, words, outfits (variants) a
 Use it when the user wants to see or edit them themselves, or to make a new one with
 the page (give what you know: name, kind, traits, look; the page shows it as a draft the
 user saves). Nothing is kept until the user presses Save on the page; read the result
-with `cast` afterwards. To change an entry yourself, use `cast`."""
+with `elements` afterwards. To change an entry yourself, use `elements`."""
 
 
 @mcp.tool(meta={"ui": {"resourceUri": PAGE_URI}, "ui/resourceUri": PAGE_URI},
@@ -316,7 +316,7 @@ def elements_studio(name: str | None = None, kind: str | None = None,
         out["next"] = ("The Elements page is on screen. Say so in one sentence: the user "
                        "edits there and saves with its button; nothing is kept before that.")
     else:
-        out["next"] = ("This chat shows no pages. Use the `cast` tool to add or change "
+        out["next"] = ("This chat shows no pages. Use the `elements` tool to add or change "
                        "the entry with the user instead.")
     return _told(out, page=True)
 
@@ -490,7 +490,7 @@ def _save(data_dir: Path, entry_id: str | None, seen: int | None, fields: dict[s
                 value = elements_mod.check_name(value)
                 other = elements_mod.find(data_dir, value, among=everyone)
                 if other is not None and other.id != entry.id:
-                    raise _Refused(f"{other.name} is in the cast already", "name_taken")
+                    raise _Refused(f"{other.name} is in the elements already", "name_taken")
             elif field == "kind":
                 if value not in elements_mod.KINDS:
                     raise ElementError(f"kind is one of: {', '.join(elements_mod.KINDS)}")
@@ -777,8 +777,8 @@ def _remove(data_dir: Path, entry_id: str) -> dict[str, Any]:
         taken: list[str] = []
         for s in all_scenes:
             scene = scenes.load(data_dir, s.id)
-            if entry.id in scene.cast:
-                scene.cast.remove(entry.id)
+            if entry.id in scene.elements:
+                scene.elements.remove(entry.id)
                 scenes.bump(scene, by_user=False)
                 scenes.save(data_dir, scene)
                 taken.append(scene.id)
@@ -793,8 +793,8 @@ def _restore(data_dir: Path, removed: str, scene_ids: list[str]) -> dict[str, An
                 scene = scenes.load(data_dir, scenes.safe_id(sid))
             except SceneError:
                 continue
-            if entry.id not in scene.cast:
-                scene.cast.append(entry.id)
+            if entry.id not in scene.elements:
+                scene.elements.append(entry.id)
                 scenes.bump(scene, by_user=False)
                 scenes.save(data_dir, scene)
     return {"status": "done", "id": entry.id,

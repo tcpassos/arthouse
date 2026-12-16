@@ -28,7 +28,7 @@ def _save(**kw) -> dict:
 
 
 def _mira(source=None) -> elements_mod.Entry:
-    elements_server.cast("add", name="Mira", traits="green eyes", look="yellow raincoat",
+    elements_server.elements("add", name="Mira", traits="green eyes", look="yellow raincoat",
                      generation_id=source.id if source else None)
     return elements_mod.find(server.settings().data_dir, "Mira")
 
@@ -91,7 +91,7 @@ def test_the_page_creates_an_entry_and_reads_it_back(world):  # noqa: F811
 def test_a_field_the_chat_changed_meanwhile_is_asked_about(world):  # noqa: F811
     mira = _mira()
     seen = mira.version
-    elements_server.cast("update", name="Mira", look="green raincoat")
+    elements_server.elements("update", name="Mira", look="green raincoat")
     refused = _save(id=mira.id, seen=seen, fields={"look": "blue raincoat", "traits": "grey eyes"})
     assert refused["code"] == "conflict"
     assert refused["conflicts"] == [{"field": "look", "now": "green raincoat"}]
@@ -106,7 +106,7 @@ def test_a_field_the_chat_changed_meanwhile_is_asked_about(world):  # noqa: F811
 
 def test_new_words_drop_the_old_tags_and_say_so(world):  # noqa: F811
     _, cfg, source = world
-    elements_server.cast("add", name="Mira", traits="green eyes", look="coat",
+    elements_server.elements("add", name="Mira", traits="green eyes", look="coat",
                      generation_id=source.id, tags={"traits": "green_eyes", "look": "coat"})
     mira = elements_mod.find(cfg.data_dir, "Mira")
     _save(id=mira.id, seen=mira.version, fields={"traits": "blue eyes"})
@@ -145,7 +145,7 @@ def test_a_variant_in_use_is_not_deleted(world):  # noqa: F811
 def test_a_new_name_is_written_in_the_scenes_and_their_clips_stay(world):  # noqa: F811
     _, cfg, _ = world
     mira = _mira()
-    scene = Scene(id="scene-test-0001", model="wan22", cast=[mira.id], blocks=[
+    scene = Scene(id="scene-test-0001", model="wan22", elements=[mira.id], blocks=[
         Block(id="a", kind="gen", prompt="@Mira:winter waves", start="g1",
               start_plan="@Mira at the door",
               keyframes=[scenes.Keyframe(generation_id="g1", text="@Mira at the door")])])
@@ -167,14 +167,14 @@ def test_a_new_name_is_written_in_the_scenes_and_their_clips_stay(world):  # noq
 def test_taking_out_leaves_the_scenes_and_undo_puts_it_back(world):  # noqa: F811
     _, cfg, _ = world
     mira = _mira()
-    scenes.save(cfg.data_dir, Scene(id="scene-test-0001", model="wan22", cast=[mira.id]))
+    scenes.save(cfg.data_dir, Scene(id="scene-test-0001", model="wan22", elements=[mira.id]))
     out = _out(_page("remove", id=mira.id))
     assert out["scene_ids"] == ["scene-test-0001"] and elements_mod.entries(cfg.data_dir) == []
-    assert scenes.load(cfg.data_dir, "scene-test-0001").cast == []
+    assert scenes.load(cfg.data_dir, "scene-test-0001").elements == []
     back = _out(_page("restore", removed=out["removed"],
                                             scene_ids=out["scene_ids"]))
     assert back["entry"]["name"] == "Mira"
-    assert scenes.load(cfg.data_dir, "scene-test-0001").cast == [mira.id]
+    assert scenes.load(cfg.data_dir, "scene-test-0001").elements == [mira.id]
 
 
 def test_the_studio_opens_on_an_entry_or_a_draft(world):  # noqa: F811
@@ -197,7 +197,7 @@ def test_a_rename_keeps_the_clip_that_continues_a_renamed_block(world):  # noqa:
     _, cfg, _ = world
     from arthouse import scene_server
     mira = _mira()
-    scene = Scene(id="scene-test-0001", model="wan22", cast=[mira.id], blocks=[
+    scene = Scene(id="scene-test-0001", model="wan22", elements=[mira.id], blocks=[
         Block(id="a", kind="gen", prompt="@Mira waves", start="g1"),
         Block(id="b", kind="gen", prompt="she walks on")])
     pkg = scene_server._pkg(scene)
@@ -233,7 +233,7 @@ def test_new_looks_and_a_put_back_entry_never_take_a_name_twice(world):  # noqa:
     assert "two variants" in _save(id=mira.id, variants={"Summer": {"look": "a"},
                                                          "summer": {"look": "b"}})["error"]
     token = elements_mod.move_out(cfg.data_dir, elements_mod.find(cfg.data_dir, "Mira"))
-    elements_server.cast("add", name="Mira", traits="another one")
+    elements_server.elements("add", name="Mira", traits="another one")
     with pytest.raises(elements_mod.ElementError, match="again"):
         elements_mod.restore(cfg.data_dir, token)
 
@@ -243,7 +243,7 @@ def test_a_look_the_chat_deleted_is_asked_about(world):  # noqa: F811
     mira = _mira()
     _save(id=mira.id, variants={"winter": {"look": "coat"}})
     seen = elements_mod.find(cfg.data_dir, "Mira").version
-    elements_server.cast("remove", name="Mira", variant="winter")
+    elements_server.elements("remove", name="Mira", variant="winter")
     out = _save(id=mira.id, seen=seen, variants={"winter": {"look": "long coat"}})
     assert out["code"] == "conflict" and out["conflicts"] == [{"field": "variant:winter", "now": None}]
 
