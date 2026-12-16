@@ -26,7 +26,7 @@ import mcp_media
 from mcp.server.mcpserver import Context
 from mcp.types import CallToolResult, TextContent
 
-from arthouse import asking, images, imports, jobs, montage, scenes, video
+from arthouse import asking, finishing, images, imports, jobs, montage, scenes, video
 from arthouse import server as srv
 from arthouse.modelpkg import ModelPackage
 from arthouse.render import generate as gen_mod
@@ -366,6 +366,27 @@ def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
         out["result"] = {"generation_id": result.id,
                          "current": scene.result_key == scenes.result_key(scene, pl),
                          **({"url": srv._image_url(result.images[0])} if for_page else {})}
+    # Improving a video is the video package's (arthouse.finishing): the scene only
+    # says which video it is made from.
+    source = _final_source(scene, pl)
+    out.update(finishing.state(source, for_page=for_page))
+    # A video still to make (blocks to generate): what it is called and what raising it
+    # takes, from the plan, whatever the last video had.
+    tl = pkg.timeline
+    short = int(scene.size) if tl and tl.size_param == "resolution" and scene.size else None
+    fresh = finishing.planned(short, float(tl.fps) if tl else 16.0, out["seconds"])
+    if fresh:
+        out["quality_new"] = fresh
+    out["quality_wanted"] = {k: bool(scene.quality.get(k)) for k in finishing.QUALITIES}
+    if scene.final_source and (source is None or source.id != scene.final_source):
+        # Started from a video the scene no longer is: still shown while it is made.
+        running = finishing.entry(scene.final_source)
+        if running.get("finalizing"):
+            out.pop("improve_seconds", None)
+            out["improving"] = True
+            out["improving_to"] = running.get("want") or {}
+            if running.get("stopping"):
+                out["improve_stopping"] = True
     if for_page:
         out["caps"] = {**_caps(pkg), "rates": _rates(pkg, scene.size)}
         ids = {b.media for b in scene.blocks} | {b.start for b in scene.blocks} | \
@@ -728,10 +749,26 @@ def _next_step(scene: Scene, out: dict[str, Any]) -> str:
     if failed:
         return ("Not all made: " + "; ".join(failed) + ". Tell the user; render_scene with "
                 "those block ids tries them again.")
+    if out.get("improving"):
+        return ("Improving the scene's video (a larger picture or more frames a second). "
+                "Tell the user it shows in the editor when ready; do not call get_scene "
+                "again to wait.")
+    improved = out.get("improved")
+    if improved:
+        return (f"The scene's improved video is generation {improved['generation_id']}. To "
+                "show it, call play_video with that id (once).")
+    offer = ""
+    source = _final_source(scene)
+    if source is not None and out.get("improve_seconds"):
+        tried = (f" The last improvement failed: {out['improve_error']}."
+                 if out.get("improve_error") else "")
+        offer = (f" This is the draft.{tried} When the user is happy with it, offer once "
+                 "to improve it (sharper: a larger picture; smoother: more frames a "
+                 f"second): improve_video with video {source.id}, which asks them first.")
     result = out.get("result")
     if result and result["current"]:
         return (f"The scene is one video: generation {result['generation_id']}. To show it, "
-                "call play_video with that id (once).")
+                "call play_video with that id (once)." + offer)
     if out.get("join_error"):
         return (f"Joining failed: {out['join_error']}. Tell the user; scene_update with "
                 "action \"join\" tries again.")
@@ -745,7 +782,7 @@ def _next_step(scene: Scene, out: dict[str, Any]) -> str:
         take = next((t for t in scene.takes.get(made[0]["id"], [])
                      if t.generation_id == shown), None)
         return (f"The scene is one clip: generation {take.clip_id if take else shown}. To "
-                "show it, call play_video with that id (once).")
+                "show it, call play_video with that id (once)." + offer)
     if out["to_generate"]:
         return (f"{len(out['to_generate'])} block(s) not generated yet, about "
                 f"{max(1, round(out['estimate_seconds'] / 60))} min. The user generates in the "
@@ -828,10 +865,12 @@ async def scene_edit(scene_id: str, version: int | None = None,
                style: str | None = None, size: float | None = None,
                action: str | None = None, block: str | None = None, take: int | None = None,
                render: list[str] | None = None,
-               picks: dict[str, int] | None = None) -> CallToolResult:
+               picks: dict[str, int] | None = None,
+               quality: dict[str, bool] | None = None) -> CallToolResult:
     """For the scene editor page, not for the assistant: save what the user changed and
     act on it in one call (`render` lists the blocks to generate, again with a new seed;
-    [] for all that need it; `picks` are the versions the user chose per block)."""
+    [] for all that need it; `picks` are the versions the user chose per block;
+    `quality` the scene video's chosen quality, which action "improve" makes)."""
     cfg = _cfg()
     cancel: list[Generation] = []
     try:
@@ -852,15 +891,38 @@ async def scene_edit(scene_id: str, version: int | None = None,
                     scene.picks[block] = take  # type: ignore[index]
                     scenes.bump(scene, by_user=True)
             elif action == "stop":
-                cancel = _stop(scene)
+                scene.improve_after = False
+                if scene.queue or scene.running or scene.joining:
+                    # Stop is what the footer shows: the generation, not an improvement
+                    # of an earlier video still being made.
+                    cancel = _stop(scene)
+                else:
+                    source = _final_source(scene)
+                    for gen_id in {source.id if source else None, scene.final_source} - {None}:
+                        finishing.stop_final(gen_id)
             elif action == "join":
+                scene.improve_after = False
                 _join_start(scene)
+            if isinstance(quality, dict):
+                scene.quality = {k: bool(quality.get(k)) for k in finishing.QUALITIES}
+            if action == "improve":
+                # Choosing a higher quality of a finished video is the person's yes.
+                source = _final_source(scene) or _no_final_source()
+                try:
+                    finishing.start_final(source, finishing.wanted(source, **scene.quality))
+                except finishing.FinalError as exc:
+                    raise SceneError(str(exc)) from None
+                scene.final_source = source.id
             if render is not None:
-                # Pressing Generate is the person's yes to what it makes.
+                # Pressing Generate is the person's yes to what it makes, and to the
+                # quality chosen beside it.
                 wanted = _wanted(scene, render)
                 _approve_scene(scene, wanted)
                 _queue(scene, render, again=bool(render))
                 _use_approval(scene, sum(b.seconds for b in wanted))
+                # Only the Generate button (all that needs it): another version of one
+                # block does not improve the whole scene on its own.
+                scene.improve_after = not render and any(scene.quality.values())
             scenes.save(cfg.data_dir, scene)
         await _after(scene, cancel)
         if render is not None:
@@ -869,6 +931,58 @@ async def scene_edit(scene_id: str, version: int | None = None,
     except SceneError as exc:
         return _told({"status": "error", "error": str(exc),
                       "outdated": isinstance(exc, scenes.Outdated)}, error=True)
+
+
+def _final_source(scene: Scene, pl: list[dict[str, Any]] | None = None) -> Generation | None:
+    """The video the scene's improvement is made from: the scene joined as it is
+    now, or the clip of a scene of one block."""
+    if scene.queue or scene.running or scene.joining:
+        return None
+    try:
+        pl = pl if pl is not None else _plans(scene)
+    except SceneError:
+        return None
+    if scene.result_id and scene.result_key == scenes.result_key(scene, pl):
+        gen = _gen(scene.result_id)
+        if gen and gen.status == "done" and gen.images:
+            return gen
+    if len(scene.blocks) == 1 and scene.blocks[0].kind == "gen" and pl[0]["state"] == "ready":
+        take = scenes.current_take(scene, scene.blocks[0].id, pl[0]["sig"])
+        gen = _gen(take.clip_id) if take else None
+        if gen and gen.status == "done" and gen.images:
+            return gen
+    return None
+
+
+def _no_final_source() -> Generation:
+    raise SceneError("generate (and join) the whole scene first: the scene's video is what "
+                     "is improved")
+
+
+def _improve_after(scene: Scene) -> None:
+    """Once the scene is one video, improve it as chosen beside Generate (that press
+    was the person's yes). Under the scene lock; the caller saves."""
+    if not scene.improve_after:
+        return
+    scene.improve_after = False
+    source = _final_source(scene)
+    if source is None:
+        return  # not one video (a block failed): a later join is a new press
+    # What cannot be made is left out; the rest is made.
+    asked = {k: v for k, v in scene.quality.items()
+             if v and finishing.problem(source, finishing.wanted(source, **{k: True})) is None}
+    if not asked:
+        why = next((finishing.problem(source, finishing.wanted(source, **{k: True}))
+                    for k, v in scene.quality.items() if v), None)
+        if why and why != "it is so already":
+            finishing._update(source.id, error=f"not improved: {why}")
+        return
+    want = finishing.wanted(source, **asked)
+    try:
+        finishing.start_final(source, want)
+        scene.final_source = source.id
+    except finishing.FinalError as exc:
+        logger.warning("scene %s not improved: %s", scene.id, exc)
 
 
 def _wanted(scene: Scene, ids: list[str]) -> list[scenes.Block]:
@@ -1193,6 +1307,10 @@ async def _work(scene_id: str, job: jobs.Job) -> None:
                 joins = not stopped and _join_due(scene, after_failure=True)
                 if joins:
                     _join_start(scene)
+                elif stopped:
+                    scene.improve_after = False
+                else:
+                    _improve_after(scene)
                 scenes.save(cfg.data_dir, scene)
                 if joins:
                     _start_join(scene_id)
@@ -1602,9 +1720,11 @@ def _join(scene_id: str) -> None:
         if result is not None:
             scene.result_id, scene.result_key = result.id, key
             scene.join_error = scene.join_error_key = None
+            _improve_after(scene)
         else:
             scene.join_error = error or "failed"
             scene.join_error_key = key
+            scene.improve_after = False  # a later join is a new press, not this one
         scenes.save(cfg.data_dir, scene)
 
 

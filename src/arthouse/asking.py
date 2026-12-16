@@ -297,7 +297,7 @@ def judge(pkg: ModelPackage, workflow: str, values: Mapping[str, Any], *,
     if workflow in draft.final:
         verdict.final = True
         if not entry.get("allowed_final"):
-            verdict.reasons.append("it makes the final version (larger or smoother)")
+            verdict.reasons.append("it improves the video (larger or smoother)")
     if draft.size_param:
         size, base = _number(values.get(draft.size_param)), _number(default_size)
         if size is not None and base is not None and size > base + 1e-9:

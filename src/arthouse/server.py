@@ -1300,7 +1300,7 @@ def _combo_label(pkg: ModelPackage, name: str, combo: dict[str, Any],
 async def _choices_form(workflow: str | None = None, inputs: dict[str, Any] | None = None,
                         ctx: Context | None = None) -> Elicit | None:
     """Before a call that makes more than a draft (a larger size, more seconds in one
-    request than the draft's, a final version), a form for the person's yes, when the
+    request than the draft's, an improved video), a form for the person's yes, when the
     client shows forms: the call's way first, with the other ways that run here, each
     with about how long it takes. The answer reaches run_workflow as `choices`; None
     (a draft, or a call that would be refused anyway) asks nothing."""

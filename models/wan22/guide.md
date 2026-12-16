@@ -16,9 +16,10 @@ pace of the video they continue.
 
 A clip is always 16 frames a second: Wan was trained that way, and asking it for
 more frames only makes it repeat itself. For smoother motion, run
-`video.interpolate` at the end (see that guide). The final version of an approved
-draft: `video.upscale` with `scale` 1.5, then `video.interpolate`; it keeps the
-motion. Remake at 720 only when the person asks for 720 (the motion changes).
+`video.interpolate` at the end (see that guide). To make an approved
+draft sharper (upscale 1.5) or smoother (twice the frames): `improve_video`; it
+keeps the motion.
+Remake at 720 only when the person asks for 720 (the motion changes).
 
 `extend_svi` holds on to how the first frame looks, so faces and colours keep;
 plain `extend` drifts warmer after two or three. Where clips meet a quarter second

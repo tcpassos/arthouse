@@ -18,7 +18,9 @@ told from still frames.
   the package makes scenes ("A scene" below). Otherwise one clip, then continue it.
 - **"Go on" on a clip already made**: the workflow that continues a video (point 5).
 - **Cut or join finished videos**: `video.trim` / `video.join`.
-- **Sharper or smoother, the final version**: `video.upscale`, then `video.interpolate`.
+- **Sharper or smoother**: `improve_video` with the video's id (a clip, a continued
+  video, a scene's joined video) and `sharper` (a larger picture) and/or `smoother`
+  (twice the frames a second), either or both. It asks the user first.
 
 Who is in the video and where comes from its first image (or, with `text_to_video`,
 from the prompt). Do not look for a LoRA of a
@@ -47,8 +49,8 @@ the video model goes on it as "Other files for the model" says.
 3. **Run it** with `run_workflow`: the workflow's name, and everything it takes
    inside `inputs`. Leave out size and pace unless the user said them: the server
    makes a draft and says so in `draft`; mention the larger choice once. More than a
-   draft (720, more seconds in one request than a draft's, 10 by default, a final
-   version) waits for the user's yes: where the chat shows forms they answer
+   draft (720, more seconds in one request than a draft's, 10 by default, an improved
+   video) waits for the user's yes: where the chat shows forms they answer
    there, and `not_run` means they closed it (ask in words what they want). `needs_yes` with `ask_user`: ask it and
    stop; only when they say yes, send the same call with `user_confirmed` (their
    words).

@@ -127,6 +127,14 @@ class Scene(BaseModel):
     join_error: str | None = None
     #: What the join that failed was made from: it is not tried again by itself.
     join_error_key: str | None = None
+    #: The video the editor last started improving (arthouse.finishing), so it can
+    #: still be shown and stopped after the scene changes.
+    final_source: str | None = None
+    #: The quality the person chose for the scene's video in the editor
+    #: ({"sharper", "smoother"}, see arthouse.finishing), and whether the video is
+    #: improved so by itself once the blocks are generated and joined (set by Generate).
+    quality: dict[str, bool] = Field(default_factory=dict)
+    improve_after: bool = False
     #: The version the assistant last read, and the last version the page wrote.
     agent_seen: int = 0
     user_version: int = 0

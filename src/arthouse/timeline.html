@@ -169,6 +169,13 @@ textarea:focus{border-color:var(--ac);outline:none}
 .b1{border:0;background:var(--ac2);color:#fff;border-radius:11px;padding:10px 18px;font-size:14px;font-weight:600;min-height:44px;white-space:nowrap}
 .b1:hover{background:var(--ac)}
 .b1.ghostb{background:var(--b3);color:var(--tx)}
+.bt{position:relative}.fin{position:relative}.fin:empty{display:none}
+.spec{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:var(--mu);font-size:13px;font-weight:600;min-height:44px;padding:0 10px;border-radius:10px}.spec:hover,.spec[aria-expanded=true]{color:var(--tx);background:var(--b2)}
+.specpop{position:absolute;right:0;bottom:calc(100% + 8px);z-index:5;display:flex;flex-direction:column;gap:8px;padding:10px;background:var(--b2);border:1px solid var(--ln);border-radius:14px;box-shadow:0 12px 32px rgba(0,0,0,.45);min-width:230px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--b1);border-radius:10px;padding:3px}
+.seg button{border:0;background:transparent;color:var(--mu);border-radius:8px;min-height:40px;font-size:13px;font-weight:600;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15}
+.seg button small{font-size:11px;font-weight:500;opacity:.8}.seg button[aria-pressed=true]{background:var(--b3);color:var(--tx)}.seg button:disabled{opacity:.35;cursor:default}
+.specpop .go{min-height:40px;padding:8px 14px}.specpop .go:disabled{background:var(--b3);color:var(--mu)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 
 body{margin:0;background:transparent;color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
@@ -192,7 +199,7 @@ body{margin:0;background:transparent;color:var(--ink);font:15px/1.55 system-ui,-
 <div class="lane" id="lane"></div>
 <p class="hint" id="hint"></p>
 </div>
-<div class="bt"><div class="st" id="st"></div><button class="b1" id="cta" type="button"></button></div>
+<div class="bt"><div class="st" id="st"></div><div class="fin" id="fin"></div><button class="b1" id="cta" type="button"></button></div>
 <div class="pop" id="pop" hidden></div>
 <input type="file" id="file" accept="image/*,video/*" hidden>
 </section>
@@ -465,27 +472,78 @@ const bindRF=()=>{const r=$('rf');if(r)r.onclick=()=>act({})};
 function foot(){
  CH=changedList();
  const st=$('st'),c=$('cta'),n=todo();
- c.className='b1';c.disabled=busy;
+ c.className='b1';c.disabled=busy;$('fin').innerHTML='';
  if(!SCENE.id){st.innerHTML=Lg('Abrindo a cena...','Opening the scene...');c.textContent=Lg('Gerar','Generate');c.disabled=true;return}
  const run=B.findIndex((b,i)=>state(i)==='run'),waiting=B.filter((b,i)=>state(i)==='wait').length;
  if(SV&&SV.generating){
   const pr=run>=0?(SVB(B[run].id)||{}).progress:null,pct=pr&&pr.percent!=null?Math.round(Number(pr.percent))||0:0;
   st.innerHTML=(SV.stopping?Lg('<b>Parando.</b>','<b>Stopping.</b>'):run>=0?Lg(`<b>Gerando o bloco ${run+1}</b>${waiting?`, depois mais ${waiting}`:''}. Pode seguir a conversa.`,`<b>Generating block ${run+1}</b>${waiting?`, then ${waiting} more`:''}. You can carry on chatting.`):Lg('<b>Na fila do ComfyUI.</b>','<b>Queued in ComfyUI.</b>'))+RF()+`<div class="pg"><i style="width:${pct}%"></i></div>`;bindRF();
   c.textContent=Lg('Parar','Stop');c.className='b1 ghostb';c.disabled=busy||SV.stopping;c.onclick=()=>act({action:'stop'});return}
+ if(SV&&SV.improving){improvingFoot(st,c);return}
  if(SV&&SV.joining){st.innerHTML=Lg('<b>Juntando os blocos</b> num vídeo só.','<b>Joining the blocks</b> into one video.')+RF()+'<div class="pg"><i style="width:60%"></i></div>';bindRF();c.textContent=Lg('Juntando...','Joining...');c.disabled=true;return}
  if(!B.length){st.innerHTML=Lg('Linha do tempo vazia','The timeline is empty');c.textContent=Lg('Gerar','Generate');c.disabled=true;return}
  const bad=B.map((b,i)=>i).filter(i=>state(i)==='invalid');
  if(bad.length){st.innerHTML=Lg(`<b>Bloco ${bad[0]+1}</b> precisa de uma imagem inicial.`,`<b>Block ${bad[0]+1}</b> needs a start image.`);c.textContent=Lg('Gerar','Generate');c.disabled=true;return}
- if(n.length){const t=n.reduce((a,i)=>a+cost(i),0);
+ if(n.length){spec(false);const t=n.reduce((a,i)=>a+cost(i),0)+qCost();
   st.innerHTML=Lg(`<b>${n.length} ${n.length===1?'bloco':'blocos'}</b> sem vídeo ou com mudança`,`<b>${n.length} ${n.length===1?'block needs':'blocks need'}</b> generating`);
   c.textContent=n.length===1?Lg(`Gerar o bloco ${n[0]+1}, uns ${mins(t)}`,`Generate block ${n[0]+1}, about ${mins(t)}`):Lg(`Gerar ${n.length} blocos, uns ${mins(t)}`,`Generate ${n.length} blocks, about ${mins(t)}`);
-  c.onclick=()=>act({render:[]});return}
+  c.onclick=()=>act({render:[],quality:{...qWanted()}});return}
  // One block is already the whole video: open it instead of joining it with nothing.
  const one=B.length===1?B[0]:null,oneUrl=one?(one.type==='video'?(one.in>0||one.out<MEDIA[one.m].len?'':MEDIA[one.m].src):(shownTake(one)||{}).url):'';
- if(oneUrl&&!(SV&&SV.result&&SV.result.current&&!dirty())){st.innerHTML=Lg('<b>Bloco pronto.</b> Ponha mais blocos para montar uma cena.','<b>Block ready.</b> Add more blocks to build a scene.');c.textContent=Lg('Abrir o vídeo','Open the video');c.className='b1 ghostb';c.onclick=()=>{openLink(oneUrl);if(dirty())act({})};return}
+ if(oneUrl&&!(SV&&SV.result&&SV.result.current&&!dirty())){st.innerHTML=Lg('<b>Bloco pronto.</b> Ponha mais blocos para montar uma cena.','<b>Block ready.</b> Add more blocks to build a scene.');c.textContent=Lg('Abrir o vídeo','Open the video');c.className='b1 ghostb';c.onclick=()=>{openLink(oneUrl);if(dirty())act({})};if(!dirty())readyFoot(st,c,oneUrl);return}
  if(dirty()&&!(SV&&SV.result&&SV.result.current)){st.innerHTML=Lg('<b>Todos os blocos gerados.</b> Ainda dá para mexer; o que mudar volta a pedir geração.','<b>All blocks generated.</b> You can still edit; anything you change will need generating again.');c.textContent=`${Lg('Juntar em um vídeo','Join into one video')} (${fs(total())} s)`;c.onclick=()=>act({action:'join'});return}
- if(SV&&SV.result&&SV.result.current&&!dirty()){st.innerHTML=`${Lg('<b>Vídeo da cena pronto</b>','<b>Scene video ready</b>')}, ${fs(total())} s.`;c.textContent=Lg('Abrir o vídeo','Open the video');c.className='b1 ghostb';c.onclick=()=>openLink(SV.result.url);return}
+ if(SV&&SV.result&&SV.result.current&&!dirty()){st.innerHTML=`${Lg('<b>Vídeo da cena pronto</b>','<b>Scene video ready</b>')}, ${fs(total())} s.`;c.textContent=Lg('Abrir o vídeo','Open the video');c.className='b1 ghostb';c.onclick=()=>openLink(SV.result.url);readyFoot(st,c,SV.result.url);return}
  st.innerHTML=Lg('<b>Todos os blocos gerados.</b> Ainda dá para mexer; o que mudar volta a pedir geração.','<b>All blocks generated.</b> You can still edit; anything you change will need generating again.');c.textContent=`${Lg('Juntar em um vídeo','Join into one video')} (${fs(total())} s)`;c.onclick=()=>act({action:'join'});
+}
+
+// The scene video's quality, as a video editor shows it beside Export: "480p · 16 fps".
+// Raising either runs on the finished video (upscale, interpolate), never on the blocks:
+// chosen before generating, it runs once the scene is one video (Generate is the yes);
+// on a finished video, Apply is.
+const QK=['sharper','smoother'];
+// Q: the finished video as it is (ready) or the video still to make (from the plan).
+let QREADY=false;
+const qSrc=()=>QREADY?{labels:(SV&&SV.quality_labels)||{},rates:(SV&&SV.improve_seconds)||{},made:(SV&&SV.quality)||{}}
+ :{labels:((SV&&SV.quality_new)||{}).quality_labels||{},rates:((SV&&SV.quality_new)||{}).improve_seconds||{},made:{}};
+const qLabels=()=>qSrc().labels,qRates=()=>qSrc().rates,qMade=()=>qSrc().made;
+const qKeys=()=>QK.filter(k=>qLabels()[k]);
+const qWanted=()=>(SV&&SV.quality_wanted)||{};
+const qCost=()=>{QREADY=false;return qKeys().filter(k=>qWanted()[k]).reduce((a,k)=>a+(qRates()[k]||0),0)};
+const fpsWord=t=>t.replace(/ fps$/,Lg(' qps',' fps'));
+const specOf=o=>qKeys().map(k=>fpsWord(qLabels()[k][o[k]?1:0])).join(' · ');
+let SPEC=null; // the open popover: what is chosen in it
+const CARET='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+function spec(ready){
+ QREADY=ready;const f=$('fin'),keys=qKeys();if(!keys.length){f.innerHTML='';return}
+ const made=qMade(),r=qRates(),shown=ready?made:qWanted();
+ // Only what can still be made costs time; what cannot be raised any more stays down.
+ const can=k=>made[k]||r[k]!=null;
+ let h=`<button type="button" class="spec" id="spec" aria-expanded="${!!SPEC}" title="${Lg('Qualidade do vídeo','Video quality')}">${esc(specOf(shown))} ${CARET}</button>`;
+ if(SPEC){
+  const extra=keys.filter(k=>SPEC[k]&&!made[k]).reduce((a,k)=>a+(r[k]||0),0);
+  h+=`<div class="specpop" role="dialog" aria-label="${Lg('Qualidade do vídeo','Video quality')}">`+keys.map(k=>{const [lo,hi]=qLabels()[k];
+   return `<div class="seg">${[[0,lo],[1,hi]].map(([v,l])=>`<button type="button" data-k="${k}" data-v="${v}" aria-pressed="${!!SPEC[k]===!!v}"${busy||(ready&&made[k]&&!v)||(v&&!can(k))?' disabled':''}>${esc(fpsWord(l))}${v&&!made[k]&&r[k]!=null?`<small>+${mins(r[k])}</small>`:''}</button>`).join('')}</div>`}).join('')+
+   (ready?`<button type="button" class="b1 go" id="specgo"${extra&&!busy?'':' disabled'}>${extra?Lg(`Aplicar · ${mins(extra)}`,`Apply · ${mins(extra)}`):Lg('Já está assim','Already so')}</button>`:'')+`</div>`}
+ f.innerHTML=h;
+ $('spec').onclick=e=>{e.stopPropagation();SPEC=SPEC?null:{...(ready?made:qWanted())};foot()};
+ f.querySelectorAll('.seg button').forEach(b=>b.onclick=e=>{e.stopPropagation();SPEC={...SPEC,[b.dataset.k]:b.dataset.v==='1'};
+  if(ready)foot();else{const q={...qWanted(),[b.dataset.k]:b.dataset.v==='1'};SV.quality_wanted=q;foot();act({quality:q})}});
+ const go=$('specgo');if(go)go.onclick=e=>{e.stopPropagation();const want={...SPEC};SPEC=null;act({quality:want,action:'improve'})};
+}
+document.addEventListener('click',e=>{if(SPEC&&!e.target.closest('#fin')){SPEC=null;foot()}});
+// A finished video: open it (the improved one when there is one), or raise its quality.
+function readyFoot(st,c,url){
+ // Only a video the server can improve has the control (not, say, one imported clip).
+ if(SV&&SV.quality)spec(true);const F=SV&&SV.improved;
+ st.innerHTML=`${Lg('<b>Pronto</b>','<b>Ready</b>')} · ${fs(total())} s`;
+ if(SV&&SV.improve_error)st.innerHTML+=' · '+Lg('a melhoria falhou','the improvement failed');
+ c.className='b1';c.textContent=Lg('Abrir','Open');c.onclick=()=>openLink(F&&F.url||url);
+}
+// While it is improved, the footer says to what and can stop it, edited or not.
+function improvingFoot(st,c){
+ QREADY=true;const to=specOf({...qMade(),...Object.fromEntries(Object.entries(SV.improving_to||{}).filter(([,v])=>v))});
+ st.innerHTML=(SV.improve_stopping?Lg('<b>Parando.</b>','<b>Stopping.</b>'):qKeys().length?Lg(`<b>Melhorando para ${esc(to)}</b>`,`<b>Improving to ${esc(to)}</b>`):Lg('<b>Melhorando o vídeo.</b>','<b>Improving the video.</b>'))+RF();bindRF();
+ c.textContent=Lg('Parar','Stop');c.className='b1 ghostb';c.disabled=busy||!!SV.improve_stopping;c.onclick=()=>act({action:'stop'});
 }
 
 /* talking to the server */
@@ -533,7 +591,7 @@ async function refresh(force){
  finally{schedule()}
 }
 let timer=0,POLL=true;
-function schedule(){clearTimeout(timer);if(!POLL||!SCENE.id||!host.resources)return;const fast=SV&&(SV.generating||SV.joining);timer=setTimeout(()=>refresh(false),fast?2500:15000)}
+function schedule(){clearTimeout(timer);if(!POLL||!SCENE.id||!host.resources)return;const fast=SV&&(SV.generating||SV.joining||SV.improving);timer=setTimeout(()=>refresh(false),fast?2500:15000)}
 async function reload(){
  if(host.resources){await refresh(true);return}
  try{const d=parse(await host.callTool('scene_edit',{scene_id:SCENE.id}));if(!d.error)apply(d,true)}catch(e){}
