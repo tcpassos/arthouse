@@ -14,6 +14,7 @@ import io
 import itertools
 import json
 import logging
+import os
 import secrets
 import shutil
 import re
@@ -64,7 +65,8 @@ from arthouse.render.client import (ComfyClient, ComfyError, ComfyExecutionFaile
                                     ComfyRejected, ComfyTimeout, ComfyUnauthorized,
                                     ComfyUnreachable, images_of)
 from arthouse.render.generate import Generation, RenderInputError
-from arthouse.settings import PluginSettings, load_settings
+from arthouse import comfy_paths
+from arthouse.settings import PluginSettings, load_settings, unreplaced_data_dir
 
 logger = logging.getLogger("arthouse.server")
 
@@ -1097,9 +1099,8 @@ def _package_remedy(pkg: ModelPackage) -> str:
         return (f"It comes with package `{pkg.name}`: ask the person, then call "
                 f'install_package(package="{pkg.name}"), which first lists what it '
                 "downloads. Never download it with install_file or any other way.")
-    return (f"It comes with package `{pkg.name}`, which arthouse cannot install on this "
-            "ComfyUI. Tell the person this machine needs that package (a comfyforge pod "
-            "gets it from a new config) and stop. Never download the file yourself.")
+    reason = _install_unavailable() or "tell the person, and stop."
+    return f"It comes with package `{pkg.name}`, which arthouse cannot install here: " + reason
 
 
 def _lacks_package_files(pkg: ModelPackage, lacking: dict[str, list[Any]]) -> bool:
@@ -1555,11 +1556,26 @@ async def check_environment(wait_seconds: int = 0, package: str | None = None) -
             exists, when arthouse knows more than one model.
     """
     cfg = settings()
+    await _ask_comfyui_folders()
     url, source = comfyui_url()
     report: dict[str, Any] = {"ready": False,
                               "comfyui_url": url, "comfyui_url_source": source,
                               "comfyui_auth": _auth_state(url),
                               "data_dir": str(cfg.data_dir)}
+    models_root = _comfyui_models_dir()
+    if models_root is not None and _shares_disk():
+        # Where install_file and install_package write, and how arthouse knows.
+        report["comfyui_models_dir"] = str(models_root)
+        report["comfyui_models_dir_source"] = (
+            "ARTHOUSE_COMFYUI_MODELS_DIR" if cfg.comfyui_models_dir is not None
+            else "asked the ComfyUI on this computer")
+    earlier = unreplaced_data_dir()
+    if earlier is not None and earlier != cfg.data_dir:
+        report["earlier_data_dir"] = str(earlier)
+        report["earlier_data_note"] = (
+            "Images and records from before are in earlier_data_dir: this chat program did "
+            "not fill in the data folder's name. Tell the person once; they may move its "
+            "contents into data_dir.")
     working = jobs.reports()
     if working:
         report["installing"] = working
@@ -1642,7 +1658,7 @@ async def check_environment(wait_seconds: int = 0, package: str | None = None) -
                       "adds one, once the person agrees to the download."
                       if _install_unavailable() is None else
                       "No model arthouse knows is installed on this ComfyUI: tell the "
-                      "person which package it needs."))
+                      "person which package it needs. " + NO_WORKAROUND))
     return json.dumps(report, ensure_ascii=False, indent=2)
 
 
@@ -1650,7 +1666,7 @@ async def _video_environment() -> dict[str, Any]:
     """What a video run depends on beyond the workflow: whether ComfyUI was started
     with SageAttention, and whether arthouse reads ComfyUI's disk."""
     found: dict[str, Any] = {
-        "reads_comfyui_disk": settings().comfyui_models_dir is not None and _shares_disk()}
+        "reads_comfyui_disk": _comfyui_models_dir() is not None and _shares_disk()}
     try:
         stats = await _client().system_stats()
     except (ComfyError, AttributeError):
@@ -2093,7 +2109,7 @@ async def _entry_files(entry: Any) -> list[str]:
 
 def _models_dir() -> Path | None:
     """ComfyUI's models folder, when arthouse reads the same disk."""
-    root = settings().comfyui_models_dir
+    root = _comfyui_models_dir()
     return root if root is not None and root.is_dir() and _shares_disk() else None
 
 
@@ -2340,15 +2356,72 @@ async def list_library(kind: str, query: str | None = None, limit: int = 50,
 
 
 def _shares_disk() -> bool:
-    """True unless `connect` pointed arthouse at another ComfyUI than the one on its disk."""
+    """True unless `connect` pointed arthouse at another ComfyUI than the one on its disk
+    (one on this computer whose folders arthouse found shares it too)."""
     url, source = comfyui_url()
-    return source != "connect" or url.rstrip("/") == settings().comfyui_url.rstrip("/")
+    if source != "connect" or url.rstrip("/") == settings().comfyui_url.rstrip("/"):
+        return True
+    return settings().comfyui_models_dir is None and _discovered() is not None
+
+
+def _discovered() -> comfy_paths.Found | None:
+    """ComfyUI's folders as the ComfyUI in use on this computer gave them, when no
+    ARTHOUSE_COMFYUI_MODELS_DIR says where they are (see arthouse.comfy_paths)."""
+    cfg = settings()
+    if cfg.comfyui_models_dir is not None:
+        return None
+    url, _ = comfyui_url()
+    return comfy_paths.discover(url, auth=cfg.comfyui_auth if connection.may_carry_auth(url) else "")
+
+
+async def _ask_comfyui_folders() -> None:
+    """Ask the ComfyUI on this computer for its folders off the event loop, so the
+    calls after it find the answer remembered (see arthouse.comfy_paths)."""
+    await asyncio.to_thread(_discovered)
+
+
+def _comfyui_models_dir() -> Path | None:
+    """ComfyUI's `models` folder: ARTHOUSE_COMFYUI_MODELS_DIR, or the one the ComfyUI on
+    this computer named. None when neither is known."""
+    configured = settings().comfyui_models_dir
+    if configured is not None:
+        return configured
+    found = _discovered()
+    return found.models if found is not None else None
+
+
+#: Kinds ComfyUI also reads from a second folder of an older name: a file there is
+#: installed too.
+FOLDER_ALIASES = {"diffusion_models": ("unet",), "text_encoders": ("clip",)}
+
+
+def _write_folder(root: Path, folder: str) -> Path:
+    """Where a file of one kind is written: `root/<kind>`, unless the ComfyUI on this
+    computer named other folders for that kind and not this one (an
+    extra_model_paths.yaml with its own layout), then the first it named."""
+    found = _discovered()
+    named = found.folders.get(folder) if found is not None else None
+    if named and root / folder not in named:
+        return named[0]
+    return root / folder
+
+
+def _has_model_file(root: Path, folder: str, name: str) -> bool:
+    found = _discovered()
+    places = [root / folder, *(root / alias for alias in FOLDER_ALIASES.get(folder, ()))]
+    if found is not None:
+        places += [p for p in found.folders.get(folder, ()) if p not in places]
+    return any((place / name).exists() for place in places)
 
 
 def _shared_output_dir() -> Path | None:
     """ComfyUI's output folder, when arthouse can write the image it saved there."""
-    root = settings().comfyui_output_dir
-    return root if root is not None and root.is_dir() and _shares_disk() else None
+    cfg = settings()
+    root = cfg.comfyui_output_dir
+    url, _ = comfyui_url()
+    # The configured ComfyUI's folder: not that of another one `connect` chose.
+    same = url.rstrip("/") == cfg.comfyui_url.rstrip("/")
+    return root if root is not None and root.is_dir() and same else None
 
 
 def _civitai_lookup(pkg: ModelPackage):
@@ -2359,7 +2432,7 @@ def _civitai_lookup(pkg: ModelPackage):
     cfg = settings()
     declared = {(entry.folder, name): version for entry in pkg.library.values()
                 for name, version in entry.civitai_versions.items()}
-    models_dir = cfg.comfyui_models_dir if _shares_disk() else None
+    models_dir = _comfyui_models_dir() if _shares_disk() else None
 
     def lookup(folder: str, name: str) -> int | None:
         recorded = sources.civitai_version(cfg.data_dir, folder, name, models_dir=models_dir)
@@ -2379,16 +2452,17 @@ def _identify_files(pkg: ModelPackage, params: dict[str, Any]) -> None:
     Runs beside the render. Only when arthouse can read ComfyUI's files, and never for a
     file with a recorded answer or one the package names itself."""
     cfg = settings()
-    if cfg.comfyui_models_dir is None or not _shares_disk():
+    models_dir = _comfyui_models_dir()
+    if models_dir is None or not _shares_disk():
         return
     lookup = _civitai_lookup(pkg)
     for folder, item, _ in pnginfo.files(pkg, params):
         key = (folder, item["name"])
         if key in _identifying or lookup(*key) is not None or sources.is_known(
-                cfg.data_dir, *key, models_dir=cfg.comfyui_models_dir):
+                cfg.data_dir, *key, models_dir=models_dir):
             continue
         task = asyncio.create_task(asyncio.to_thread(
-            sources.identify, cfg.data_dir, cfg.comfyui_models_dir, *key))
+            sources.identify, cfg.data_dir, models_dir, *key))
         _identifying[key] = task
         task.add_done_callback(lambda _, key=key: _identifying.pop(key, None))
 
@@ -2437,20 +2511,34 @@ def _package_file(*links: str | None, prefer: str | None = None) -> tuple[str, s
     return None
 
 
+#: What the agent is told whenever arthouse cannot install: not to do it itself.
+NO_WORKAROUND = ("Do not download, copy or move the file yourself, and do not look for "
+                 "ComfyUI's folders: tell the person which file or package is missing, "
+                 "with its link, and stop.")
+
+
 def _install_unavailable() -> str | None:
     """Why `install_file` cannot run here, or None when it can."""
     cfg = settings()
-    root = cfg.comfyui_models_dir
+    root = _comfyui_models_dir()
+    url, _ = comfyui_url()
     if root is None:
-        return ("arthouse does not share a disk with ComfyUI here (ARTHOUSE_COMFYUI_MODELS_DIR is "
-                "not set), so it cannot put files in ComfyUI's folders. Install the file on "
-                "the ComfyUI machine instead.")
+        if comfy_paths.is_local(url):
+            return ("arthouse could not tell where this computer's ComfyUI keeps its models "
+                    f"(from the ComfyUI at {url}), so it cannot install files. "
+                    + NO_WORKAROUND + " Tell them they can set ARTHOUSE_COMFYUI_MODELS_DIR "
+                    "(a setting of the arthouse plugin) to ComfyUI's models folder, and "
+                    "arthouse will install there after a restart.")
+        return (f"The ComfyUI at {url} is on another machine, so arthouse cannot put files "
+                "in its folders. " + NO_WORKAROUND + " That machine gets them from its own "
+                "setup (on a comfyforge pod, a config that names the package).")
     if not root.is_dir():
-        return f"ARTHOUSE_COMFYUI_MODELS_DIR ({root}) is not a folder on this machine."
+        return (f"ComfyUI's models folder ({root}) is not a folder on this machine. "
+                + NO_WORKAROUND)
     if not _shares_disk():
-        url, _ = comfyui_url()
         return (f"arthouse is connected to {url}, not to the ComfyUI that shares its disk "
-                f"({cfg.comfyui_url}). A file written here would not reach it.")
+                f"({cfg.comfyui_url}). A file written here would not reach it. "
+                + NO_WORKAROUND)
     return None
 
 
@@ -2468,7 +2556,8 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
     discarded; a model of another family is refused. Accepts https links to a
     `.safetensors` file on huggingface.co, civitai.com or civitai.red; never replaces an existing
     file. Access tokens come from arthouse's environment, never from chat. Afterwards
-    `list_library` shows the file.
+    `list_library` shows the file. When this refuses because arthouse cannot install
+    here, never download the file another way: tell the person and stop.
 
     Args:
         url: The file's link: huggingface.co `.../resolve/...`, a civitai.com or
@@ -2477,6 +2566,7 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
         name: File name to save as, ending in .safetensors. Omit to use the link's name.
         package: The model the file is for, when get_guide listed more than one.
     """
+    await _ask_comfyui_folders()
     reason = _install_unavailable()
     if reason:
         return _not_applicable(reason)
@@ -2489,7 +2579,10 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
         kinds = ", ".join(sorted(pkg.library)) or "none"
         return _fail(ValueError(f"unknown library kind '{kind}'. Use one of: {kinds}"))[0]
     cfg = settings()
-    folder = cfg.comfyui_models_dir / entry.folder
+    models_root = _comfyui_models_dir()
+    if models_root is None:  # a `connect` meanwhile
+        return _not_applicable(_install_unavailable() or "ComfyUI's folders are not known")
+    folder = _write_folder(models_root, entry.folder)
     # A single-value kind (the model itself) must match the package's default file,
     # which the workflow and the guide were made for.
     video = gen_mod.OPERATION not in pkg.operations
@@ -2498,7 +2591,7 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
     reference = (folder / str(spec.default) if entry.insert is None and not entry.single
                  and spec is not None and spec.default else None)
     ref = _reference_file(pkg) if entry.insert is not None else None
-    lora_of = cfg.comfyui_models_dir / ref[0] / ref[1] if ref else None
+    lora_of = models_root / ref[0] / ref[1] if ref else None
     # The page first: a file its page says is for another model is not downloaded.
     page_key = link = None
     try:
@@ -2539,6 +2632,7 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
     report: dict[str, Any] = {
         "status": "installed", "kind": kind, "folder": entry.folder, "param": entry.param,
         "file": done.name, "size_mb": round(done.size / 2**20, 1),
+        "saved_in": str(folder),
     }
     try:
         files = await _entry_files(entry)
@@ -2587,7 +2681,10 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
 
 def _custom_nodes_dir() -> Path | None:
     """ComfyUI's custom_nodes folder: the one beside its models folder, when there."""
-    root = settings().comfyui_models_dir
+    found = _discovered()
+    if found is not None and found.custom_nodes is not None:
+        return found.custom_nodes
+    root = _comfyui_models_dir()
     folder = root.parent / "custom_nodes" if root is not None else None
     return folder if folder is not None and folder.is_dir() else None
 
@@ -2619,7 +2716,7 @@ def _missing_models(config: dict) -> list[dict[str, Any]]:
 
     An entry with `sha256` is installed only if its bytes match (`install_pinned`), and
     may be a `.pt`; with `extract` it is a zip, and that file inside it is the one kept."""
-    root = settings().comfyui_models_dir
+    root = _comfyui_models_dir()
     lacking: list[dict[str, Any]] = []
     for model in config.get("models", []):
         if not isinstance(model, dict) or not isinstance(model.get("url"), str):
@@ -2646,7 +2743,7 @@ def _missing_models(config: dict) -> list[dict[str, Any]]:
                 item["file"] = install_mod.sanitize_name(raw)
         except install_mod.InstallError as exc:
             item["cannot"] = str(exc)
-        if "cannot" in item or not (root / folder / item["file"]).exists():
+        if "cannot" in item or root is None or not _has_model_file(root, folder, item["file"]):
             lacking.append(item)
     return lacking
 
@@ -2678,25 +2775,25 @@ async def _has_manager() -> bool:
         return False
 
 
-async def _comfy_python() -> Path | None:
+async def _comfy_python(models_root: Path) -> Path | None:
     try:
         argv = ((await _client().system_stats()).get("system") or {}).get("argv")
     except (ComfyError, AttributeError):
         argv = None
-    return nodes_mod.interpreter(argv if isinstance(argv, list) else None,
-                                 settings().comfyui_models_dir.parent)
+    return nodes_mod.interpreter(argv if isinstance(argv, list) else None, models_root.parent)
 
 
 def _install_work(models: list[dict[str, Any]], wanted: list[dict[str, Any]],
-                  python: Path | None) -> Any:
+                  python: Path | None, models_root: Path) -> Any:
     cfg = settings()
     url, _ = comfyui_url()
     headers = {"Authorization": cfg.comfyui_auth} if cfg.comfyui_auth else {}
+    folders = {model["folder"]: _write_folder(models_root, model["folder"]) for model in models}
 
     def work(job: jobs.Job) -> None:
         for model in models:
             job.step(f"downloading {model['file']} ({model['size_mb']} MB)")
-            folder = cfg.comfyui_models_dir / model["folder"]
+            folder = folders[model["folder"]]
             try:
                 if "sha256" in model:
                     done = install_mod.install_pinned(
@@ -2757,6 +2854,10 @@ async def _install(key: str, title: str, models: list[dict[str, Any]],
         if running is not None:
             body["last_install"] = running.report()
         return answer(body)
+    models_root = _comfyui_models_dir()
+    if models_root is None:  # a `connect` meanwhile
+        return answer({"status": "not_applicable",
+                       "reason": _install_unavailable() or "ComfyUI's folders are not known"})
     if wanted and _custom_nodes_dir() is None:
         for node in wanted:
             node.setdefault("cannot", "ComfyUI's custom_nodes folder is not beside its models "
@@ -2783,11 +2884,12 @@ async def _install(key: str, title: str, models: list[dict[str, Any]],
                        "and stop."})
     refused = [item for item in models + wanted if "cannot" in item]
     need = sum(model.get("size_mb", 0) for model in models) * 2**20
-    free = shutil.disk_usage(settings().comfyui_models_dir).free
+    free = shutil.disk_usage(models_root).free
     body = {"models": [{k: m[k] for k in ("file", "folder", "size_mb", "cannot") if k in m}
                        for m in models],
             "custom_nodes": wanted,
-            "download_mb": round(need / 2**20), "free_mb": round(free / 2**20)}
+            "download_mb": round(need / 2**20), "free_mb": round(free / 2**20),
+            "into": str(models_root)}
     if skipped:
         body["skipped"] = [{k: m[k] for k in ("file", "folder", "cannot")} for m in skipped]
     if license:
@@ -2802,11 +2904,11 @@ async def _install(key: str, title: str, models: list[dict[str, Any]],
                        "for it. Nothing was downloaded."})
     if not confirm:
         return answer({"status": "not started", **body, "next": "Tell the person what this "
-                       "installs (the size, each custom node by its link: a custom node "
-                       "is code that will run in their ComfyUI, and `license` when there is one). Only after they agree, "
+                       "installs and where (`into`), the size, each custom node by its link (a custom node "
+                       "is code that will run in their ComfyUI), and `license` when there is one. Only after they agree, "
                        "call again with confirm=true."})
-    job = jobs.start(key, title, _install_work(models, wanted,
-                                               await _comfy_python() if wanted else None))
+    job = jobs.start(key, title, _install_work(
+        models, wanted, await _comfy_python(models_root) if wanted else None, models_root))
     return answer({**job.report(), **body, "next": "It runs in the background and can take "
                    "many minutes. Tell the person it started and stop there: do not call "
                    "`check_environment` again and again to wait for it. When they ask, or "
@@ -2831,6 +2933,7 @@ async def install_package(package: str, confirm: bool = False) -> str:
             or an add-on: `areas` (the detectors `edit` uses to find a part by name).
         confirm: True only after the person agreed to what the first call listed.
     """
+    await _ask_comfyui_folders()
     reason = _install_unavailable()
     if reason:
         return _not_applicable(reason)
@@ -2873,6 +2976,7 @@ async def install_node(url: str, ref: str | None = None, subdir: str | None = No
         subdir: A folder inside the repository, when the node is only that folder.
         confirm: True only after the person agreed to this repository.
     """
+    await _ask_comfyui_folders()
     reason = _install_unavailable()
     if reason:
         return _not_applicable(reason)
@@ -3265,6 +3369,7 @@ async def connect(url: str | None = None) -> str:
         connection.write(cfg.data_dir, connection.normalize(url) if url else None)
     except connection.ConnectionError_ as exc:
         return _fail(exc)[0]
+    comfy_paths.forget()
     active, source = comfyui_url()
     report: dict[str, Any] = {"comfyui_url": active, "comfyui_url_source": source,
                               "comfyui_auth": _auth_state(active)}
@@ -3299,17 +3404,54 @@ PLAYER_URI = "ui://arthouse/player"
                           "images, or shows them, in the conversation.",
               mime_type=mcp_media.RESOURCE_MIME)
 def player_page() -> str:
+    page_fetched()
     return mcp_media.page()
 
 
+#: Chat programs that say they show pages and do not, as their `clientInfo.name` reads
+#: (lower case). Cursor announces MCP Apps and never asks for the page (3.34, 12/2026):
+#: its "Cursor" agent window and its "cursor-vscode" editor alike. Its version is not in
+#: the protocol, so it is taken at its word again only once it asks for a page.
+SAYS_BUT_SHOWS_NO_PAGES = frozenset({"cursor", "cursor-vscode"})
+_page_fetched = False
+
+
+def page_fetched() -> None:
+    """A chat program asked for one of arthouse's pages: it does show them."""
+    global _page_fetched
+    _page_fetched = True
+
+
+def _client_name(ctx: Context) -> str:
+    """The chat program's own name for itself (`clientInfo.name`), lower case; "" when
+    it gave none."""
+    try:
+        request = ctx.request_context
+    except (LookupError, ValueError, AttributeError):
+        return ""
+    for holder in (getattr(request, "connection", None), getattr(request, "session", None)):
+        params = getattr(holder, "client_params", None)
+        info = getattr(params, "client_info", None)
+        if info is not None:
+            return str(getattr(info, "name", "") or "").strip().lower()
+    return ""
+
+
 def _shows_pages(ctx: Context | None) -> bool:
-    """Whether the chat program that sent this request shows MCP App pages."""
+    """Whether the chat program that sent this request shows MCP App pages.
+    ARTHOUSE_PAGES=on or off overrides what it says (for every client of this process)."""
     if ctx is None:
         return False
-    try:
-        return client_supports_apps(ctx)
-    except (LookupError, ValueError, AttributeError):
+    forced = os.environ.get("ARTHOUSE_PAGES", "").strip().lower()
+    if forced in ("off", "0", "false", "no"):
         return False
+    try:
+        says = client_supports_apps(ctx)
+    except (LookupError, ValueError, AttributeError):
+        says = False
+    if forced in ("on", "1", "true", "yes"):
+        return True
+    return says and (_page_fetched or _client_name(ctx) not in SAYS_BUT_SHOWS_NO_PAGES)
 
 
 def _workflow_title(gen: Generation) -> str:
@@ -3466,9 +3608,10 @@ def compare_images(generation_ids: list[str], labels: list[str] | None = None,
     if ctx is not None and not _shows_pages(ctx):
         return told(json.dumps({
             "status": "no page", "images": _numbered(gens, names, links=True),
-            "next": "This chat shows no pages. Give the person the links or paths, numbered, "
-                    "say in a line how they differ from what you saw, and ask which to "
-                    "keep."}, ensure_ascii=False))
+            "next": "This chat shows no pages. Give the person each image as a numbered "
+                    "list item: its `link` exactly as given (it opens the image), else its "
+                    "`image_url` or `image_path`. Say in a line how they differ from what "
+                    "you saw, and ask which to keep."}, ensure_ascii=False))
     pictures = [_media_image(gen, name) for gen, name in zip(gens, names)]
     models = {gen.model for gen in gens}
     pkg = packages().get(next(iter(models))) if len(models) == 1 else None
@@ -3513,6 +3656,15 @@ def _numbered(gens: list[Generation], names: list[str | None], *,
             entry["image_url"] = url
         elif not url:
             entry["image_path"] = gen.images[0]
+            if links:
+                # A file link opens the image in a chat program that shows no pages
+                # (Cursor opens it in an editor tab).
+                try:
+                    uri = Path(gen.images[0]).as_uri()
+                except ValueError:
+                    uri = None
+                if uri:
+                    entry["link"] = f"[{n}. {name or 'Image'}]({uri})"
         numbered[str(n)] = entry
     return numbered
 
@@ -3641,7 +3793,9 @@ def show_images(generation_ids: list[str], labels: list[str] | None = None,
     if ctx is not None and not _shows_pages(ctx):
         return told(json.dumps({
             "status": "no page", "images": _numbered(gens, names, links=True),
-            "next": "This chat shows no pages. Give the person the links or paths, numbered."},
+            "next": "This chat shows no pages. Give the person each image as a numbered "
+                    "list item: its `link` exactly as given (it opens the image), else its "
+                    "`image_url` or `image_path`."},
             ensure_ascii=False))
     pictures = [_media_image(gen, name) for gen, name in zip(gens, names)]
     models = {gen.model for gen in gens}
@@ -3742,6 +3896,7 @@ def make_board(generation_ids: list[str], labels: list[str] | None = None,
               description="A page to paint the area of an image to change, or to draw on.",
               mime_type=canvas.RESOURCE_MIME)
 def canvas_page() -> str:
+    page_fetched()
     return mcp_canvas.page()
 
 

@@ -1160,6 +1160,20 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     diálogo "Tool call", regras do chat seguem o `next`), sobre a mesma base de 14/12.
     `ARTHOUSE_REF` do site, `DEFAULT_REF` do plugin e o template vão para `v0.14.0`.
     618 testes. Plano: `release/plano-lancamento-0.14.0.md` nos arquivos do projeto.
+68. **arthouse no Cursor** (15/12/2026). Lido no Cursor 3.34.23: o plugin lê o
+    `.mcp.json` antes do `mcp.json` (o primeiro que define um servidor ganha), troca só
+    `${CLAUDE_PLUGIN_ROOT}`/`${CURSOR_PLUGIN_ROOT}` e deixa literal o que não conhece; por isso
+    as imagens iam para uma pasta chamada `${CLAUDE_PLUGIN_DATA}` dentro da instalação do
+    Cursor. Agora um `${...}` não trocado é ignorado e, sem pasta, os dados vão para
+    `<repo>/data` (se já existe) ou para a pasta do usuário (`%LOCALAPPDATA%\arthouse`);
+    `check_environment` aponta a pasta antiga. O Cursor anuncia MCP Apps e nunca pede a
+    página (`clientInfo` "Cursor" ou "cursor-vscode"): recebe links `file://` numerados, que
+    abrem a imagem no editor, até pedir uma página; `ARTHOUSE_PAGES` força. Sem
+    `ARTHOUSE_COMFYUI_MODELS_DIR`, com o ComfyUI num endereço local, o arthouse pergunta as
+    pastas ao ComfyUI (`/internal/folder_paths`) e só as usa se os arquivos listados estão
+    neste disco; antes, a recusa ("instale na máquina do ComfyUI") levava o agente a baixar
+    modelos à mão. Recusas dizem para não contornar. Tokens do Civitai/HF chegam ao servidor
+    `arthouse` pelo plugin.
 
 ## 6. O que falta
 

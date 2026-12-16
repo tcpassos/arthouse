@@ -98,7 +98,8 @@ the refusal or the guide names. Call it without `confirm`, tell the user what it
 lists and how large it is, and confirm only after they agree. Never use `install_file`
 for it, and never download a model or a node any other way or into another folder.
 When it says arthouse cannot install here, or the disk has no room, tell the user
-what it said and stop. The install runs in the background: tell the user it started
+what it said and stop, even when ComfyUI runs on this same computer: never fetch it
+with a shell, a script or the browser, nor look for ComfyUI's folders. The install runs in the background: tell the user it started
 and stop. Run the workflow again when they ask; if it is refused again because the
 install is still going, say so and stop.
 

@@ -232,7 +232,7 @@ All through environment variables.
 | `ARTHOUSE_COMFYUI_URL` | `http://127.0.0.1:8188` | Where ComfyUI answers by default. The `connect` tool overrides it at runtime |
 | `ARTHOUSE_COMFYUI_AUTH` | empty | Value of the `Authorization` header, e.g. `Bearer <token>`. For a ComfyUI exposed on the internet |
 | `ARTHOUSE_MODELS_DIR` | `<repo>/models` | Where model packages live |
-| `ARTHOUSE_DATA_DIR` | `<repo>/data` | Where images and generation records are written |
+| `ARTHOUSE_DATA_DIR` | see meaning | Where images and generation records are written. Unset (or left as an unreplaced `${...}`, as Cursor does with `${CLAUDE_PLUGIN_DATA}`): `<repo>/data` when that folder exists, otherwise the user's own folder (`%LOCALAPPDATA%\arthouse` on Windows, `~/Library/Application Support/arthouse` on macOS, `~/.local/share/arthouse` elsewhere) |
 | `ARTHOUSE_RENDER_WAIT` | `100` | Seconds one tool call waits before returning a "running" generation |
 | `ARTHOUSE_DRAFT_SECONDS` | `10` | Seconds of draft video (the package's own size) one request makes before a video waits for the person's yes; a larger size or a final version always waits. `0` never asks |
 | `ARTHOUSE_TRANSPORT` | `stdio` | `stdio`, or `http` to serve streamable HTTP for a client on another machine |
@@ -242,7 +242,8 @@ All through environment variables.
 | `ARTHOUSE_OPENWEBUI_URL` | empty | Open WebUI's address as arthouse reaches it (`http://127.0.0.1:3000` in the chat image). With it, `import_image(attachment=...)` reads a picture attached in the chat a request comes from: Open WebUI must send the user's session (`auth_type: session`) and the headers `X-Arthouse-Chat-Id: {{CHAT_ID}}` and `X-Arthouse-User-Message-Id: {{USER_MESSAGE_ID}}` |
 | `ARTHOUSE_IMPORT_DIRS` | empty | More folders `import_image(path=...)` may read pictures from, separated by `:` (`;` on Windows). Over stdio only |
 | `ARTHOUSE_PUBLIC_URL` | empty | Address the HTTP server is reached at from outside. When set, results carry a signed `image_url` |
-| `ARTHOUSE_COMFYUI_MODELS_DIR` | empty | ComfyUI's `models` folder, when arthouse runs on the same disk (e.g. `/workspace/models`). Turns on `install_file` (unset, it answers that it is not available) and lets arthouse identify the files there on Civitai by their hash |
+| `ARTHOUSE_COMFYUI_MODELS_DIR` | empty | ComfyUI's `models` folder, when arthouse runs on the same disk (e.g. `/workspace/models`). Turns on `install_file`, `install_package` and `install_node`, and lets arthouse identify the files there on Civitai by their hash. Unset, and with ComfyUI at a local address, arthouse asks that ComfyUI where its folders are (`/internal/folder_paths`) and uses them when the files it lists are on this disk; otherwise installing is not available |
+| `ARTHOUSE_PAGES` | empty | `on` or `off` forces arthouse's pages (comparison, gallery, player, canvas) for every client of this process. Empty: pages when the client says it shows them, except Cursor, which says so and does not: it gets file links until it asks for a page |
 | `ARTHOUSE_COMFYUI_OUTPUT_DIR` | empty | ComfyUI's `output` folder, when arthouse runs on the same disk (e.g. `/workspace/output`). The image ComfyUI saved there gets the same Civitai resources as arthouse's copy |
 | `ARTHOUSE_INSTALL_MAX_MB` | `8192` | Largest file `install_file` downloads, where the package sets no limit of its own for the kind |
 | `ARTHOUSE_COMFYUI_RESTART` | empty | Command that restarts ComfyUI, run after a custom node is installed and ComfyUI is idle. Unset, arthouse asks ComfyUI-Manager when ComfyUI has it, and otherwise tells the person to restart ComfyUI |
