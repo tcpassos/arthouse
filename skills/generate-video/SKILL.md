@@ -83,7 +83,10 @@ Only a package that `get_guide` says makes scenes.
 3. **The editor is on screen** when the result says so: the user reorders, retimes
    and generates there. Say in one sentence what you laid out and how long it takes
    (`estimate_seconds`). Call `render_scene` only when they ask; a result with
-   `ask_user` or a `next` saying to use the editor: tell them and stop.
+   `ask_user` or a `next` saying to use the editor: tell them and stop. In the
+   editor the user puts cast members in blocks and makes each start picture from the
+   block's text; a new cast member asked for meanwhile goes in with `cast` and the
+   `scene_id`, then `show_scene` brings the editor back below the chat.
 4. **Before you change or discuss a scene**, call `get_scene`: the user may have
    changed it. Change it with `scene_update`, with the `version` you read and all
    the blocks, keeping their ids. Lost the scene? `get_guide` lists recent ones.

@@ -1,0 +1,141 @@
+"""The editor's start pictures: a block whose picture is made from its own text and who
+is in it (`picture`, `who`), drawn in the background, without moving the scene's version."""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from arthouse import cast as cast_mod
+from arthouse import cast_server, scene_server, scenes
+from arthouse.scenes import Block, Keyframe, Scene, Who
+from tests.test_edit import world  # noqa: F401  (a fixture)
+
+SID = "scene-test-0001"
+
+
+def _scene(*blocks: Block) -> Scene:
+    return Scene(id=SID, model="wan22", blocks=list(blocks))
+
+
+def _page(result) -> dict:
+    return json.loads(result.content[0].text)
+
+
+def _mira(cfg, source) -> str:
+    cast_server.cast("add", name="Mira", traits="green eyes, freckles", look="yellow raincoat",
+                     generation_id=source.id, scene_id=SID)
+    return cast_mod.find(cfg.data_dir, "Mira").id
+
+
+def test_a_picture_block_waits_for_its_text_and_is_cut():
+    from arthouse.modelpkg import load_package
+    from tests.test_scenes import MODELS
+    wan = load_package(MODELS / "wan22")
+    scene = _scene(Block(id="a", kind="gen", prompt="walks"),
+                   Block(id="b", kind="gen", picture="cast"))
+    scenes.normalize(scene.blocks, wan.timeline)
+    assert scene.blocks[1].joined is False
+    plans = scenes.plans(scene, wan)
+    assert plans[1]["state"] == "needs_keyframe" and plans[1]["needs_text"]
+    scene.blocks[1].prompt = "Mira lifts the mug"
+    plans = scenes.plans(scene, wan)
+    assert plans[1]["state"] == "needs_keyframe" and "needs_text" not in plans[1]
+    assert scenes.picture_text(scene.blocks[1]) == "Mira lifts the mug"
+
+
+def test_choosing_one_of_its_own_pictures_keeps_what_it_is_made_from():
+    scene = _scene(Block(id="a", kind="gen", prompt="x", picture="cast", start="g2", joined=False,
+                         keyframes=[Keyframe(generation_id="g1"), Keyframe(generation_id="g2")]))
+    back = scenes.blocks_from(scenes.merged(scene, [{"id": "a", "start": "g1"}]))[0]
+    assert back.start == "g1" and back.picture == "cast"
+    mine = scenes.blocks_from(scenes.merged(scene, [{"id": "a", "start": "u9"}]))[0]
+    assert mine.start == "u9" and mine.picture is None
+    # A caller that read the block before its picture came does not empty it...
+    old = scenes.blocks_from(scenes.merged(scene, [{"id": "a", "start": None, "prompt": "y"}]))[0]
+    assert old.start == "g2" and old.prompt == "y"
+    # ...but joining the seam does (the block then carries on from the one before).
+    joined = scenes.blocks_from(scenes.merged(
+        scene, [{"id": "a", "start": None, "picture": None, "joined": True}]))[0]
+    assert joined.start is None and joined.picture is None
+    # A picture made from the chat's plan: joining (from the editor) drops the plan too,
+    # and the chat drops the picture by clearing the plan with it.
+    chat = _scene(Block(id="a", kind="gen", start="g1", start_plan="@Mira waves", joined=False,
+                        keyframes=[Keyframe(generation_id="g1", text="@Mira waves")]))
+    joined = scenes.blocks_from(scenes.merged(chat, [{"id": "a", "start": None, "joined": True}]))[0]
+    assert joined.start is None and joined.start_plan is None and joined.joined
+    dropped = scenes.blocks_from(scenes.merged(chat, [{"id": "a", "start": None,
+                                                      "start_plan": None}]))[0]
+    assert dropped.start is None and dropped.start_plan is None
+    replanned = scenes.blocks_from(scenes.merged(chat, [{"id": "a", "start": None,
+                                                        "start_plan": "@Mira runs"}]))[0]
+    assert replanned.start is None and replanned.start_plan == "@Mira runs"
+
+
+def test_who_is_in_the_picture_and_plain_names_become_mentions(world):  # noqa: F811
+    _, cfg, source = world
+    scenes.save(cfg.data_dir, _scene())
+    mira = _mira(cfg, source)
+    everyone = cast_mod.entries(cfg.data_dir)
+    block = Block(id="a", kind="gen", prompt="Mira lifts the mug", picture="cast",
+                  who=[Who(id=mira)])
+    found, wrong, loose = cast_server.who_in(block.prompt, block, everyone)
+    assert [e.name for e, _ in found] == ["Mira"] and not wrong and not loose
+    assert cast_server.mark_names("Mira lifts the mug, mira laughs", found) == \
+        "@Mira lifts the mug, mira laughs"  # case-sensitive: "mira" may be a word, not the name
+    assert cast_server.mark_names("@Mira waves", found) == "@Mira waves"
+
+
+@pytest.mark.asyncio
+async def test_the_editor_draws_a_picture_without_moving_the_version(world):  # noqa: F811
+    fake, cfg, source = world
+    fake.files += ["anima-role-ref-kv-v2.0.safetensors"]
+    scenes.save(cfg.data_dir, _scene(Block(id="a", kind="gen", prompt="walks"),
+                                     Block(id="b", kind="gen", picture="cast", joined=False)))
+    mira = _mira(cfg, source)
+    version = scenes.load(cfg.data_dir, SID).version
+    # No text yet: the button is refused, and Generate too.
+    refused = _page(await scene_server.scene_edit(SID, action="picture", block="b"))
+    assert "write what happens first" in refused["error"]
+    blocks = [{"id": "a"}, {"id": "b", "prompt": "Mira lifts the mug", "who": [{"id": mira}]}]
+    page = _page(await scene_server.scene_edit(SID, version=version, blocks=blocks))
+    version = page["version"]
+    made = await cast_server.make_picture(SID, "b")
+    assert made["status"] == "done"
+    scene = scenes.load(cfg.data_dir, SID)
+    b = scene.blocks[1]
+    assert b.start == made["generation_id"] and b.picture == "cast" and b.start_plan is None
+    assert scene.version == version          # the editor's unsaved edits are not outdated
+    prompt = json.dumps(fake.submitted[-1])
+    assert "the character lifts the mug" in prompt and "green eyes, freckles" in prompt
+
+    view = scene_server.view(scene, for_page=True)
+    vb = view["blocks"][1]
+    assert vb["pictures"] == [made["generation_id"]] and "keyframe_stale" not in vb
+    assert view["cast_entries"][0]["name"] == "Mira" and view["cast_entries"][0]["blocks"] == [2]
+    assert view["picture_with"]["model"] == "Anima"
+
+    # Changing the text or who is in it dates the picture.
+    page = _page(await scene_server.scene_edit(
+        SID, version=version, blocks=[{"id": "a"}, {"id": "b", "prompt": "Mira drinks"}]))
+    assert page["blocks"][1]["keyframe_stale_why"] == [{"code": "text"}]
+    page = _page(await scene_server.scene_edit(
+        SID, version=page["version"], blocks=[{"id": "a"}, {"id": "b", "prompt": "Mira lifts the mug",
+                                                "who": []}]))
+    assert page["blocks"][1]["keyframe_stale_why"] == [{"code": "who", "name": "Mira"}]
+
+
+@pytest.mark.asyncio
+async def test_generate_refuses_a_picture_block_with_no_text(world):  # noqa: F811
+    _, cfg, _ = world
+    scenes.save(cfg.data_dir, _scene(Block(id="a", kind="gen", picture="cast")))
+    out = _page(await scene_server.scene_edit(SID, render=[]))
+    assert "write what happens in them first" in out["error"]
+
+
+def test_show_scene_moves_the_live_editor_down(world):  # noqa: F811
+    _, cfg, _ = world
+    scenes.save(cfg.data_dir, _scene(Block(id="a", kind="gen", prompt="walks")))
+    result = scene_server.show_scene(SID)        # no page in this client: nothing moves
+    assert result.structured_content == {"scene_id": SID}
+    assert scenes.load(cfg.data_dir, SID).page_epoch == 0

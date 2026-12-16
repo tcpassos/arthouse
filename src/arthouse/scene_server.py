@@ -307,6 +307,7 @@ def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
     pkg = _pkg(scene)
     from arthouse import cast_server  # imports this module
     pl = _plans(scene)
+    drawing = set(cast_server.drawing(scene.id))
     blocks = []
     for n, (b, p) in enumerate(zip(scene.blocks, pl), 1):
         item: dict[str, Any] = {"n": n, **b.model_dump(exclude_defaults=False)}
@@ -331,10 +332,22 @@ def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
                 item["shown_take"] = takes.index(cur)
             if b.id in scene.errors:
                 item["error"] = scene.errors[b.id]
-            stale = cast_server.keyframe_stale(scene, b)
-            if stale:
-                item["keyframe_stale"] = stale
+            why = cast_server.stale_reasons(b)
+            if why:
+                item["keyframe_stale"] = "; ".join(text for _, _, text in why)
+                if for_page:
+                    item["keyframe_stale_why"] = [{"code": c, **({"name": n} if n else {})}
+                                                  for c, n, _ in why]
             item.pop("keyframes", None)
+            if for_page and b.keyframes:
+                # The last pictures made for its start, oldest first: the editor shows
+                # up to 4 to choose from.
+                item["pictures"] = [k.generation_id for k in b.keyframes[-PICTURES_SHOWN:]]
+            if b.id in drawing:
+                item["drawing"] = True
+            failed = cast_server.picture_error(scene.id, b.id)
+            if failed:
+                item["picture_error"] = failed
             if b.id in scene.running:
                 item["progress"] = _progress(scene, b.id)
         blocks.append(item)
@@ -367,6 +380,7 @@ def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
         "pace_default": scene.motion or _op_pace_default(pkg),
         "generating": bool(scene.queue or scene.running), "stopping": scene.stopping,
         "joining": scene.joining,
+        **({"drawing": True} if drawing else {}),
     }
     if scene.join_error:
         out["join_error"] = scene.join_error
@@ -399,7 +413,8 @@ def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
     if for_page:
         out["caps"] = {**_caps(pkg), "rates": _rates(pkg, scene.size)}
         ids = {b.media for b in scene.blocks} | {b.start for b in scene.blocks} | \
-              {b.end for b in scene.blocks}
+              {b.end for b in scene.blocks} | \
+              {k.generation_id for b in scene.blocks for k in b.keyframes[-PICTURES_SHOWN:]}
         recent = srv._recent_media("image")[:16] + srv._recent_media("video")[:12]
         media = {}
         # What the blocks use is always there, whatever made it.
@@ -409,7 +424,47 @@ def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
                 media[gen.id] = _media_entry(gen)
         out["media"] = media
         out["recent"] = [i for i in recent if i in media]
+        out["cast_entries"] = _cast_entries(scene)
+        with_ = cast_server.picture_with(scene)
+        if with_:
+            out["picture_with"] = with_
+        out["page_epoch"] = scene.page_epoch
     return out
+
+
+#: How many of a block's start pictures the editor shows to choose from.
+PICTURES_SHOWN = 4
+
+
+def _cast_entries(scene: Scene) -> list[dict[str, Any]]:
+    """The scene's cast as the editor shows it: who can be put in a block, with their
+    looks, and the style. Read only: the cast is made and changed in the chat."""
+    out = []
+    for entry_id in scene.cast:
+        try:
+            entry = cast_mod.load(_cfg().data_dir, entry_id)
+        except cast_mod.CastError:
+            continue
+        looks = [{"id": key, "image": _cast_picture(entry, key)}
+                 for key in entry.variants]
+        out.append({"id": entry.id, "name": entry.name, "kind": entry.kind,
+                    "image": _cast_picture(entry, None), "looks": looks,
+                    "blocks": [n for n, b in enumerate(scene.blocks, 1)
+                               if any(w.id == entry.id for w in b.who)]})
+    return out
+
+
+def _cast_picture(entry: cast_mod.Entry, variant: str | None) -> dict[str, str] | None:
+    """The url and thumb of the entry's picture (or its look's own), from the
+    generation it was copied from: the editor loads media as it loads the blocks'."""
+    if variant is not None and not entry.variants[variant].pictures:
+        return None
+    pic = cast_mod.anchor(entry, variant)
+    gen = _gen(pic.from_generation) if pic is not None and pic.from_generation else None
+    if gen is None or gen.status != "done" or not gen.images:
+        return None
+    media = _media_entry(gen)
+    return {"url": media.get("url") or "", "thumb": media.get("thumb") or media.get("url") or ""}
 
 
 def _for_agent(scene: Scene) -> dict[str, Any]:
@@ -447,13 +502,16 @@ def _editor_shown(ctx: Context | None) -> bool:
     return srv._shows_pages(ctx) and srv._has_public_url()
 
 
-def _told(payload: dict[str, Any], *, error: bool = False, page: bool = False) -> CallToolResult:
+def _told(payload: dict[str, Any], *, error: bool = False, page: bool = False,
+          epoch: int | None = None) -> CallToolResult:
     text = json.dumps(payload, ensure_ascii=False, indent=1)
     meta = {"arthouse/scene": {"scene_id": payload.get("scene_id"),
                                "resource": SCENE_URI.format(scene_id=payload.get("scene_id"))}} \
         if page and payload.get("scene_id") else None
     return CallToolResult(is_error=error, content=[TextContent(type="text", text=text)],
-                          structured_content={"scene_id": payload.get("scene_id")} if page else None,
+                          structured_content={"scene_id": payload.get("scene_id"),
+                                              **({"page_epoch": epoch} if epoch else {})}
+                          if page else None,
                           meta=meta)
 
 
@@ -645,6 +703,8 @@ def plan_scene(model: str | None = None, blocks: list[dict[str, Any]] | None = N
         if problems:
             raise SceneError("; ".join(problems))
         _seen(scene)
+        if _editor_shown(ctx):
+            scene.page_epoch = 1
         with scenes.lock():
             scenes.save(cfg.data_dir, scene)
         out = _for_agent(scene)
@@ -665,7 +725,35 @@ def plan_scene(model: str | None = None, blocks: list[dict[str, Any]] | None = N
     else:
         out["next"] = ("This chat shows no editor. Describe the blocks to the user and call "
                        "render_scene when they agree.")
-    return _told(out, page=True)
+    return _told(out, page=True, epoch=scene.page_epoch)
+
+
+_SHOW_SCENE_DOC = """Show the scene editor again, at the end of the chat: the one shown before
+goes still and says it moved down. Call it when the user was working in the editor and
+the chat added to the scene meanwhile (a new cast entry with `scene_id`, say), so they
+go on below without scrolling up. Only in a chat that shows pages; to read a scene, use
+get_scene."""
+
+
+@mcp.tool(meta={"ui": {"resourceUri": PAGE_URI}, "ui/resourceUri": PAGE_URI},
+          description=_SHOW_SCENE_DOC, structured_output=False)
+def show_scene(scene_id: str, ctx: Context | None = None) -> CallToolResult:
+    cfg = _cfg()
+    try:
+        shown = _editor_shown(ctx)
+        with scenes.lock():
+            scene = scenes.load(cfg.data_dir, scene_id)
+            if shown:
+                scene.page_epoch += 1
+            _seen(scene)
+            scenes.save(cfg.data_dir, scene)
+            out = _for_agent(scene)
+        out["next"] = ("The editor is shown again below, with the scene as it is now: say so "
+                       "in a sentence." if shown else
+                       "This chat shows no editor: describe the scene in words.")
+        return _told(out, page=True, epoch=scene.page_epoch if shown else None)
+    except SceneError as exc:
+        return _told({"status": "error", "error": str(exc)}, error=True)
 
 
 #: The longest shot the short form lays out.
@@ -911,9 +999,13 @@ async def scene_edit(scene_id: str, version: int | None = None,
     """For the scene editor page, not for the assistant: save what the user changed and
     act on it in one call (`render` lists the blocks to generate, again with a new seed;
     [] for all that need it; `picks` are the versions the user chose per block;
-    `quality` the scene video's chosen quality, which action "improve" makes)."""
+    `quality` the scene video's chosen quality, which action "improve" makes; action
+    "picture" draws `block`'s start picture from its text and who is in it, again with a
+    new seed when it has one)."""
+    from arthouse import cast_server  # imports this module
     cfg = _cfg()
     cancel: list[Generation] = []
+    picture: str | None = None
     try:
         with scenes.lock():
             scene = scenes.load(cfg.data_dir, scene_id)
@@ -944,6 +1036,8 @@ async def scene_edit(scene_id: str, version: int | None = None,
             elif action == "join":
                 scene.improve_after = False
                 _join_start(scene)
+            elif action == "picture":
+                picture = _picture_block(scene, block)
             if isinstance(quality, dict):
                 scene.quality = {k: bool(quality.get(k)) for k in finishing.QUALITIES}
             if action == "improve":
@@ -957,21 +1051,39 @@ async def scene_edit(scene_id: str, version: int | None = None,
             if render is not None:
                 # Pressing Generate is the person's yes to what it makes, and to the
                 # quality chosen beside it.
-                wanted = _wanted(scene, render)
+                wanted = _wanted(scene, render, pictures=True)
                 _approve_scene(scene, wanted)
-                _queue(scene, render, again=bool(render))
+                _queue(scene, render, again=bool(render), pictures_first=True)
                 _use_approval(scene, sum(b.seconds for b in wanted))
                 # Only the Generate button (all that needs it): another version of one
                 # block does not improve the whole scene on its own.
                 scene.improve_after = not render and any(scene.quality.values())
             scenes.save(cfg.data_dir, scene)
         await _after(scene, cancel)
+        if picture is not None:
+            # Pressing "Generate image" is the yes to one picture: no approval asked.
+            cast_server.ask_picture(scene.id, picture)
         if render is not None:
             _start_job(scene.id)
         return _told(view(scene, for_page=True))
     except SceneError as exc:
         return _told({"status": "error", "error": str(exc),
                       "outdated": isinstance(exc, scenes.Outdated)}, error=True)
+
+
+def _picture_block(scene: Scene, block: str | None) -> str:
+    """The block whose start picture the editor asks for, if it can have one now."""
+    i = next((k for k, b in enumerate(scene.blocks) if b.id == block), None)
+    if i is None or scene.blocks[i].kind != "gen":
+        raise SceneError("no such block to draw a picture for")
+    b = scene.blocks[i]
+    if not scenes.wants_picture(b):
+        raise SceneError(f"block {i + 1} does not start on a picture made from its text")
+    if i > 0 and b.joined:
+        raise SceneError(f"block {i + 1} continues the block before")
+    if not scenes.picture_text(b):
+        raise SceneError(f"block {i + 1}: write what happens first")
+    return b.id
 
 
 def _final_source(scene: Scene, pl: list[dict[str, Any]] | None = None) -> Generation | None:
@@ -1026,10 +1138,10 @@ def _improve_after(scene: Scene) -> None:
         logger.warning("scene %s not improved: %s", scene.id, exc)
 
 
-def _wanted(scene: Scene, ids: list[str]) -> list[scenes.Block]:
+def _wanted(scene: Scene, ids: list[str], *, pictures: bool = False) -> list[scenes.Block]:
     """The blocks a render of `ids` (all that need it, for none) would make."""
     pl = _plans(scene)
-    wanted = set(ids) if ids else set(scenes.to_render(scene, pl))
+    wanted = set(ids) if ids else set(scenes.to_render(scene, pl, pictures=pictures))
     return [b for b in scene.blocks if b.kind == "gen" and b.id in wanted
             and b.id not in scene.running and b.id not in scene.queue]
 
@@ -1246,13 +1358,17 @@ def _apply(scene: Scene, pkg: ModelPackage, version: int | None, blocks: Any, ti
     return said
 
 
-def _queue(scene: Scene, ids: list[str], *, again: bool = False) -> None:
+def _queue(scene: Scene, ids: list[str], *, again: bool = False,
+           pictures_first: bool = False) -> None:
+    """Put blocks in the generation queue. `pictures_first` (the editor's Generate):
+    a block whose start picture is still to make gets it first; otherwise (the chat)
+    such a block is refused, so the user sees its picture before the video."""
     pl = _plans(scene)
     known = {b.id: (b, p) for b, p in zip(scene.blocks, pl)}
     for bid in ids:
         if bid not in known or known[bid][0].kind != "gen":
             raise SceneError(f"no block '{bid}' to generate")
-    wanted = set(ids) if ids else set(scenes.to_render(scene, pl))
+    wanted = set(ids) if ids else set(scenes.to_render(scene, pl, pictures=pictures_first))
     if again:
         # A block asked for by name is made again even when it has a take, and with a
         # new seed: a seed it kept would make the same clip.
@@ -1262,13 +1378,21 @@ def _queue(scene: Scene, ids: list[str], *, again: bool = False) -> None:
             # or never ran keeps the seed it was given.
             if b.id in wanted and b.seed is not None \
                     and scenes.current_take(scene, b.id, p["sig"]) is not None:
+                # Not bumped: the editor sends only what it changed, so it does not
+                # send the old seed back.
                 b.seed = None
-                scenes.bump(scene, by_user=False)
+    # A block whose start picture is still to make gets it first (the job makes it from
+    # its text); one with no text to make it from cannot.
+    untold = [str(n) for n, (b, p) in enumerate(zip(scene.blocks, pl), 1)
+              if p.get("needs_text") and (not ids or b.id in wanted)]
+    if untold:
+        raise SceneError(f"block(s) {', '.join(untold)} start on a picture made from their "
+                         "text, and have none yet: write what happens in them first")
     pending = [str(n) for n, (b, p) in enumerate(zip(scene.blocks, pl), 1)
-               if p.get("state") == "needs_keyframe" and (not ids or b.id in wanted)]
-    if pending:
+               if p.get("needs_keyframe") and (not ids or b.id in wanted)]
+    if pending and not pictures_first:
         raise SceneError(f"block(s) {', '.join(pending)} wait for their start picture: "
-                         "make it first (scene_keyframe)")
+                         "make it first (scene_keyframe) and show it")
     invalid = [f"block {n}: {p['problem']}" for n, (b, p) in enumerate(zip(scene.blocks, pl), 1)
                if b.id in wanted and p.get("problem")]
     if invalid:
@@ -1334,6 +1458,7 @@ def _resume_if_lost(scene: Scene) -> None:
 
 
 async def _work(scene_id: str, job: jobs.Job) -> None:
+    from arthouse import cast_server  # imports this module
     cfg = _cfg()
     unreachable = 0
     while True:
@@ -1365,6 +1490,30 @@ async def _work(scene_id: str, job: jobs.Job) -> None:
                 break
             else:
                 bid, gen, sig = scene.queue[0], None, None
+        if gen is None and _needs_picture(scene, bid):
+            job.step(f"picture of block {bid}")
+            try:
+                made = await cast_server.make_picture(
+                    scene_id, bid, stop=lambda: scenes.load(cfg.data_dir, scene_id).stopping)
+                if made.get("status") in ("busy", "stopped", "dropped"):
+                    # Drawn by the editor right now (looked at again in a moment), a stop
+                    # (the loop ends the queue), or no longer needed (its clip is next).
+                    if made.get("status") == "busy":
+                        await asyncio.sleep(1.0)
+                    continue
+                failed = made.get("error") if made.get("status") == "failed" else None
+            except Exception as exc:
+                if not isinstance(exc, (SceneError, cast_mod.CastError, RenderInputError,
+                                        ComfyError, OSError, ValueError)):
+                    logger.exception("picture of block %s of %s", bid, scene_id)
+                failed = str(exc) or type(exc).__name__
+            if failed:
+                with scenes.lock():
+                    scene = scenes.load(cfg.data_dir, scene_id)
+                    scene.queue = [b for b in scene.queue if b != bid]
+                    scene.errors[bid] = f"its start picture failed: {failed}"
+                    scenes.save(cfg.data_dir, scene)
+            continue
         if gen is None:
             job.step(f"block {bid}")
             try:
@@ -1400,6 +1549,12 @@ async def _work(scene_id: str, job: jobs.Job) -> None:
 
 #: How many times in a row the job waits WAIT_STEP for an unreachable ComfyUI.
 UNREACHABLE_TRIES = 30
+
+
+def _needs_picture(scene: Scene, bid: str) -> bool:
+    """Whether the block waits for its start picture (made before its clip)."""
+    pl = _plans(scene)
+    return any(b.id == bid and p.get("needs_keyframe") for b, p in zip(scene.blocks, pl))
 
 
 class _Skip(SceneError):

@@ -81,6 +81,18 @@ class Block(BaseModel):
     start_plan: str | None = Field(default=None, max_length=PROMPT_MAX)
     #: The start pictures made from the plan, oldest first (the one in use is `start`).
     keyframes: list[Keyframe] = Field(default_factory=list)
+    #: Who is in the block, as the editor shows it: cast entry ids, each with the
+    #: variant (look) it wears or None. They go in the start picture with the text.
+    who: list[Who] = Field(default_factory=list)
+    #: "cast": the block starts on a picture made from its own text (`prompt`), `who`
+    #: and the scene's style, as the editor's "Generate image" asks (no start_plan).
+    picture: Literal["cast"] | None = None
+
+
+class Who(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,80}$")
+    variant: str | None = Field(default=None, max_length=80)
 
 
 class Keyframe(BaseModel):
@@ -95,6 +107,22 @@ class Keyframe(BaseModel):
 
 
 Block.model_rebuild()
+
+
+def picture_text(block: Block) -> str:
+    """What the block's start picture shows: its start_plan (written by the
+    assistant), else its own text when the editor asked for a picture from it."""
+    if block.start_plan and block.start_plan.strip():
+        return block.start_plan.strip()
+    if block.picture == "cast":
+        return block.prompt.strip()
+    return ""
+
+
+def wants_picture(block: Block) -> bool:
+    """Whether the block starts on a picture still to be made from the cast (when it
+    has no `start`), text or not."""
+    return bool(block.start_plan and block.start_plan.strip()) or block.picture == "cast"
 
 
 class Take(BaseModel):
@@ -162,6 +190,9 @@ class Scene(BaseModel):
     #: The version the assistant last read, and the last version the page wrote.
     agent_seen: int = 0
     user_version: int = 0
+    #: Which showing of the editor is the live one: it goes up each time a tool shows
+    #: the editor again (show_scene), and an editor shown before stops being editable.
+    page_epoch: int = 0
     #: What the person agreed to generate (pressing Generate in the editor, or a yes in
     #: words): {"size", "seconds" still to make, "at"}. See arthouse.asking.
     approval: dict[str, float] = Field(default_factory=dict)
@@ -249,10 +280,10 @@ def normalize(blocks: list[Block], tl: Timeline) -> list[str]:
         blocks[0].joined = True
     for i, b in enumerate(blocks):
         if b.kind == "gen":
-            if i > 0 and b.joined and not b.start and b.start_plan and b.start_plan.strip():
+            if i > 0 and b.joined and not b.start and wants_picture(b):
                 b.joined = False
-                said.append(f"block {i + 1} starts from a new picture (start_plan), so the "
-                            "seam before it was cut")
+                said.append(f"block {i + 1} starts from a new picture, so the seam before "
+                            "it was cut")
             whole = float(min(max(round(b.seconds), 1), tl.max_seconds))
             if whole != b.seconds:
                 said.append(f"block {i + 1}: seconds are whole numbers from 1 to "
@@ -267,8 +298,9 @@ def normalize(blocks: list[Block], tl: Timeline) -> list[str]:
                 said.append(f"block {i + 1} ends at its own image, so the seam to block "
                             f"{i + 2} was cut")
         else:
-            b.start = b.end = b.start_plan = None
+            b.start = b.end = b.start_plan = b.picture = None
             b.keyframes = []
+            b.who = []
             b.seed = b.motion = None
             b.end_match = "exact"
             b.cut_in = max(0.0, b.cut_in)
@@ -278,8 +310,7 @@ def normalize(blocks: list[Block], tl: Timeline) -> list[str]:
 
 
 def _starts_at_image(block: Block) -> bool:
-    return block.kind == "video" or bool(block.start) or bool(
-        block.start_plan and block.start_plan.strip())
+    return block.kind == "video" or bool(block.start) or wants_picture(block)
 
 
 def _sig(*parts: Any) -> str:
@@ -316,10 +347,10 @@ def plans(scene: Scene, pkg: ModelPackage, media_seconds: dict[str, float] | Non
                                          else "text")
         # A start picture still to make from the cast: planned as if it were there, and
         # not generated until it is (state "needs_keyframe").
-        pending = bool(b.start_plan and b.start_plan.strip()) and start != "image"
+        pending = wants_picture(b) and start != "image"
         if pending and start == "continue":
             pending = False
-            warnings.append("continues the block before, so its start_plan is not used: "
+            warnings.append("continues the block before, so its start picture is not made: "
                             "cut the seam to start it from a new picture")
         if pending:
             start = "image"
@@ -331,7 +362,7 @@ def plans(scene: Scene, pkg: ModelPackage, media_seconds: dict[str, float] | Non
             end, end_ref = "next_video", f"{nxt.media}@{nxt.cut_in}"
         else:
             end, end_ref = "free", None
-        start_ref: Any = ("plan", b.start_plan.strip()) if pending and b.start_plan else b.start
+        start_ref: Any = ("plan", picture_text(b)) if pending else b.start
         trim_before = 0
         if start == "continue":
             prev_plan = out[i - 1]
@@ -394,6 +425,7 @@ def plans(scene: Scene, pkg: ModelPackage, media_seconds: dict[str, float] | Non
                     "min_seconds": lo, "max_seconds": hi, "seconds": round(real, 3),
                     "trim_before": trim_before, "sig": sig, "warnings": warnings,
                     **({"needs_keyframe": True} if pending else {}),
+                    **({"needs_text": True} if pending and not picture_text(b) else {}),
                     **({"problem": problem} if problem else {})})
     for i, b in enumerate(blocks):
         out[i]["state"] = state(scene, b, out[i])
@@ -492,10 +524,13 @@ def state(scene: Scene, block: Block, plan: dict[str, Any]) -> str:
     return "stale" if scene.takes.get(block.id) else "none"
 
 
-def to_render(scene: Scene, plan_list: list[dict[str, Any]]) -> list[str]:
-    """The blocks that have no take made from what they are now, in order."""
+def to_render(scene: Scene, plan_list: list[dict[str, Any]], *,
+              pictures: bool = False) -> list[str]:
+    """The blocks that have no take made from what they are now, in order; with
+    `pictures`, also those whose start picture is still to make (from their text)."""
     return [b.id for b, p in zip(scene.blocks, plan_list)
-            if b.kind == "gen" and p["state"] in ("none", "stale", "failed")]
+            if b.kind == "gen" and (p["state"] in ("none", "stale", "failed") or (
+                pictures and p["state"] == "needs_keyframe" and not p.get("needs_text")))]
 
 
 def result_key(scene: Scene, plan_list: list[dict[str, Any]]) -> str:
@@ -556,9 +591,27 @@ def merged(scene: Scene, raw: Any) -> Any:
                 sent = {k: v for k, v in item.items() if k not in _SERVER_FIELDS}
                 # Another start picture (or none) put in by hand: the plan of the one
                 # made from the cast no longer says what the block starts at.
-                if "start" in sent and sent["start"] != before.start and "start_plan" not in sent:
-                    kept["start_plan"] = None
+                # Choosing another of the block's own pictures keeps what it is made from.
+                own = {k.generation_id for k in before.keyframes}
+                emptied = "start" in sent and sent["start"] is None and before.start in own
+                # A caller that changes what the picture is made from means it; one that
+                # sends the same plan (or none) with an empty start read the block
+                # before its picture came.
+                told = ("start_plan" in sent and sent["start_plan"] != before.start_plan) or \
+                    ("picture" in sent and sent["picture"] != before.picture)
+                if "start" in sent and sent["start"] != before.start and sent["start"] not in own \
+                        and (told or not emptied or sent.get("joined")):
+                    if "start_plan" not in sent:
+                        kept["start_plan"] = None
+                    if "picture" not in sent:
+                        kept["picture"] = None
                 item = {**kept, "kind": kind, **sent}
+                # A picture the server made stays while the block still asks for one
+                # and is still cut. To take it away, clear start_plan (or picture) too.
+                if emptied and not told and not item.get("joined") and (
+                            item.get("picture") == "cast"
+                            or (item.get("start_plan") or "").strip()):
+                    item["start"] = before.start
             else:
                 item = {k: v for k, v in item.items() if k not in _SERVER_FIELDS}
         elif isinstance(item, dict):

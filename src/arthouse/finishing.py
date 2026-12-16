@@ -585,7 +585,7 @@ def _asks(source: Generation, want: dict[str, bool], ctx: Context | None,
             f"{entry(source.id).get('at', 0)}")
     minutes = max(1, round(cost(source, want) / 60))
     names = labels(source)
-    to = " · ".join(names[k][1 if want.get(k) else 0] for k in QUALITIES)
+    to = " and ".join(names[k][1 if want.get(k) else 0] for k in QUALITIES)
     verdict = asking.Verdict(final=True, reasons=[f"improving it to {to} takes about {minutes} min"])
     asked = asking.asked_of(what, verdict)
     pages = srv._shows_pages(ctx)

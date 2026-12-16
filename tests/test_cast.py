@@ -99,7 +99,7 @@ def test_a_block_with_a_plan_waits_for_its_picture():
     plans = scenes.plans(scene, wan)
     assert [p["state"] for p in plans] == ["needs_keyframe", "none", "none"]
     assert plans[0]["op"] == "image_to_video"
-    assert "start_plan is not used" in plans[2]["warnings"][0]
+    assert "start picture is not made" in plans[2]["warnings"][0]
     assert scenes.to_render(scene, plans) == ["b", "c"]
 
 
@@ -157,9 +157,6 @@ async def test_keyframes_follow_the_cast_and_date_when_it_changes(world, monkeyp
     scenes.save(cfg.data_dir, _scene(
         Block(id="a", kind="gen", prompt="she walks", start_plan="@Mira in the rain, Mira smiles"),
         Block(id="b", kind="gen", prompt="she boards the bus")))
-    queued = scene_server.render_scene("scene-test-0001")
-    assert "wait for their start picture" in json.loads(queued.content[0].text)["error"]
-
     out = _told(await cast_server.scene_keyframe("scene-test-0001", aspect="16:9"))
     assert out["status"] == "done" and out["made"][0]["cast"] == ["Mira by its image"]
     sent = fake.submitted[-1]
