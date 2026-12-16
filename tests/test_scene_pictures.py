@@ -254,11 +254,3 @@ def test_a_scene_runs_the_file_use_file_chose(world, monkeypatch):  # noqa: F811
     monkeypatch.setattr(srv, "_profiled", lambda pkg: seen.append(pkg.name) or pkg)
     scene_server._pkg(_scene())
     assert seen == ["wan22"]
-
-
-@pytest.mark.asyncio
-async def test_one_editor_tells_the_chat_once_per_video(world):  # noqa: F811
-    scene_server._told_done.clear()
-    assert _page(await scene_server.scene_edit(SID, action="tell", block="g1"))["tell"] is True
-    assert _page(await scene_server.scene_edit(SID, action="tell", block="g1"))["tell"] is False
-    assert _page(await scene_server.scene_edit(SID, action="tell", block="g2"))["tell"] is True

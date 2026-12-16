@@ -430,6 +430,9 @@ def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
             if running.get("stopping"):
                 out["improve_stopping"] = True
     if for_page:
+        told = _to_tell(scene, out, pl)
+        if told:
+            out["tell"] = told
         out["caps"] = {**_caps(pkg), "rates": _rates(pkg, scene.size)}
         ids = {b.media for b in scene.blocks} | {b.start for b in scene.blocks} | \
               {b.end for b in scene.blocks} | \
@@ -449,6 +452,33 @@ def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
             out["picture_with"] = with_
         out["page_epoch"] = scene.page_epoch
     return out
+
+
+def _to_tell(scene: Scene, out: dict[str, Any] | None = None,
+             pl: list[dict[str, Any]] | None = None) -> str | None:
+    """The finished video the live editor is to tell the chat about: the one a run
+    started since the last telling made (the improved video, else the scene's video,
+    also when its improvement failed), once nothing runs. None while something runs,
+    after a stop or a failed join, or when it was told already. `out`: the scene's view,
+    when there is one (else what it takes is read here)."""
+    if not scene.tell_armed or scene.stopping or scene.join_error:
+        return None
+    if scene.queue or scene.running or scene.joining:
+        return None
+    from arthouse import cast_server  # imports this module
+    if cast_server.drawing(scene.id):
+        return None
+    source = _final_source(scene, pl)
+    now = out if out is not None else finishing.state(source)
+    if now.get("improving") or (scene.final_source and
+                                finishing.entry(scene.final_source).get("finalizing")):
+        return None
+    improved = now.get("improved") or {}
+    if improved.get("generation_id"):
+        current = improved["generation_id"]
+    else:
+        current = source.id if source is not None else None
+    return current if current and current != scene.told else None
 
 
 #: How many of a block's start pictures the editor shows to choose from.
@@ -557,12 +587,55 @@ def timeline_page() -> str:
     return resources.files("arthouse").joinpath("timeline.html").read_text(encoding="utf-8")
 
 
+#: When an editor last read each scene (in memory): one read lately is an editor that
+#: watches it, and tells the chat when its video is done.
+_read_at: dict[str, float] = {}
+#: How long without a read before no editor counts as watching (it reads every 15 s;
+#: a browser may slow a hidden tab to a read a minute).
+WATCHED_SECONDS = 120.0
+
+
+def improving(source_id: str) -> tuple[str, bool] | None:
+    """An improvement of `source_id` started outside the editor (by the chat): the scene
+    whose video it is takes it as its own (the editor shows it, and tells when it is
+    done). Returns (scene id, whether an editor watches that scene now), or None when
+    the video is no scene's."""
+    cfg = _cfg()
+    with scenes.lock():
+        for scene in scenes.recent(cfg.data_dir, limit=SCENES_LOOKED_AT):
+            source = _final_source(scene)
+            if source is None or source.id != source_id:
+                continue
+            scene.final_source = source_id
+            scene.tell_armed = True
+            scenes.save(cfg.data_dir, scene)
+            seen = _read_at.get(scene.id)
+            return scene.id, seen is not None and time.monotonic() - seen < WATCHED_SECONDS
+    return None
+
+
+def stopped(source_id: str) -> None:
+    """The improvement of `source_id` was stopped outside the editor: its scene has
+    nothing new to tell of."""
+    cfg = _cfg()
+    with scenes.lock():
+        for scene in scenes.recent(cfg.data_dir, limit=SCENES_LOOKED_AT):
+            if scene.final_source == source_id and scene.tell_armed:
+                scene.tell_armed = False
+                scenes.save(cfg.data_dir, scene)
+
+
+#: How many of the scenes changed last are looked at for a video's scene.
+SCENES_LOOKED_AT = 10
+
+
 @mcp.resource(SCENE_URI, name="scene", title="Scene", mime_type="application/json",
               description="For the scene editor page, not for the assistant: a scene as it is now.")
 def scene_resource(scene_id: str) -> str:
     cfg = _cfg()
     try:
         scene = scenes.load(cfg.data_dir, scene_id)
+        _read_at[scene.id] = time.monotonic()
         _resume_if_lost(scene)
         return json.dumps(view(scene, for_page=True), ensure_ascii=False)
     except SceneError as exc:
@@ -915,9 +988,13 @@ async def get_scene(scene_id: str, ctx: Context | None = None) -> CallToolResult
             scene = scenes.load(cfg.data_dir, scene_id)
             out = _for_agent(scene)
             _seen(scene)
+            out["next"] = _next_step(scene, out, editor=_editor_shown(ctx))
+            due = _to_tell(scene)
+            if due and due in out["next"] and "play_video" in out["next"]:
+                # The chat is told to show it here: the editor need not ask for it.
+                scene.told, scene.tell_armed = due, False
             scenes.save(cfg.data_dir, scene)
         _resume_if_lost(scene)
-        out["next"] = _next_step(scene, out, editor=_editor_shown(ctx))
         return _told(out)
     except SceneError as exc:
         return _told({"status": "error", "error": str(exc)}, error=True)
@@ -947,7 +1024,8 @@ def _next_step(scene: Scene, out: dict[str, Any], *, editor: bool = True) -> str
                 "those block ids tries them again.")
     if out.get("improving"):
         return ("Improving the scene's video (a larger picture or more frames a second). "
-                + ("Tell the user it shows in the editor when ready" if editor else
+                + ("Tell the user the editor shows it and tells the chat when it is ready"
+                   if editor else
                    "Tell the user it takes a few minutes")
                 + "; do not call get_scene again to wait.")
     longer = (" To make it longer, add a block after the last with scene_update and "
@@ -961,9 +1039,14 @@ def _next_step(scene: Scene, out: dict[str, Any], *, editor: bool = True) -> str
     if source is not None and out.get("improve_seconds"):
         tried = (f" The last improvement failed: {out['improve_error']}."
                  if out.get("improve_error") else "")
-        offer = (f" This is the draft.{tried} When the user is happy with it, offer once "
-                 "to improve it (sharper: a larger picture; smoother: more frames a "
-                 f"second): improve_video with video {source.id}, which asks them first.")
+        if not finishing.offered(source.id):
+            offer = (f" This is the draft.{tried} Right after showing it, call improve_video "
+                     f"with video {source.id} and no sharper or smoother: it gives the ways "
+                     "to improve it (sharper, smoother or both, with their minutes), to "
+                     "offer as a list.")
+        else:
+            offer = (f"{tried} To improve it when the user asks: improve_video with video "
+                     f"{source.id}.")
     result = out.get("result")
     if result and result["current"]:
         return (f"The scene is one video: generation {result['generation_id']}. To show it, "
@@ -1076,11 +1159,6 @@ async def scene_update(scene_id: str, version: int | None = None,
         return _told({"status": "error", "error": str(exc)}, error=True)
 
 
-#: The finished video each scene's editor last told the chat about: one copy of the
-#: editor tells, once (in memory: after a restart the next one tells again).
-_told_done: dict[str, str] = {}
-
-
 @mcp.tool(meta={"ui": {"visibility": ["app"]}}, structured_output=False)
 async def scene_edit(scene_id: str, version: int | None = None,
                blocks: list[dict[str, Any]] | None = None, title: str | None = None,
@@ -1101,10 +1179,20 @@ async def scene_edit(scene_id: str, version: int | None = None,
     cancel: list[Generation] = []
     picture: str | None = None
     if action == "tell":
-        # "The video is done" goes to the chat from one editor only, once per video.
-        first = bool(block) and _told_done.get(scene_id) != block
-        if first:
-            _told_done[scene_id] = str(block)
+        # "The video is done" goes to the chat from one editor only, once per video:
+        # the one `view` names as still to tell (kept with the scene, so a restart or an
+        # editor opened after the run ended still tells, and only once).
+        try:
+            with scenes.lock():
+                now = scenes.load(cfg.data_dir, scene_id)
+                due = _to_tell(now)
+                first = bool(block) and block == due
+                if first:
+                    now.told = due
+                    now.tell_armed = False
+                    scenes.save(cfg.data_dir, now)
+        except SceneError:
+            first = False
         return _told({"tell": first})
     if action == "improve" or (render is None and isinstance(quality, dict)):
         # A quality this ComfyUI cannot make yet is said when it is chosen or applied,
@@ -1155,6 +1243,7 @@ async def scene_edit(scene_id: str, version: int | None = None,
                     source = _final_source(scene)
                     for gen_id in {source.id if source else None, scene.final_source} - {None}:
                         finishing.stop_final(gen_id)
+                    scene.tell_armed = False  # stopped: nothing new to tell of
             elif action == "join":
                 scene.improve_after = False
                 _join_start(scene)
@@ -1170,6 +1259,7 @@ async def scene_edit(scene_id: str, version: int | None = None,
                 except finishing.FinalError as exc:
                     raise SceneError(str(exc)) from None
                 scene.final_source = source.id
+                scene.tell_armed = True
             if render is not None:
                 # Pressing Generate is the person's yes to what it makes, and to the
                 # quality chosen beside it.
@@ -1256,6 +1346,7 @@ def _improve_after(scene: Scene) -> None:
     try:
         finishing.start_final(source, want)
         scene.final_source = source.id
+        scene.tell_armed = True
     except finishing.FinalError as exc:
         logger.warning("scene %s not improved: %s", scene.id, exc)
 
@@ -1528,6 +1619,7 @@ def _queue(scene: Scene, ids: list[str], *, again: bool = False,
     scene.queue = [b.id for b in scene.blocks if b.id in set(scene.queue) | set(order)]
     if order:
         scene.stopping = False
+        scene.tell_armed = True
     if again:
         _forced.update((scene.id, bid) for bid in order)
 
@@ -1545,6 +1637,7 @@ def _is_current(scene: Scene, bid: str, take: scenes.Take) -> bool:
 def _stop(scene: Scene) -> list[Generation]:
     """Empty the queue and stop the block being generated; return what ComfyUI must drop."""
     scene.queue = []
+    scene.tell_armed = False  # a stopped run has nothing new to tell
     if not scene.running:
         return []
     scene.stopping = True
@@ -1606,8 +1699,11 @@ async def _work(scene_id: str, job: jobs.Job) -> None:
                     _join_start(scene)
                 elif stopped:
                     scene.improve_after = False
+                    scene.tell_armed = False
                 else:
                     _improve_after(scene)
+                    if _final_source(scene) is None:
+                        scene.tell_armed = False  # a block failed: no video to tell of
                 scenes.save(cfg.data_dir, scene)
                 if joins:
                     _start_join(scene_id)
@@ -1985,6 +2081,7 @@ def _join_start(scene: Scene) -> None:
         raise SceneError("the scene has no blocks")
     scene.joining = True
     scene.join_error = None
+    scene.tell_armed = True
 
 
 def _start_join(scene_id: str) -> jobs.Job:
@@ -2058,6 +2155,7 @@ def _join(scene_id: str) -> None:
             scene.join_error = error or "failed"
             scene.join_error_key = key
             scene.improve_after = False  # a later join is a new press, not this one
+            scene.tell_armed = False
         scenes.save(cfg.data_dir, scene)
 
 

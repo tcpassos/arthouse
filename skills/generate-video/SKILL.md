@@ -20,7 +20,8 @@ told from still frames.
 - **Cut or join finished videos**: `video.trim` / `video.join`.
 - **Sharper or smoother**: `improve_video` with the video's id (a clip, a continued
   video, a scene's joined video) and `sharper` (a larger picture) and/or `smoother`
-  (twice the frames a second), either or both. It asks the user first.
+  (twice the frames a second), either or both. With neither it gives the options to
+  offer as a numbered list; the user's pick, in their next message, is their yes.
 
 Who is in the video and where comes from its first image (or, with `text_to_video`,
 from the prompt). Do not look for a LoRA of a

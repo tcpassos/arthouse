@@ -187,6 +187,11 @@ class Scene(BaseModel):
     #: improved so by itself once the blocks are generated and joined (set by Generate).
     quality: dict[str, bool] = Field(default_factory=dict)
     improve_after: bool = False
+    #: The finished video the chat was last told about (by the editor, see
+    #: scene_server.view's `tell`), and whether a run started since (generate, join or
+    #: improve) whose video the chat is still to be told about.
+    told: str | None = None
+    tell_armed: bool = False
     #: The version the assistant last read, and the last version the page wrote.
     agent_seen: int = 0
     user_version: int = 0

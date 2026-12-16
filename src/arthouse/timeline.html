@@ -657,11 +657,8 @@ function apply(v,replace){
  const wasDirty=dirty();
  if(!replace&&wasDirty&&SV&&v.version!==SCENE.version&&!SCENE.told){SCENE.told=true;flash(Lg('A cena também mudou pela conversa. Ao salvar, a versão da conversa vai valer.','The scene also changed in the chat. On saving, the chat version wins.'))}
  if(v.join_error&&(!SV||SV.join_error!==v.join_error))setTimeout(()=>flash(Lg('Não deu para juntar: ','Could not join: ')+v.join_error),0);
- const busyOf=x=>!!(x&&(x.generating||x.joining||x.improving));
- const wasBusy=busyOf(SV)&&SV.scene_id===v.scene_id;
- if(busyOf(v)&&!wasBusy)RUNFROM=outOf(SV&&SV.scene_id===v.scene_id?SV:v);
  SV=v;if(replace||!wasDirty){SCENE.version=v.version;SCENE.told=false}
- if(wasBusy&&!busyOf(v))setTimeout(()=>tellDone(v),0);
+ if(v.tell)setTimeout(()=>tellDone(v),0);
  const c=v.caps||{};MODEL={label:c.label||v.model,size:c.size_param&&v.size?`${c.size_param==='resolution'?v.size+'p':v.size}`:'',fps:c.fps||16,maxSecs:c.max_seconds||5,
   caps:{endFrame:!!c.end_frame,loop:!!c.loop,cont:!!c.continue,text:!!c.text_start,pace:c.pace||{},motions:c.motions||[],endMatch:!!c.end_match,rates:c.rates||{}},
   motion:v.pace_default||null};
@@ -694,16 +691,23 @@ function takePictures(fresh){fresh.forEach(f=>{const o=BASE.find(x=>x.id===f.id)
  c.type=f.type;if(f.m)c.m=f.m;else delete c.m})}
 let RECENT=[];
 function parse(r){try{const t=(r&&r.content||[]).find(x=>x.type==='text');return t?JSON.parse(t.text):{}}catch(e){return {}}}
+/* Polling must not die: a read the host never answers times out, a read with no text is
+   tried again (after three in a row, once a minute), and a watchdog restarts a loop
+   that stalled. */
+let MISSES=0,LASTREAD=0,READING=false,AGAIN=false;
 async function refresh(force){
- if(!SCENE.id)return;
- try{const text=await host.readResource(`arthouse://scenes/${SCENE.id}`);
-  if(text===undefined){POLL=false;clearTimeout(timer);return}
-  const v=JSON.parse(text);if(v.error){flash(v.error);return}
+ if(!SCENE.id)return;if(READING){if(force)AGAIN=true;return}READING=true;LASTREAD=Date.now();
+ const id=SCENE.id;
+ try{const text=await host.readResource(`arthouse://scenes/${id}`,20000);
+  if(id!==SCENE.id){AGAIN=true;return}  // another scene was opened meanwhile
+  if(text===undefined){MISSES++;return}
+  MISSES=0;const v=JSON.parse(text);if(v.error){flash(v.error);return}
   apply(v,!!force)}catch(e){}
- finally{schedule()}
+ finally{READING=false;if(AGAIN){AGAIN=false;refresh(true)}else schedule()}
 }
 let timer=0,POLL=true;
-function schedule(){clearTimeout(timer);if(!POLL||!SCENE.id||!host.resources)return;const fast=SV&&(SV.generating||SV.joining||SV.improving||SV.drawing);timer=setTimeout(()=>refresh(false),fast?2500:15000)}
+function schedule(){clearTimeout(timer);if(!POLL||!SCENE.id||!host.resources||retired())return;const fast=SV&&(SV.generating||SV.joining||SV.improving||SV.drawing);timer=setTimeout(()=>refresh(false),MISSES>=3?60000:fast?2500:15000)}
+setInterval(()=>{if(POLL&&SCENE.id&&host.resources&&!READING&&Date.now()-LASTREAD>(MISSES>=3?90000:45000)&&!retired())refresh(false)},20000);
 async function reload(){
  if(host.resources){await refresh(true);return}
  try{const d=parse(await host.callTool('scene_edit',{scene_id:SCENE.id}));if(!d.error)apply(d,true)}catch(e){}
@@ -1059,24 +1063,17 @@ function fade(){const el=$('ins');el.classList.toggle('more',el.scrollHeight-el.
 $('ins').addEventListener('scroll',fade);
 /* an editor shown again further down the chat: this one stops */
 let EPOCH=0;
-/* the scene's video got done while this editor watched: the chat is asked (the host
-   has the user confirm it) to show it in the player, as the user asked for */
-let RUNFROM=null;
-/* the video the scene shows now: the improved one, the joined one, or its one clip */
-function outOf(v){
- if(!v)return null;if(v.improved&&v.improved.generation_id)return v.improved.generation_id;
- if(v.result&&v.result.current)return v.result.generation_id||null;
- const bs=v.blocks||[];if(bs.length!==1||bs[0].kind!=='gen'||!bs[0].plan||bs[0].plan.state!=='ready')return null;
- const t=(bs[0].takes||[])[bs[0].shown_take!=null?bs[0].shown_take:-1]||(bs[0].takes||[]).slice(-1)[0];return t?t.generation_id:null}
+/* the scene's video a run made is done: the chat is asked to show it in the player, as
+   the user asked for. The server names it (`tell`) until one editor told, so an editor
+   opened after the run ended tells too, and only the live one does. */
+let TELLING=false;
 async function tellDone(v){
- // Only a video this run made (not the one kept after a stop or a failure), from the
- // live copy of the editor, and once: the server says which copy tells.
- if(retired()||!EPOCH||v.stopping||v.join_error)return;
- const out=outOf(v);if(!out||out===RUNFROM)return;
- try{const r=parse(await host.callTool('scene_edit',{scene_id:v.scene_id,action:'tell',block:out}));if(!r.tell)return}catch(e){return}
- // Fixed words and the id only: nothing the model wrote (a title) goes in as the user's.
- const text=Lg(`O vídeo da cena ficou pronto. Mostre ele aqui no chat (scene_id ${v.scene_id}).`,`The scene's video is ready. Show it here in the chat (scene_id ${v.scene_id}).`);
- host.request('ui/message',{role:'user',content:[{type:'text',text}]}).catch(()=>{});
+ if(TELLING||retired()||!EPOCH||!v.tell)return;TELLING=true;
+ try{const r=parse(await host.callTool('scene_edit',{scene_id:v.scene_id,action:'tell',block:v.tell},20000));if(!r.tell)return;
+  // Fixed words and ids only: nothing the model wrote (a title) goes in as the user's.
+  const text=Lg(`O vídeo da cena ficou pronto. Mostre ele aqui no chat (scene_id ${v.scene_id}).`,`The scene's video is ready. Show it here in the chat (scene_id ${v.scene_id}).`);
+  host.request('ui/message',{role:'user',content:[{type:'text',text}]}).catch(()=>{});
+ }catch(e){}finally{TELLING=false}
 }
 function retired(){if(!(SV&&EPOCH&&SV.page_epoch>EPOCH))return false;
  if(!$('moved')){POLL=false;clearTimeout(timer);const d=document.createElement('div');d.className='moved';d.id='moved';d.textContent=Lg('Este editor foi aberto de novo mais abaixo na conversa.','This editor was opened again further down the chat.');$('ed').appendChild(d)}
@@ -1089,11 +1086,13 @@ const host=(()=>{
   if(typeof m.method==='string'){if(m.id!==undefined){peer.postMessage({jsonrpc:'2.0',id:m.id,result:{}},'*');return}(on[m.method]||[]).forEach(f=>f(m.params||{}));return}
   const p=pend.get(m.id);if(!p)return;pend.delete(m.id);m.error?p.rej(new Error(m.error.message||Lg('falhou','failed'))):p.res(m.result)});
  const h={resources:false,
-  request(method,params){const id=next++;return new Promise((res,rej)=>{pend.set(id,{res,rej});peer.postMessage({jsonrpc:'2.0',id,method,params},'*')})},
+  // `ms`: give up on an answer that never comes (the id is dropped, a late one is ignored).
+  request(method,params,ms){const id=next++;return new Promise((res,rej)=>{pend.set(id,{res,rej});peer.postMessage({jsonrpc:'2.0',id,method,params},'*');
+   if(ms)setTimeout(()=>{if(pend.delete(id))rej(new Error('timeout'))},ms)})},
   notify(method,params={}){peer.postMessage({jsonrpc:'2.0',method,params},'*')},
   on(method,f){(on[method]=on[method]||[]).push(f)},
-  callTool(name,args){return h.request('tools/call',{name,arguments:args})},
-  async readResource(uri){if(!h.resources)return undefined;const r=await h.request('resources/read',{uri}),c=r&&r.contents&&r.contents[0];return c&&typeof c.text==='string'?c.text:undefined}};
+  callTool(name,args,ms){return h.request('tools/call',{name,arguments:args},ms)},
+  async readResource(uri,ms){if(!h.resources)return undefined;const r=await h.request('resources/read',{uri},ms),c=r&&r.contents&&r.contents[0];return c&&typeof c.text==='string'?c.text:undefined}};
  return h})();
 function sceneOf(p){const m=p&&p._meta&&p._meta['arthouse/scene'];if(m&&m.scene_id)return m.scene_id;const sc=p&&p.structuredContent;if(sc&&sc.scene_id)return sc.scene_id;
  try{const t=(p.content||[]).find(x=>x.type==='text');const j=t&&JSON.parse(t.text);return j&&j.scene_id}catch(e){}return null}
