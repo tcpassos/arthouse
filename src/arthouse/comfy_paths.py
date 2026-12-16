@@ -48,6 +48,10 @@ class Found:
     #: Every folder of each kind, as ComfyUI searches them (the first is where
     #: arthouse writes, the others are where a file may already be).
     folders: dict[str, tuple[Path, ...]]
+    #: Where ComfyUI may save its images: the folder its command line names, else
+    #: `output` beside `models`. Only folders that exist. A file there is rewritten only
+    #: once it is proven to be the image ComfyUI reported (see render.generate).
+    outputs: tuple[Path, ...] = ()
 
 
 #: url -> (when it was asked, what was found or None).
@@ -108,9 +112,51 @@ def _ask(url: str, auth: str, transport: httpx.BaseTransport | None) -> Found | 
         if not _proven(http, folders):
             logger.info("ComfyUI at %s names folders whose files are not on this disk", url)
             return None
+        outputs = _outputs(http, models)
     nodes = folders.get("custom_nodes")
     custom = nodes[0] if nodes and nodes[0].is_dir() else None
-    return Found(models=models, custom_nodes=custom, folders=folders)
+    return Found(models=models, custom_nodes=custom, folders=folders, outputs=outputs)
+
+
+def _outputs(http: httpx.Client, models: Path) -> tuple[Path, ...]:
+    """The folders ComfyUI may save images in: `--output-directory`, else `output` in
+    `--base-directory`, from the command line /system_stats reports, then `output`
+    beside `models` (ComfyUI's default). Absolute folders that exist here only."""
+    argv: list = []
+    try:
+        response = http.get("/system_stats")
+        if response.status_code == 200:
+            found = (response.json().get("system") or {}).get("argv")
+            argv = found if isinstance(found, list) else []
+    except (httpx.HTTPError, ValueError, AttributeError) as exc:
+        logger.info("ComfyUI's command line not known: %s", exc)
+    named = _option(argv, "--output-directory")
+    base = _option(argv, "--base-directory")
+    candidates: list[Path] = []
+    if named is not None:
+        candidates.append(Path(named))
+    elif base is not None:
+        candidates.append(Path(base) / "output")
+    candidates.append(models.parent / "output")
+    seen: list[Path] = []
+    for folder in candidates:
+        if _local_absolute(str(folder)) and folder.is_dir() and folder not in seen:
+            seen.append(folder)
+    return tuple(seen)
+
+
+def _option(argv: list, name: str) -> str | None:
+    """The value of `name` in a command line, as `name value` or `name=value`; the last
+    one counts, as with argparse."""
+    value = None
+    for index, arg in enumerate(argv):
+        if not isinstance(arg, str):
+            continue
+        if arg == name and index + 1 < len(argv) and isinstance(argv[index + 1], str):
+            value = argv[index + 1]
+        elif arg.startswith(name + "="):
+            value = arg[len(name) + 1:]
+    return value
 
 
 def _folders(data: Any) -> dict[str, tuple[Path, ...]]:

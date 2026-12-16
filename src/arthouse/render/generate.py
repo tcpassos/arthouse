@@ -7,6 +7,7 @@ a generation survives a server restart and can be re-rendered later from its inp
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -14,7 +15,7 @@ import random
 import secrets
 import time
 from pathlib import Path
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 from pydantic import BaseModel, Field, ValidationError
@@ -55,9 +56,12 @@ class Generation(BaseModel):
     images: list[str] = Field(default_factory=list)  # absolute paths
     #: Steps, cfg, sampler and scheduler the workflow ran with, read from its graph.
     sampler: dict[str, Any] | None = None
-    #: Text written into the image's `parameters` chunk, naming the Civitai resources
-    #: the render used. None when none of its files is a known Civitai version.
+    #: Text written into the image's `parameters` chunk: the settings, and the Civitai
+    #: resources the render used. None when the render's sampler is not known.
     parameters: str | None = None
+    #: The files ComfyUI saved, as /history named them ({filename, subfolder, type}),
+    #: one for each of `images`.
+    outputs: list[dict[str, str]] = Field(default_factory=list)
     #: For an operation on an earlier image: that image's generation, how much of it
     #: the sampler redid, and (inpaint) a copy of the mask that was used.
     source_id: str | None = None
@@ -297,26 +301,78 @@ async def start_graph(client: ComfyClient, generations_dir: Path, graph: dict, *
     return gen
 
 
-def _rewrite_output(output_dir: Path, ref: dict, data: bytes) -> None:
-    """Replace the file ComfyUI saved for `ref` with `data`, in one step.
+#: Tries to replace a file that another program holds open (Windows refuses it then).
+REPLACE_TRIES = 3
 
-    Only a file ComfyUI reported as an output, inside `output_dir`. A failure is
-    logged and the file stays as ComfyUI wrote it."""
-    if ref.get("type", "output") != "output":
-        return
-    try:
-        root = output_dir.resolve()
-        target = (root / (ref.get("subfolder") or "") / ref["filename"]).resolve()
-        if not target.is_relative_to(root) or not target.is_file():
-            return
-        part = target.with_name(f".{target.name}.{secrets.token_hex(4)}.part")
+
+def rewrite_output(output_dirs: Sequence[Path], ref: dict, data: bytes) -> bool:
+    """Put `data` in place of the file ComfyUI saved for `ref`, in one step.
+
+    Only a file ComfyUI reported as an output, inside one of `output_dirs`, and only
+    when the file there is that image: the same PNG as `data` apart from its
+    `parameters` text. A folder that only looks like ComfyUI's (Docker, WSL, another
+    ComfyUI) holds another file or none, and is left alone. A failure is logged and the
+    file stays as it was. True when the file was rewritten."""
+    if ref.get("type", "output") != "output" or not ref.get("filename"):
+        return False
+    for output_dir in output_dirs:
         try:
-            part.write_bytes(data)
-            os.replace(part, target)
-        finally:
-            part.unlink(missing_ok=True)
+            root = output_dir.resolve()
+            target = (root / (ref.get("subfolder") or "") / ref["filename"]).resolve()
+            if not target.is_relative_to(root) or not target.is_file():
+                continue
+            current = target.read_bytes()
+        except OSError:
+            continue
+        if not pnginfo.same_image(current, data):
+            continue
+        return current == data or _replace(target, data)
+    return False
+
+
+def _replace(target: Path, data: bytes) -> bool:
+    """Write `data` in place of `target` in one step, trying again for a moment while
+    another program holds the file. A failure is logged; False then."""
+    part = target.with_name(f".{target.name}.{secrets.token_hex(4)}.part")
+    try:
+        part.write_bytes(data)
+        for attempt in range(REPLACE_TRIES):
+            try:
+                os.replace(part, target)
+                return True
+            except PermissionError:
+                if attempt == REPLACE_TRIES - 1:
+                    raise
+                time.sleep(0.2)
     except OSError as exc:
-        logger.warning("could not add the metadata to %s: %s", ref.get("filename"), exc)
+        logger.warning("could not add the metadata to %s: %s", target.name, exc)
+    finally:
+        part.unlink(missing_ok=True)
+    return False
+
+
+def retag(gen: Generation, text: str, output_dirs: Sequence[Path] = ()) -> bool:
+    """Write `text` as the `parameters` of a finished generation's images: arthouse's
+    copies, and ComfyUI's files in `output_dirs` that are still the same images. For a
+    text that could only be made after the render was saved (a file Civitai was still
+    being asked about). Blocking: run it off the event loop. Saves nothing: the caller
+    stores `gen` with the new text. True when every copy of arthouse's that is a PNG
+    has the text."""
+    complete = True
+    for index, path in enumerate(gen.images):
+        target = Path(path)
+        try:
+            data = target.read_bytes()
+        except OSError:
+            complete = False
+            continue
+        tagged = pnginfo.embed(data, text)
+        if tagged is data or tagged == data:
+            continue     # not a PNG, or already has it
+        if index < len(gen.outputs):
+            rewrite_output(output_dirs, gen.outputs[index], tagged)
+        complete = _replace(target, tagged) and complete
+    return complete
 
 
 _NO_IMAGE = (
@@ -329,8 +385,9 @@ async def finish(client: ComfyClient, gen: Generation, generations_dir: Path, im
                  *, timeout: float, poll: float = 1.0,
                  pkg: ModelPackage | None = None,
                  civitai_version: pnginfo.VersionLookup | None = None,
-                 settle: Callable[[], Awaitable[None]] | None = None,
-                 output_dir: Path | None = None) -> Generation:
+                 settle: Callable[[Generation], Awaitable[None]] | None = None,
+                 output_dirs: Sequence[Path] = (),
+                 after: Callable[[Generation], None] | None = None) -> Generation:
     """Wait up to `timeout` seconds for a running generation and collect its images.
 
     Returns the generation unchanged (still "running") if the budget runs out — call again
@@ -338,9 +395,10 @@ async def finish(client: ComfyClient, gen: Generation, generations_dir: Path, im
 
     With `pkg` and `civitai_version` (which Civitai model version a (folder, file) is),
     the PNG files get a `parameters` text naming the resources the render used: the copy
-    saved here, and ComfyUI's own file when `output_dir` is its output folder. `settle`
+    saved here, and ComfyUI's own file when it is found in one of `output_dirs`. `settle`
     is awaited once the images exist, before that text is made: a last chance for
-    lookups still running to finish."""
+    lookups still running to finish. `after` is called once the finished generation is
+    saved."""
     if gen.status != "running":
         return gen
     try:
@@ -360,7 +418,7 @@ async def finish(client: ComfyClient, gen: Generation, generations_dir: Path, im
 
     if pkg is not None and civitai_version is not None:
         if settle is not None:
-            await settle()
+            await settle(gen)
         gen.parameters = pnginfo.parameters_text(
             pkg, gen.sampler, prompt=gen.prompt, negative_prompt=gen.negative_prompt,
             seed=gen.seed, width=gen.width, height=gen.height, params=gen.params,
@@ -368,10 +426,12 @@ async def finish(client: ComfyClient, gen: Generation, generations_dir: Path, im
     images_dir.mkdir(parents=True, exist_ok=True)
     for index, ref in enumerate(refs):
         data = await client.download(ref)
+        gen.outputs.append({key: ref[key] for key in ("filename", "subfolder", "type")
+                            if key in ref})
         if gen.parameters:
             tagged = pnginfo.embed(data, gen.parameters)
-            if tagged is not data and output_dir is not None:
-                _rewrite_output(output_dir, ref, tagged)
+            if tagged is not data and output_dirs:
+                await asyncio.to_thread(rewrite_output, output_dirs, ref, tagged)
             data = tagged
         suffix = Path(ref["filename"]).suffix.lower() or ".png"
         name = f"{gen.id}{suffix}" if index == 0 else f"{gen.id}_{index}{suffix}"
@@ -380,4 +440,9 @@ async def finish(client: ComfyClient, gen: Generation, generations_dir: Path, im
         gen.images.append(str(target))
     gen.status = "done"
     save_generation(generations_dir, gen)
+    if after is not None:
+        try:
+            after(gen)
+        except Exception:     # the render is saved: what comes after must not undo that
+            logger.exception("after %s finished", gen.id)
     return gen
