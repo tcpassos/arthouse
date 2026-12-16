@@ -405,3 +405,29 @@ def test_a_bust_redone_from_a_marked_part_follows_that_part(world):  # noqa: F81
             work._alive = False
     cut = gen_mod.load_generation(cfg.generations_dir, followed)
     assert followed != source.id and cut.operation == cast_server.CAST_REF
+
+
+def _portrait_of(entry_id: str, **kw) -> gen_mod.Generation | None:
+    from arthouse import elements_work as work
+    _page("portrait", id=entry_id, portraits=1, **kw)
+    _settle(entry_id)
+    made = work.candidates(server.settings().data_dir, entry_id).get("portraits", [])
+    return gen_mod.load_generation(server.settings().generations_dir,
+                                   made[0]["generation_id"]) if made else None
+
+
+def test_a_portrait_of_an_entry_with_a_picture_keeps_its_face(world):  # noqa: F811
+    from arthouse import elements_work as work
+    fake, _, source = world
+    mira = _mira(source)
+    # Without the control's file: from the words alone, and still made.
+    assert not _portrait_of(mira.id).control
+    # Asked to follow a picture with the file missing: said, not passed over.
+    _page("portrait", id=mira.id, portraits=1, generation_id=source.id)
+    assert "needs the file" in _settle(mira.id).get("portrait_error", "")
+    fake.files = [*fake.files, "anima-role-ref-kv-v2.0.safetensors"]
+    gen = _portrait_of(mira.id)
+    assert gen.control and gen.control["kind"] == "character"
+    # A face being rewritten is not held to the old picture.
+    work._errors.clear()
+    assert not _portrait_of(mira.id, draft={"traits": "blue eyes"}).control

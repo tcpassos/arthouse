@@ -31,6 +31,7 @@ from arthouse.cast import CastError, Entry
 from arthouse.modelpkg import ModelPackage
 from arthouse.render import control as control_mod
 from arthouse.render import generate as gen_mod
+from arthouse.render import library
 from arthouse.scenes import Scene
 
 logger = logging.getLogger(__name__)
@@ -373,12 +374,17 @@ async def _make(item: Item) -> None:
         about = cast_mod.describe(shown, item.variant, pkg.vocabulary)
         prompt = ", ".join(p for p in (BUST.get(pkg.vocabulary, BUST[None]), about) if p)
         control = None
-        if "character" in pkg.controls:
-            if item.picture:
-                control = {"generation_id": item.picture, "kind": "character"}
-            elif item.variant and cast_mod.anchor(entry) is not None:
+        if item.picture and "character" in pkg.controls:
+            # Asked for: a missing control file is told, not passed over.
+            control = {"generation_id": item.picture, "kind": "character"}
+        elif (cast_mod.anchor(entry) is not None and shown.traits == entry.traits
+              and await _can_follow(pkg, "character")):
+            # The same face as the picture, unless the face itself is being rewritten.
+            try:
                 control = {"generation_id": cast_server._reference(pkg, entry, None, dims),
                            "kind": "character"}
+            except CastError as exc:
+                logger.warning("portrait of %s from words alone: %s", entry.id, exc)
         loras = [{"name": lo.name, "strength": lo.strength}
                  for lo in cast_mod.loras_for(shown, pkg.name, item.variant)]
         triggers = [lo.trigger for lo in cast_mod.loras_for(shown, pkg.name, item.variant)
@@ -397,6 +403,7 @@ async def _make(item: Item) -> None:
             wanted = [(e, item.variant if e.id == shown.id and not v else v) for e, v in wanted]
         scene = Scene(id="scene-elements-try", model="")
         prompt, controls, loras, _ = cast_server._compose(text, wanted, pkg, scene, dims)
+        controls = [c for c in controls if await _can_follow(pkg, c.get("kind"))]
         control = controls[0] if len(controls) == 1 else controls or None
     if _is_cancelled(item):
         return
@@ -450,6 +457,22 @@ async def _wait(client: Any, item: Item, gen: gen_mod.Generation) -> gen_mod.Gen
         gen = await srv._finish_noting(client, gen, cfg.generations_dir, cfg.images_dir,
                                        timeout=POLL)
     return gen
+
+
+async def _can_follow(pkg: ModelPackage, kind: str | None) -> bool:
+    """Whether the model's control `kind` is there to use; without it the picture is
+    made from the words alone."""
+    spec = pkg.controls.get(kind or "")
+    if spec is None:
+        return False
+    client = srv._client()
+    try:
+        for folder, file in spec.files():
+            if not library.file_installed(await client.model_files(folder), file):
+                return False
+    except Exception:  # noqa: BLE001  ComfyUI not answering: the render says so
+        return True
+    return True
 
 
 def _marked(text: str, entry: Entry) -> str:
