@@ -159,6 +159,10 @@ class Take(BaseModel):
     #: before (None: as the scene's plan says).
     workflow: str | None = None
     blend: int | None = None
+    #: Where the clip starts in what the workflow made (a continuation returns the
+    #: video it continued and the new part), in frames: the joined video reads the
+    #: workflow's own file from there, so its sound is encoded once.
+    first_frame: int = 0
     created_at: float = Field(default_factory=time.time)
 
 
@@ -437,6 +441,8 @@ def plans(scene: Scene, pkg: ModelPackage, media_seconds: dict[str, float] | Non
             seconds_spec = op_spec.params.get("seconds") or op_spec.params.get("add_seconds")
         lo = float(seconds_spec.min) if seconds_spec and seconds_spec.min is not None else 1.0
         hi = float(seconds_spec.max) if seconds_spec and seconds_spec.max is not None else tl.max_seconds
+        if op in tl.op_max_seconds:
+            hi = min(hi, tl.op_max_seconds[op])
         secs = min(max(b.seconds, lo), hi)
         if secs != b.seconds:
             warnings.append(f"{op} takes {lo:g} to {hi:g} seconds; it will make {secs:g}")

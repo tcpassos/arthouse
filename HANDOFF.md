@@ -1280,17 +1280,25 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
    roupa das fichas é genérica para vários personagens; o negativo não tem efeito com o
    Anima-Turbo em CFG 1.
 
-- **Cenas (linha do tempo), o que ficou para depois da fase 1.** As cenas
-  (`plan_scene`, página `ui://arthouse/timeline`, `scene_server.py`) só valem para o
-  `wan22`. O `ltx25` ficou sem a seção `timeline` porque a montagem (PyAV) só grava
-  imagem: a cena juntada sairia muda e o `ltx25.extend` receberia um trecho sem som.
-  Quando o som for levado junto (mux do áudio em `montage.cut`/`join`), a seção é:
-  `max_seconds: 10`, `fps: 24`, `ops: {image: image_to_video, image_end: first_last,
-  loop: loop, continue: extend, text: text_to_video}`, `carries: last_frames`,
-  `audio: true`, `multi_keyframe: true`. Também falta: cair para `extend` quando o
-  pod não tem os arquivos do SVI; e o trabalho da cena roda num loop de eventos
-  próprio (`asyncio.run` numa thread), então a linha de progresso ao vivo de uma
-  cena e de uma geração do chat ao mesmo tempo disputam o mesmo ouvinte do ComfyUI.
+- **Cenas (linha do tempo) com som (Fase 4a, 17/12).** `wan22` e `ltx25` fazem cenas.
+  A montagem (`montage.join`/`cut`) leva o som: corta pelo número de quadros de cada
+  parte, enche o buraco de ~31 ms do fim do som do LTX com o próprio som ao contrário,
+  cruza (potência igual) o som dos quadros tirados numa emenda contínua, faz fade de
+  15 ms num corte ou ao lado de um bloco mudo, e não iguala volume. O `Take` guarda
+  `first_frame` e a junção lê o arquivo do ComfyUI dali (uma codificação de som só). O
+  `extend` do LTX recebe só os últimos 2 s do bloco anterior (`_tail_of`). O
+  `text_to_video` recebe o `aspect` mais perto do formato da cena. `first_last`, `loop` e
+  `extend` vão a 10 s numa cena (medidos no pod em 17/12; `timeline.op_max_seconds` segura
+  uma operação mais curta quando um pacote precisar). O
+  upscale em pedaços junta só a imagem e põe a trilha original (`sound_from`). "Mais
+  fluido" não aparece para vídeo de 24 qps ou mais. A página toca os blocos mudos e, com a
+  cena juntada e sem mudanças, toca o vídeo juntado com som (botão de tirar o som).
+  Falta medir no pod: som nas emendas, `extend` a 10 s e sobre vídeo mudo, som no
+  upscale. Depois (4b/4c): som do bloco anterior como guia do seguinte (máscara de ruído
+  no latente de áudio) e plano numa passada com várias `LTXVAddGuide`. Também falta: o
+  trabalho da cena roda num loop de eventos próprio (`asyncio.run` numa thread), então a
+  linha de progresso ao vivo de uma cena e de uma geração do chat ao mesmo tempo disputam
+  o mesmo ouvinte do ComfyUI.
   A página segue o idioma do chat (inglês por padrão, português para pt).
 
 ### Medidas que esperam um pod

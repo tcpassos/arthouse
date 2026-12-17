@@ -8,7 +8,8 @@
 # the distilled model makes video and sound at half size in 8 steps, a latent
 # upscaler doubles the picture, and 3 more steps finish it.
 #
-# The five files in comfyforge.json take 39.7 GB. Lightricks' repository is gated
+# The five files in comfyforge.json take 39.7 GB, with a sixth, optional one (the
+# motion LoRA, 0.42 GB, from Civitai: CIVITAI_TOKEN). Lightricks' repository is gated
 # (`gated` below): the account of HF_TOKEN must have accepted its terms on
 # huggingface.co.
 #
@@ -16,14 +17,16 @@
 # repository, under the LTX-2.x Community License Agreement
 # (https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x). The text encoder is
 # built on Gemma, whose own terms may apply too (not checked). Files from other
-# repositories (GGUF, Civitai) carry their own pages' terms.
+# repositories (GGUF, Civitai) carry their own pages' terms: the motion LoRA's page
+# (AdaptiveVision) allows selling the images made with it and asks for credit.
 #
 # Measured on an A40 48 GB (15/12/2026, every operation, each rendered and looked
 # at; times include loading the model): 5 seconds at 0.9 MP in 141-186 s, 10 seconds
 # in 203 s; text_to_video 152 s, first_last 162 s, loop 157 s, extend +5 s 182 s;
-# a Civitai LoRA adds about 30 s. Not rendered: 6 of the 8 aspects, 10 seconds
-# outside image_to_video, 0.3 MP, extend on a silent video or near its 30 s / 1664 px
-# limits, fp8/bf16 distilled files, QuantStack's GGUF, and check_same_family against
+# a Civitai LoRA adds about 30 s. At 10 s (17/12/2026): first_last 254 s, extend +10 s
+# 299 s, three guides in one pass 267 s, extend on a silent video works (the new part
+# gets sound). Not rendered: 6 of the 8 aspects, 0.3 MP, extend near its 30 s /
+# 1664 px limits, fp8/bf16 distilled files, QuantStack's GGUF, and check_same_family against
 # the official int8. The values below are the template's.
 name: ltx25
 title: LTX 2.5
@@ -73,6 +76,22 @@ params:
     max: 1.5
     bypass: {value: 0.0, input: model}
     help: "Strength of the distilled LoRA. 0 for a distilled checkpoint (the package's own); 1 for a dev checkpoint."
+  # AdaptiveVision's "Better Human Motion" LoRA for LTX 2.5 (Civitai model 2734359,
+  # version 3448611), on the first pass only (node 470, between the distilled LoRA and
+  # the first guider); its page asks for 0.4 to 0.8. Measured on an A40 (17/12/2026),
+  # one seed, a girl who jumps up and runs out of a cafe, with euler and the image at
+  # strength 1.0 (not the package's values): at 0.4 the arms and the bag stay clean
+  # where without it they smear, picked in a blind comparison; at 0.8 the smear comes
+  # back. Not measured: both passes, the package's own values, other scenes, its time.
+  # Off (and out of the graph) at 0, so the file is only needed when asked for. With
+  # it on, the two passes run differently patched models.
+  motion_lora:
+    slot: "470.strength_model"
+    default: 0.0
+    min: 0
+    max: 1.0
+    bypass: {value: 0.0, input: model}
+    help: "Strength of the motion LoRA on the first pass. 0.4 for fast body action (running, dancing, fighting); 0 otherwise."
 
 library:
   # A GGUF quantisation of the transformer (unsloth's, QuantStack's) loads through
@@ -87,8 +106,9 @@ library:
         class_type: UnetLoaderGGUF
         list: unet_gguf
         node: {url: "https://github.com/city96/ComfyUI-GGUF", ref: 6ea2651e7df66d7585f6ffee804b20e92fb38b8a}
-  # One model serves both passes, so a LoRA goes on both. 10 GB so the distilled
-  # LoRA (8.9 GB) can be installed as a LoRA.
+  # A LoRA goes on both passes: it is put before the second guider, and `shared`
+  # gives the first pass (through motion_lora's node 470) the same stack. 10 GB so the
+  # distilled LoRA (8.9 GB) can be installed as a LoRA.
   lora:
     folder: loras
     param: loras
@@ -98,8 +118,23 @@ library:
       name_input: lora_name
       strength_input: strength_model
       model_input: model
-      into: {class_type: LTXVDualCFGGuider, input: model, title: LTXV Dual CFG Guider first}
+      into: {class_type: LTXVDualCFGGuider, input: model, title: LTXV Dual CFG Guider second}
       shared: true
+
+# The scene editor (plan_scene). Each block is one call; its sound goes into the joined
+# video (arthouse.montage). A block that continues another is the extend of the last
+# 2 s of that block, guided by their last 17 frames. Every operation was rendered at
+# 10 s on an A40 (17/12/2026): about 4 to 5 minutes each, the model's loading included.
+timeline:
+  max_seconds: 10
+  fps: 24
+  ops: {image: image_to_video, image_end: first_last, loop: loop, continue: extend,
+        text: text_to_video}
+  carries: last_frames
+  size_param: megapixels
+  size_default: 0.9
+  size_allowed: [0.5, 0.9, 1.5]
+  audio: true
 
 # No negative prompt in any of them: the distilled model runs at cfg 1, where the
 # guider skips it.

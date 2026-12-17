@@ -519,7 +519,7 @@
       "video_cfg": 1,
       "audio_cfg": 1,
       "model": [
-        "420",
+        "470",
         0
       ],
       "positive": [
@@ -895,6 +895,20 @@
     "class_type": "AudioMerge",
     "_meta": {
       "title": "video sound"
+    }
+  },
+  "470": {
+    "inputs": {
+      "lora_name": "mvmt_ltx_25_500.safetensors",
+      "strength_model": 0.0,
+      "model": [
+        "420",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "Motion LoRA (first pass)"
     }
   }
 }

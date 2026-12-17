@@ -330,6 +330,8 @@
  "timeline.place_words_pair": "This model cannot follow the place's picture with the rest: the place went by its words.",
  "timeline.place_words_shape": "Its picture is not the scene's shape: the place went by its words.",
  "timeline.play": "Play",
+ "timeline.mute": "Mute",
+ "timeline.unmute": "Sound on",
  "timeline.prompt_without_an_image": "Prompt without an image",
  "timeline.put_in_the_block": "Put in the block",
  "timeline.queued": "Queued",

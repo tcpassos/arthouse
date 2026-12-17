@@ -330,6 +330,8 @@
  "timeline.place_words_pair": "Este modelo não segue a foto do lugar junto com o resto: o lugar foi pelas palavras.",
  "timeline.place_words_shape": "A foto não tem a forma da cena: o lugar foi pelas palavras.",
  "timeline.play": "Tocar",
+ "timeline.mute": "Tirar o som",
+ "timeline.unmute": "Ligar o som",
  "timeline.prompt_without_an_image": "Prompt sem imagem",
  "timeline.put_in_the_block": "Pôr no bloco",
  "timeline.queued": "Na fila",

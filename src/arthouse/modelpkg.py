@@ -628,6 +628,9 @@ class Timeline(BaseModel):
     multi_keyframe: bool = False
     #: The pace (the operations' `motion` value) a new scene gets when none is given.
     motion_default: str | None = None
+    #: The longest block an operation makes in a scene, where it is less than what
+    #: the operation takes (lengths not yet measured in a scene's use of it).
+    op_max_seconds: dict[str, float] = Field(default_factory=dict)
 
     @property
     def end_frame(self) -> bool:
