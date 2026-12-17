@@ -189,10 +189,28 @@ input.t:focus,textarea:focus{border-color:var(--ac);outline:none}
 </head>
 <body>
 <div class="ed" id="app" data-view="pane" aria-live="polite"></div>
+<script type="application/json" id="i18n">{}</script>
 <script>
 {
-let LANG='en';
-const Lg=(pt,en)=>LANG==='pt'?pt:en;
+/* Texts: the server puts each language's table (src/arthouse/locales/*.json) in #i18n.
+   T(key, values) looks the key up in the chosen language, then in English; {name} in a
+   text is filled from `values`. tn(key, n, values) picks key.one or key.other by n, as
+   that language counts. See locales/README.md to add a language. */
+const I18N=(()=>{try{return JSON.parse(document.getElementById('i18n').textContent)||{}}catch(e){return {}}})();
+let LANG='en',PLURAL=null,NUM=null;
+function T(key,v){const s=((I18N[LANG]||{})[key])??((I18N.en||{})[key]);if(s===undefined)return key;
+ return v?s.replace(/\{(\w+)\}/g,(m,k)=>v[k]!==undefined?String(v[k]):m):s}
+function tn(key,n,v){let f=n===1?'one':'other';try{f=PLURAL.select(n)}catch(e){}
+ const k=((I18N[LANG]||{})[`${key}.${f}`]??(I18N.en||{})[`${key}.${f}`])!==undefined?`${key}.${f}`:`${key}.other`;return T(k,{n,...(v||{})})}
+/* The chat's locale ("pt-BR", "pt_PT", "es"): the same tag if there is a table for it,
+   else one of the same language, else English. */
+function pickLang(locale){const want=String(locale||'').replace(/_/g,'-').toLowerCase(),have=Object.keys(I18N);
+ return have.find(k=>k.toLowerCase()===want)||have.find(k=>k.toLowerCase()===want.split('-')[0])||have.find(k=>k.split('-')[0].toLowerCase()===want.split('-')[0])||'en'}
+function useLang(locale){const want=pickLang(locale);if(want===LANG&&document.documentElement.dataset.lang)return false;
+ LANG=want;document.documentElement.dataset.lang=want;document.documentElement.lang=want;
+ try{PLURAL=new Intl.PluralRules(want)}catch(e){PLURAL=null}
+ try{NUM=new Intl.NumberFormat(want,{maximumFractionDigits:1,useGrouping:false})}catch(e){NUM=null}
+ return true}
 const $=id=>document.getElementById(id);
 const app=$('app');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -201,9 +219,8 @@ const bg=url=>okUrl(url)?`background-image:url('${okUrl(url).replace(/['"<>&\\()
 const fold=s=>String(s||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().split(/\s+/).filter(Boolean).join(' ');
 const slug=s=>fold(s).replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,30).replace(/-+$/,'');
 const mention=n=>/^[\p{L}][\p{L}\p{N}_-]*$/u.test(n)?'@'+n:`@[${n}]`;
-const pl=(n,one,many)=>`${n} ${n===1?one:many}`;
-const KIND=()=>({character:Lg('Personagem','Character'),style:Lg('Estilo','Style'),place:Lg('Lugar','Place'),object:Lg('Objeto','Object')});
-const DEL=()=>({character:Lg('Apagar personagem','Delete character'),style:Lg('Apagar estilo','Delete style'),place:Lg('Apagar lugar','Delete place'),object:Lg('Apagar objeto','Delete object')});
+const KIND=()=>({character:T('elements.character'),style:T('elements.style'),place:T('elements.place'),object:T('elements.object')});
+const DEL=()=>({character:T('elements.delete_character'),style:T('elements.delete_style'),place:T('elements.delete_place'),object:T('elements.delete_object')});
 const IC={
  plus:'<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2v10M2 7h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
  more:'<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><g fill="currentColor"><circle cx="4" cy="9" r="1.5"/><circle cx="9" cy="9" r="1.5"/><circle cx="14" cy="9" r="1.5"/></g></svg>',
@@ -236,9 +253,9 @@ function clash(e,field){
  const fromServer=d.cf.find(c=>c.field===field);if(fromServer)return fromServer;
  if(field in d.f&&!same(d.f[field],e[field])&&sinceChat(e,field))return {field,now:e[field]};
  return null}
-function nameErr(name,self){const n=name.trim();if(!n)return Lg('Dê um nome.','Give it a name.');if(/[\[\]:@]/.test(n))return Lg('O nome não pode ter [ ] : ou @.','A name cannot hold [ ] : or @.');if(!/\p{L}/u.test(n))return Lg('O nome precisa de uma letra.','A name needs a letter.');
- if(SV.entries.some(x=>x!==self&&fold(x.name)===fold(n)))return Lg('Já existe um elemento com esse nome.','There is an element with that name already.');return ''}
-function where(e){const n=e.scenes.length;return n===1?Lg(`da cena ${e.scenes[0].title||'sem título'}`,`of the scene ${e.scenes[0].title||'without a title'}`):Lg(`de ${n} cenas`,`of ${n} scenes`)}
+function nameErr(name,self){const n=name.trim();if(!n)return T('elements.give_it_a_name');if(/[\[\]:@]/.test(n))return T('elements.a_name_cannot_hold_or');if(!/\p{L}/u.test(n))return T('elements.a_name_needs_a_letter');
+ if(SV.entries.some(x=>x!==self&&fold(x.name)===fold(n)))return T('elements.there_is_an_element_with_that');return ''}
+function where(e){const n=e.scenes.length;return n===1?T('elements.of_scene',{title:e.scenes[0].title||T('elements.untitled')}):tn('elements.of_scenes',n)}
 /* how many start pictures in the scenes a save makes out of date */
 function affected(e){
  const d=DR[e.id],p=e.pictures||{};if(!d)return 0;
@@ -257,87 +274,87 @@ function photoStyle(e,k){/* the picture shown for the entry or a variant, the us
  if(d&&d.pic)return {s:rect(d.pic),pend:true};return e.photo?{s:bg(e.photo)}:null}
 
 function sub(e){
- const n=e.scenes.length,vis=(e.variants||[]).length,sc=n?pl(n,Lg('cena','scene'),Lg('cenas','scenes')):Lg('Fora das cenas','In no scene');
- if(e.kind==='character'&&!e.photo)return `<span class="w">${Lg('Sem foto','No picture')}</span>`;
- return `<span>${vis?pl(vis+1,Lg('visual','look'),Lg('visuais','looks'))+', '+sc.toLowerCase():sc}</span>`}
+ const n=e.scenes.length,vis=(e.variants||[]).length,sc=n?tn('elements.n_scenes',n):T('elements.in_no_scene');
+ if(e.kind==='character'&&!e.photo)return `<span class="w">${T('elements.no_picture')}</span>`;
+ return `<span>${vis?tn('elements.n_looks',vis+1)+', '+sc.toLowerCase():sc}</span>`}
 function avatar(e){const p=photoStyle(e,'base');return p?`<i class="av" style="${p.s}"></i>`:`<i class="av">${esc((e.name||'?')[0])}</i>`}
 function list(){
- const groups=[['character',Lg('Personagens','Characters')],['style',Lg('Estilos','Styles')],['place',Lg('Lugares e objetos','Places and things')]];
+ const groups=[['character',T('elements.characters')],['style',T('elements.styles')],['place',T('elements.places_and_things')]];
  let h='';
  for(const [k,t] of groups){
   if(filter!=='all'&&filter!==k)continue;
   const es=SV.entries.filter(e=>e.kind===k||(k==='place'&&e.kind==='object'));
   if(!es.length)continue;
   if(filter==='all')h+=`<div class="gl">${t}</div>`;
-  h+=es.map(e=>`<button class="it" data-id="${esc(e.id)}" aria-current="${sel===e.id}">${avatar(e)}<div><b>${esc(val(e,'name'))}${changed(e)?`<i class="dot" title="${Lg('Mudanças não salvas','Unsaved changes')}"></i>`:''}</b>${sub(e)}</div></button>`).join('');
+  h+=es.map(e=>`<button class="it" data-id="${esc(e.id)}" aria-current="${sel===e.id}">${avatar(e)}<div><b>${esc(val(e,'name'))}${changed(e)?`<i class="dot" title="${T('elements.unsaved_changes')}"></i>`:''}</b>${sub(e)}</div></button>`).join('');
  }
- if(!LOADED)return `<p class="empty">${esc(LOADERR||Lg('Carregando','Loading'))}</p>`;
- return h||`<p class="empty">${SV.entries.length?Lg('Nada aqui ainda.','Nothing here yet.'):Lg('Nenhum elemento ainda. Crie um com Novo, ou peça no chat.','No elements yet. Make one with New, or ask in the chat.')}</p>`;
+ if(!LOADED)return `<p class="empty">${esc(LOADERR||T('elements.loading'))}</p>`;
+ return h||`<p class="empty">${SV.entries.length?T('elements.nothing_here_yet'):T('elements.no_elements_yet_make_one_with')}</p>`;
 }
 function render(){
- const F=[['all',Lg('Todos','All')],['character',Lg('Personagens','Characters')],['style',Lg('Estilos','Styles')],['place',Lg('Lugares e objetos','Places and things')]];
- app.innerHTML=`<header class="hd"><button class="bk" data-a="back">${IC.back}${Lg('Elementos','Elements')}</button><h2>${Lg('Elementos','Elements')}</h2><div class="fl" role="group" aria-label="${Lg('Filtro','Filter')}">${F.map(([k,t])=>`<button data-f="${k}" aria-pressed="${filter===k}">${t}</button>`).join('')}</div>${host.resources?'':`<button class="b2" data-a="refresh">${Lg('Atualizar','Refresh')}</button>`}<button class="b2" id="new">${IC.plus}${Lg('Novo','New')}</button></header>
- <div class="body"><nav class="ls" aria-label="${Lg('Elementos','Elements')}">${list()}</nav><section class="pn${BUSY?' busy':''}" id="pn">${sel==='new'?(PK?pickView():newForm()):PK?pickView():pane()}</section></div>${zoomView()}`;
+ const F=[['all',T('elements.all')],['character',T('elements.characters')],['style',T('elements.styles')],['place',T('elements.places_and_things')]];
+ app.innerHTML=`<header class="hd"><button class="bk" data-a="back">${IC.back}${T('elements.elements')}</button><h2>${T('elements.elements')}</h2><div class="fl" role="group" aria-label="${T('elements.filter')}">${F.map(([k,t])=>`<button data-f="${k}" aria-pressed="${filter===k}">${t}</button>`).join('')}</div>${host.resources?'':`<button class="b2" data-a="refresh">${T('elements.refresh')}</button>`}<button class="b2" id="new">${IC.plus}${T('elements.new_2')}</button></header>
+ <div class="body"><nav class="ls" aria-label="${T('elements.elements')}">${list()}</nav><section class="pn${BUSY?' busy':''}" id="pn">${sel==='new'?(PK?pickView():newForm()):PK?pickView():pane()}</section></div>${zoomView()}`;
 }
 function saveBar(e){
  if(!changed(e))return '';
  const d=DR[e.id],n=affected(e),err=nameErr(val(e,'name'),e)||newVarErr(e);
- const msg=BUSY?`<span>${Lg('Salvando','Saving')}</span>`:ERR?`<span class="w">${esc(ERR)}</span>`:err?`<span class="w">${esc(err)}</span>`:n?`<span class="w">${esc(Lg(`Ao salvar, ${pl(n,'imagem','imagens')} ${where(e)} ${n>1?'vão pedir':'vai pedir'} atualização.`,`Saving makes ${pl(n,'picture','pictures')} ${where(e)} out of date.`))}</span>`:`<span>${Lg('Mudanças não salvas','Unsaved changes')}</span>`;
+ const msg=BUSY?`<span>${T('elements.saving')}</span>`:ERR?`<span class="w">${esc(ERR)}</span>`:err?`<span class="w">${esc(err)}</span>`:n?`<span class="w">${esc(tn('elements.saving_dates',n,{where:where(e)}))}</span>`:`<span>${T('elements.unsaved_changes')}</span>`;
  const open=blockedBy(e);
- return `<div class="sp"></div><div class="bar">${msg}<button class="b2" data-a="discard" ${BUSY?'disabled':''}>${Lg('Descartar','Discard')}</button><button class="b1" data-a="save" ${err||BUSY||open?'disabled':''}>${Lg('Salvar','Save')}</button></div>`}
+ return `<div class="sp"></div><div class="bar">${msg}<button class="b2" data-a="discard" ${BUSY?'disabled':''}>${T('elements.discard')}</button><button class="b1" data-a="save" ${err||BUSY||open?'disabled':''}>${T('elements.save')}</button></div>`}
 function blockedBy(e){const d=DR[e.id];return !d||d.cf.length||['name','traits','look','kind'].some(k=>clash(e,k))}
 function canSave(e){return changed(e)&&!BUSY&&!blockedBy(e)&&!nameErr(val(e,'name'),e)&&!newVarErr(e)}
-function newVarErr(e){const d=DR[e.id];if(!d)return '';for(const k of liveVars(e)){if(!String(vval(e,k,'look')||'').trim())return Lg('Descreva a roupa e o penteado de cada visual.','Describe the clothes and hair of each look.')}return ''}
+function newVarErr(e){const d=DR[e.id];if(!d)return '';for(const k of liveVars(e)){if(!String(vval(e,k,'look')||'').trim())return T('elements.describe_the_clothes_and_hair_of')}return ''}
 function conflictBox(e,field){
  const c=clash(e,field);if(!c)return '';
- const gone=field.startsWith('variant:')&&c.now===null,now=Array.isArray(c.now)?c.now.map(l=>String(l.name||'').replace(/\.safetensors$/,'')).join(', '):field==='portrait_model'?((MODELS&&(MODELS.packages.find(p=>p.name===c.now)||{}).title)||c.now||Lg('automático','automatic')):typeof c.now==='object'&&c.now?(c.now.look||''):c.now;
- return `<div class="cf"><div>${gone?Lg('O chat apagou este visual.','The chat deleted this look.'):`${Lg('O chat mudou para','The chat changed it to')} <b>${esc(now||Lg('(vazio)','(empty)'))}</b>`}</div><div class="row"><button class="b2" data-a="mine" data-field="${esc(field)}">${Lg('Usar a minha','Keep mine')}</button><button class="b2" data-a="theirs" data-field="${esc(field)}">${Lg('Usar a do chat','Use the chat\'s')}</button></div></div>`}
+ const gone=field.startsWith('variant:')&&c.now===null,now=Array.isArray(c.now)?c.now.map(l=>String(l.name||'').replace(/\.safetensors$/,'')).join(', '):field==='portrait_model'?((MODELS&&(MODELS.packages.find(p=>p.name===c.now)||{}).title)||c.now||T('elements.automatic')):typeof c.now==='object'&&c.now?(c.now.look||''):c.now;
+ return `<div class="cf"><div>${gone?T('elements.the_chat_deleted_this_look'):`${T('elements.the_chat_changed_it_to')} <b>${esc(now||T('elements.empty'))}</b>`}</div><div class="row"><button class="b2" data-a="mine" data-field="${esc(field)}">${T('elements.keep_mine')}</button><button class="b2" data-a="theirs" data-field="${esc(field)}">${T('elements.use_the_chat_s')}</button></div></div>`}
 function head(e,items=''){
  const inUse=e.scenes.length>0,name=String(val(e,'name')).trim();
- const rename=name&&name!==e.name&&inUse&&!nameErr(name,e)?`<span class="hint">${esc(Lg(`Nas cenas, ${mention(e.name)} vira ${mention(name)}.`,`In the scenes, ${mention(e.name)} becomes ${mention(name)}.`))}</span>`:'';
- return `<div class="hr"><div class="nm"><input class="name" id="f-name" value="${esc(val(e,'name'))}" aria-label="${Lg('Nome','Name')}" title="${Lg('Clique para renomear','Click to rename')}" autocomplete="off" maxlength="60">${rename}${conflictBox(e,'name')}</div>
- <div class="mw"><button class="ic" data-a="menu" aria-label="${Lg('Mais opções','More options')}" aria-expanded="${menu}">${IC.more}</button>${menu?`<div class="mn">${items}${written(e)?`<button class="dg" disabled>${DEL()[e.kind]}</button><small>${esc(Lg(`Está escrito ${written(e)}. Tire a menção antes de apagar.`,`It is written ${written(e)}. Take it out before deleting.`))}</small>`:`<button class="dg" data-a="remove">${inUse?Lg('Tirar das cenas e apagar','Take out of the scenes and delete'):DEL()[e.kind]}</button>`}</div>`:''}</div></div>`}
+ const rename=name&&name!==e.name&&inUse&&!nameErr(name,e)?`<span class="hint">${esc(T('elements.in_the_scenes_becomes',{old:mention(e.name),new:mention(name)}))}</span>`:'';
+ return `<div class="hr"><div class="nm"><input class="name" id="f-name" value="${esc(val(e,'name'))}" aria-label="${T('elements.name')}" title="${T('elements.click_to_rename')}" autocomplete="off" maxlength="60">${rename}${conflictBox(e,'name')}</div>
+ <div class="mw"><button class="ic" data-a="menu" aria-label="${T('elements.more_options')}" aria-expanded="${menu}">${IC.more}</button>${menu?`<div class="mn">${items}${written(e)?`<button class="dg" disabled>${DEL()[e.kind]}</button><small>${esc(T('elements.it_is_written_take_it_out',{where:written(e)}))}</small>`:`<button class="dg" data-a="remove">${inUse?T('elements.take_out_of_the_scenes_and'):DEL()[e.kind]}</button>`}</div>`:''}</div></div>`}
 function written(e){const s=e.scenes.filter(x=>x.blocks&&x.blocks.length);if(!s.length)return '';
- return s.map(x=>Lg(`nos blocos ${x.blocks.join(', ')} da cena ${x.title||'sem título'}`,`in blocks ${x.blocks.join(', ')} of the scene ${x.title||'without a title'}`)).join(Lg(' e ',' and '))}
+ return s.map(x=>T('elements.in_blocks_of_scene',{blocks:x.blocks.join(', '),title:x.title||T('elements.untitled')})).join(T('elements.and'))}
 function field(id,label,note,v,rows=2,ph=''){return `<label class="f"><span class="l">${label}${note?`<em>${note}</em>`:''}</span><textarea id="${id}" rows="${rows}" maxlength="600" placeholder="${esc(ph)}">${esc(v)}</textarea></label>`}
 function styleExtras(e){
  const p=photoStyle(e,'base');
- let h=`<div class="ex"><button class="gh" data-a="adv" aria-expanded="${adv}">${Lg('Avançado','Advanced')}${IC.down}</button></div>`;
- if(adv)h+=`<div class="box"><div class="row"><span class="prog">${Lg('Imagem de exemplo','Example picture')}</span>${p?`<i class="av${p.pend?' pend':''}" style="${p.s}"></i><button class="lk" data-a="pick">${Lg('Trocar','Change')}</button>`:`<button class="lk" data-a="pick">${Lg('Escolher','Choose')}</button>`}</div><span class="hint mu">${Lg('O estilo vem da descrição acima. A imagem só reforça.','The style comes from the words above. The picture only backs them up.')}</span></div>`;
+ let h=`<div class="ex"><button class="gh" data-a="adv" aria-expanded="${adv}">${T('elements.advanced')}${IC.down}</button></div>`;
+ if(adv)h+=`<div class="box"><div class="row"><span class="prog">${T('elements.example_picture')}</span>${p?`<i class="av${p.pend?' pend':''}" style="${p.s}"></i><button class="lk" data-a="pick">${T('elements.change')}</button>`:`<button class="lk" data-a="pick">${T('elements.choose')}</button>`}</div><span class="hint mu">${T('elements.the_style_comes_from_the_words')}</span></div>`;
  return h}
 function pane(){
- const e=ent(sel);if(!e)return `<p class="empty">${LOADED?Lg('Escolha um elemento na lista.','Pick an element in the list.'):''}</p>`;
+ const e=ent(sel);if(!e)return `<p class="empty">${LOADED?T('elements.pick_an_element_in_the_list'):''}</p>`;
  const d=draftOf(e);
  if(e.kind!=='character'){
-  const label=e.kind==='style'?Lg('traço, cores, luz','lines, colours, light'):'';
-  return `<div class="solo">${head(e,e.kind==='style'?`<button data-a="pick">${Lg('Imagem de exemplo','Example picture')}</button>`:'')}${field('f-traits',Lg('Como é','What it is like'),label,val(e,'traits'),3)}${conflictBox(e,'traits')}${tryBox(e)}${e.kind==='style'?styleExtras(e):''}</div>${saveBar(e)}`}
+  const label=e.kind==='style'?T('elements.lines_colours_light'):'';
+  return `<div class="solo">${head(e,e.kind==='style'?`<button data-a="pick">${T('elements.example_picture')}</button>`:'')}${field('f-traits',T('elements.what_it_is_like'),label,val(e,'traits'),3)}${conflictBox(e,'traits')}${tryBox(e)}${e.kind==='style'?styleExtras(e):''}</div>${saveBar(e)}`}
  const keys=liveVars(e);if(vsel!=='base'&&!keys.includes(vsel))vsel='base';
  const v=vsel!=='base'?vsel:null;
  let pic,un='';
  const p=photoStyle(e,v||'base');
  if(v){
   const main=photoStyle(e,'base');
-  pic=p?`<div class="pic${p.pend?' pend':''}" style="${p.s}"></div>`:`<div class="pic ${main?'dim':'none'}" style="${main?main.s:''}">${main?`<span class="lb">${Lg('Usa a foto principal','Uses the main picture')}</span>`:esc((e.name||'?')[0])}</div>`;
+  pic=p?`<div class="pic${p.pend?' pend':''}" style="${p.s}"></div>`:`<div class="pic ${main?'dim':'none'}" style="${main?main.s:''}">${main?`<span class="lb">${T('elements.uses_the_main_picture')}</span>`:esc((e.name||'?')[0])}</div>`;
   un=portraits(e,v);
-  if(!p&&!un.includes('data-cand'))un+=`<span class="hint mu">${Lg('Vale uma foto própria se o penteado muda.','Worth a picture of its own when the hair changes.')}</span>`;
+  if(!p&&!un.includes('data-cand'))un+=`<span class="hint mu">${T('elements.worth_a_picture_of_its_own')}</span>`;
  }else{
   pic=p?`<div class="pic${p.pend?' pend':''}" style="${p.s}"></div>`:`<div class="pic none">${esc((e.name||'?')[0])}</div>`;
   un=portraits(e,null);
  }
- const vname=k=>{const n=vval(e,k,'name');return n||Lg('Sem nome','No name')};
- const pills=`<div class="pills" role="group" aria-label="${Lg('Visuais','Looks')}"><button aria-pressed="${!v}" data-vs="base"><i style="${(photoStyle(e,'base')||{}).s||''}"></i>${Lg('Padrão','Default')}</button>${keys.map(k=>`<button aria-pressed="${vsel===k}" data-vs="${esc(k)}"><i style="${(photoStyle(e,k)||photoStyle(e,'base')||{}).s||''}"></i>${esc(vname(k))}</button>`).join('')}${keys.length<12?`<button class="add" data-a="addvar" title="${Lg('Outra roupa ou penteado, mesmo rosto','Other clothes or hair, same face')}">${IC.plus}${Lg('Visual','Look')}</button>`:''}</div>`;
- const items=`<button data-a="pick">${v?Lg('Foto do visual a partir de uma imagem','Picture of the look from an image'):Lg('Foto a partir de uma imagem','Picture from an image')}</button>${v?`<button data-a="delvar">${esc(Lg(`Apagar visual ${vname(v)}`,`Delete look ${vname(v)}`))}</button>`:''}`;
+ const vname=k=>{const n=vval(e,k,'name');return n||T('elements.no_name')};
+ const pills=`<div class="pills" role="group" aria-label="${T('elements.looks')}"><button aria-pressed="${!v}" data-vs="base"><i style="${(photoStyle(e,'base')||{}).s||''}"></i>${T('elements.default')}</button>${keys.map(k=>`<button aria-pressed="${vsel===k}" data-vs="${esc(k)}"><i style="${(photoStyle(e,k)||photoStyle(e,'base')||{}).s||''}"></i>${esc(vname(k))}</button>`).join('')}${keys.length<12?`<button class="add" data-a="addvar" title="${T('elements.other_clothes_or_hair_same_face')}">${IC.plus}${T('elements.look')}</button>`:''}</div>`;
+ const items=`<button data-a="pick">${v?T('elements.picture_of_the_look_from_an'):T('elements.picture_from_an_image')}</button>${v?`<button data-a="delvar">${esc(T('elements.delete_look',{look:vname(v)}))}</button>`:''}`;
  return `<div class="top"><div class="cl">${pic}<div class="un">${un}</div></div>
   <div class="cr">${head(e,items)}<div class="fm">${pills}
-  ${field('f-traits',Lg('Rosto e corpo','Face and body'),Lg('nunca muda','never changes'),val(e,'traits'))}${conflictBox(e,'traits')}
-  ${v?`<label class="f"><span class="l">${Lg('Nome do visual','Name of the look')}</span><input class="t" id="f-vname" value="${esc(vval(e,v,'name'))}" placeholder="${Lg('ex.: Verão','e.g. Summer')}" autocomplete="off" maxlength="60"></label>${field('f-vlook',Lg('Roupa e penteado','Clothes and hair'),Lg('só neste visual','this look only'),vval(e,v,'look'),2,Lg('ex.: vestido leve, cabelo solto','e.g. light dress, hair down'))}${conflictBox(e,'variant:'+v)}`
-    :`${field('f-look',Lg('Roupa e penteado','Clothes and hair'),keys.length?Lg('do visual Padrão','of the Default look'):Lg('pode mudar por visual','can change per look'),val(e,'look'))}${conflictBox(e,'look')}`}
+  ${field('f-traits',T('elements.face_and_body'),T('elements.never_changes'),val(e,'traits'))}${conflictBox(e,'traits')}
+  ${v?`<label class="f"><span class="l">${T('elements.name_of_the_look')}</span><input class="t" id="f-vname" value="${esc(vval(e,v,'name'))}" placeholder="${T('elements.e_g_summer')}" autocomplete="off" maxlength="60"></label>${field('f-vlook',T('elements.clothes_and_hair'),T('elements.this_look_only'),vval(e,v,'look'),2,T('elements.e_g_light_dress_hair_down'))}${conflictBox(e,'variant:'+v)}`
+    :`${field('f-look',T('elements.clothes_and_hair'),keys.length?T('elements.of_the_default_look'):T('elements.can_change_per_look'),val(e,'look'))}${conflictBox(e,'look')}`}
   </div></div></div>${tryBox(e)}${charExtras(e)}${saveBar(e)}`}
 
 /* portraits: the candidates made for the entry or one look, and the one being made */
 function portraits(e,v){
  const d=DR[e.id],x=v?varOf(e,v):null;
- if(v&&!x)return `<span class="hint mu">${Lg('Salve o visual para fazer o retrato dele.','Save the look to make its portrait.')}</span>`;
+ if(v&&!x)return `<span class="hint mu">${T('elements.save_the_look_to_make_its')}</span>`;
  const cands=(e.candidates||[]).filter(c=>(c.variant||null)===(v||null));
  const job=e.job&&(e.job.variant||null)===(v||null)?e.job:null,other=e.job&&!job;
  const pend=v?(d&&d.v[v]&&d.v[v].pic):(d&&d.pic);
@@ -345,76 +362,76 @@ function portraits(e,v){
  const has=v?!!x.photo:!!e.photo;
  let h='';
  if(cands.length||job){
-  h+=`<div class="vs">${cands.map(c=>`<button style="${bg(c.url)}" aria-pressed="${c.generation_id===cur}" data-cand="${esc(c.generation_id)}" aria-label="${Lg('Usar como foto','Use as the picture')}" title="${Lg('Usar como foto','Use as the picture')}"></button>`).join('')}${job?Array.from({length:Math.min(job.left,2)},()=>`<button class="wait" disabled aria-label="${Lg('Fazendo','Making')}"></button>`).join(''):other?'':`<button class="add ic" data-a="portrait" title="${v?Lg('Fazer outro retrato deste visual. Ficam os 6 mais novos e a foto.','Make another portrait of this look. The 6 newest and the picture are kept.'):Lg('Fazer outros 2 retratos. Ficam os 6 mais novos e a foto principal.','Make 2 more portraits. The 6 newest and the main picture are kept.')}" aria-label="${Lg('Fazer outros retratos','Make more portraits')}"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 10a6 6 0 1 1-1.8-4.3"/><path d="M16 3v3.5h-3.5"/></svg></button>`}</div>`;
+  h+=`<div class="vs">${cands.map(c=>`<button style="${bg(c.url)}" aria-pressed="${c.generation_id===cur}" data-cand="${esc(c.generation_id)}" aria-label="${T('elements.use_as_the_picture')}" title="${T('elements.use_as_the_picture')}"></button>`).join('')}${job?Array.from({length:Math.min(job.left,2)},()=>`<button class="wait" disabled aria-label="${T('elements.making')}"></button>`).join(''):other?'':`<button class="add ic" data-a="portrait" title="${v?T('elements.make_another_portrait_of_this_look'):T('elements.make_2_more_portraits_the_6')}" aria-label="${T('elements.make_more_portraits')}"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 10a6 6 0 1 1-1.8-4.3"/><path d="M16 3v3.5h-3.5"/></svg></button>`}</div>`;
  }
- if(job)h+=`<div class="row"><span class="prog">${job.waiting_video?Lg('Esperando o vídeo da cena terminar','Waiting for the scene video to finish'):Lg('Fazendo o retrato','Making the portrait')}</span><button class="lk" data-a="cancel">${Lg('Cancelar','Cancel')}</button></div>`;
+ if(job)h+=`<div class="row"><span class="prog">${job.waiting_video?T('elements.waiting_for_the_scene_video_to'):T('elements.making_the_portrait')}</span><button class="lk" data-a="cancel">${T('elements.cancel')}</button></div>`;
  else if(!cands.length&&!other&&NOIMG()){
   h+=`<span class="hint">${esc(NOIMG_SAY())}</span>`;
-  if(!v&&!has)h+=`<button class="lk" data-a="pick">${Lg('Usar uma imagem','Use a picture')}</button>`;
+  if(!v&&!has)h+=`<button class="lk" data-a="pick">${T('elements.use_a_picture')}</button>`;
  }
  else if(!cands.length&&!other){
-  h+=`<button class="${has?'b2':'b1'}" data-a="portrait">${has?Lg('Refazer retrato','Make a new portrait'):Lg('Fazer retrato','Make a portrait')}</button>`;
-  if(!v&&!has)h+=`<button class="lk" data-a="pick">${Lg('Usar uma imagem','Use a picture')}</button><span class="hint mu">${Lg('Sem foto, pode sair diferente a cada imagem.','Without a picture it may come out different each time.')}</span>`;
+  h+=`<button class="${has?'b2':'b1'}" data-a="portrait">${has?T('elements.make_a_new_portrait'):T('elements.make_a_portrait')}</button>`;
+  if(!v&&!has)h+=`<button class="lk" data-a="pick">${T('elements.use_a_picture')}</button><span class="hint mu">${T('elements.without_a_picture_it_may_come')}</span>`;
  }
- if(e.portrait_error&&!job&&!NOIMG())h+=`<span class="err">${esc(e.portrait_error_code==='no_image_model'?NOIMG_SAY():Lg('O retrato não saiu: ','The portrait failed: ')+e.portrait_error)}</span>`;
- if(pend)h+=`<span class="hint">${Lg('Foto nova, entra ao salvar.','New picture, kept when you save.')}</span>`;
+ if(e.portrait_error&&!job&&!NOIMG())h+=`<span class="err">${esc(e.portrait_error_code==='no_image_model'?NOIMG_SAY():T('elements.the_portrait_failed')+e.portrait_error)}</span>`;
+ if(pend)h+=`<span class="hint">${T('elements.new_picture_kept_when_you_save')}</span>`;
  return h}
 function words(e,v){const o={traits:val(e,'traits'),look:val(e,'look')};if(v)o.variant_look=vval(e,v,'look');return o}
 /* a try: the entry in a scene the user writes, with what is on screen */
 function tryBox(e){
  if(NOIMG()&&!(e.tries||[]).length)return '';
  const tries=e.tries||[],busy=tries.some(t=>t.status==='waiting');
- const ph=e.kind==='character'?Lg(`Ex.: ${e.name} lendo num café`,`E.g. ${e.name} reading in a café`):e.kind==='style'?Lg('Ex.: estação de trem à noite','E.g. a train station at night'):e.kind==='object'?Lg(`Ex.: ${e.name} numa mesa de café`,`E.g. ${e.name} on a café table`):Lg(`Ex.: ${e.name} ao entardecer`,`E.g. ${e.name} at dusk`);
- const tip=Lg('Gera uma imagem com o que está na tela, mesmo sem salvar. Não fica guardada.','Makes a picture with what is on screen, even unsaved. It is not kept.');
- let h=`${ERR&&!changed(e)?`<span class="err">${esc(ERR)}</span>`:''}<div class="try"><input class="t" id="f-try" autocomplete="off" maxlength="300" placeholder="${esc(ph)}" value="${esc(TRY)}" aria-label="${Lg('Experimentar em uma cena','Try it in a scene')}" title="${esc(tip)}"><button class="b2" data-a="try" ${TRY.trim()&&!busy?'':'disabled'} title="${esc(tip)}">${Lg('Experimentar','Try')}</button></div>`;
+ const ph=e.kind==='character'?T('elements.e_g_reading_in_a_cafe',{name:e.name}):e.kind==='style'?T('elements.e_g_a_train_station_at'):e.kind==='object'?T('elements.e_g_on_a_cafe_table',{name:e.name}):T('elements.e_g_at_dusk',{name:e.name});
+ const tip=T('elements.makes_a_picture_with_what_is');
+ let h=`${ERR&&!changed(e)?`<span class="err">${esc(ERR)}</span>`:''}<div class="try"><input class="t" id="f-try" autocomplete="off" maxlength="300" placeholder="${esc(ph)}" value="${esc(TRY)}" aria-label="${T('elements.try_it_in_a_scene')}" title="${esc(tip)}"><button class="b2" data-a="try" ${TRY.trim()&&!busy?'':'disabled'} title="${esc(tip)}">${T('elements.try')}</button></div>`;
  if(tries.length)h+=`<div class="tries">${tries.map(t=>{const w=t.status==='waiting',f=t.status==='failed';
-  const sl=w?`<div class="sl wait"></div>`:f?`<div class="sl fail">${Lg('Não saiu','Failed')}</div>`:`<button class="sl" data-zoom="${t.id}" style="${bg(t.url)}" aria-label="${Lg('Ampliar','Enlarge')}"></button>`;
-  return `<figure>${sl}<figcaption title="${esc(f?t.error:t.text)}">${esc(t.text)}</figcaption>${w?'':`<button class="ix" data-a="untry" data-t="${t.id}" aria-label="${Lg('Tirar','Remove')}"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>`}</figure>`}).join('')}</div>`;
+  const sl=w?`<div class="sl wait"></div>`:f?`<div class="sl fail">${T('elements.failed_2')}</div>`:`<button class="sl" data-zoom="${t.id}" style="${bg(t.url)}" aria-label="${T('elements.enlarge')}"></button>`;
+  return `<figure>${sl}<figcaption title="${esc(f?t.error:t.text)}">${esc(t.text)}</figcaption>${w?'':`<button class="ix" data-a="untry" data-t="${t.id}" aria-label="${T('elements.remove')}"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>`}</figure>`}).join('')}</div>`;
  return h}
 function zoomView(){
  const e=ZOOM&&ent(ZOOM.entry),t=e&&(e.tries||[]).find(x=>x.id===ZOOM.id);if(!t||!t.url)return '';
- return `<div class="lb2" role="dialog" aria-label="${esc(t.text)}"><img src="${esc(okUrl(t.url))}" alt=""><div class="row">${t.kept?`<span class="prog">${Lg('Está nas suas imagens.','It is in your pictures.')}</span>`:`<button class="b2" data-a="keeptry">${Lg('Guardar nas minhas imagens','Keep in my pictures')}</button>`}<button class="b2" data-a="unzoom">${Lg('Fechar','Close')}</button></div></div>`}
+ return `<div class="lb2" role="dialog" aria-label="${esc(t.text)}"><img src="${esc(okUrl(t.url))}" alt=""><div class="row">${t.kept?`<span class="prog">${T('elements.it_is_in_your_pictures')}</span>`:`<button class="b2" data-a="keeptry">${T('elements.keep_in_my_pictures')}</button>`}<button class="b2" data-a="unzoom">${T('elements.close')}</button></div></div>`}
 function pkgOf(e){const m=val(e,'portrait_model');if(m)return m;const all=MODELS&&MODELS.packages||[],ps=all.filter(p=>p.follows);return ps.length?ps[0].name:all.some(p=>p.name===e.made_with)?e.made_with:(all[0]||{}).name||'anima'}
 function charExtras(e){
  // Shown open or closed, with or without the models: a conflict here blocks the save.
- let h=`<div class="ex"><button class="gh" data-a="adv" aria-expanded="${adv}">${Lg('Avançado','Advanced')}${IC.down}</button></div>${conflictBox(e,'portrait_model')}${conflictBox(e,'loras')}`;
+ let h=`<div class="ex"><button class="gh" data-a="adv" aria-expanded="${adv}">${T('elements.advanced')}${IC.down}</button></div>${conflictBox(e,'portrait_model')}${conflictBox(e,'loras')}`;
  if(!adv)return h;
- if(!MODELS)return h+`<div class="box"><span class="prog">${host.resources?Lg('Carregando os modelos','Loading the models'):Lg('Este chat não deixa a página ler os modelos.','This chat does not let the page read the models.')}</span></div>`;
+ if(!MODELS)return h+`<div class="box"><span class="prog">${host.resources?T('elements.loading_the_models'):T('elements.this_chat_does_not_let_the')}</span></div>`;
  const pk=pkgOf(e),ps=MODELS.packages.filter(p=>p.follows||p.name===pk),title=(ps.find(p=>p.name===pk)||{}).title||pk;
  const mine=(val(e,'loras')||[]).filter(l=>l.package===pk),files=(MODELS.loras[pk]||[]).filter(f=>!mine.some(l=>l.name===f));
- h+=`<div class="box"><div class="adv2"><div class="f"><span class="l">${Lg('Modelo dos retratos','Portrait model')}<em>${Lg('vale para os próximos','for the next ones')}</em></span><div class="seg" role="group" aria-label="${Lg('Modelo dos retratos','Portrait model')}">${ps.map(p=>`<button data-model="${esc(p.name)}" aria-pressed="${p.name===pk}">${esc(p.title)}${p.seconds?`<small>${Math.round(p.seconds)} s</small>`:''}</button>`).join('')}</div></div>
-  <div class="f"><span class="l">LoRA<em>${esc(Lg(`do ${title}`,`for ${title}`))}</em></span>${mine.map(l=>`<span class="chip">${esc(l.name.replace(/\.safetensors$/,''))}<input type="range" min="0.1" max="1.5" step="0.1" value="${l.strength}" data-lora-w="${esc(l.name)}" aria-label="${Lg('Força','Strength')}"><button data-unlora="${esc(l.name)}" aria-label="${Lg('Tirar','Remove')}">×</button></span>`).join('')}
-  ${mine.length<4&&files.length?`<div class="mw"><button class="addl" data-a="loramenu" aria-expanded="${LM}">${IC.plus} ${Lg('Adicionar LoRA','Add a LoRA')}</button>${LM?`<div class="mn inl">${files.slice(0,40).map(f=>`<button data-lora="${esc(f)}">${esc(f.replace(/\.safetensors$/,''))}</button>`).join('')}</div>`:''}</div>`:mine.length?'':`<span class="prog">${Lg('Nenhuma LoRA instalada para este modelo.','No LoRA installed for this model.')}</span>`}</div></div></div>`;
+ h+=`<div class="box"><div class="adv2"><div class="f"><span class="l">${T('elements.portrait_model')}<em>${T('elements.for_the_next_ones')}</em></span><div class="seg" role="group" aria-label="${T('elements.portrait_model')}">${ps.map(p=>`<button data-model="${esc(p.name)}" aria-pressed="${p.name===pk}">${esc(p.title)}${p.seconds?`<small>${Math.round(p.seconds)} s</small>`:''}</button>`).join('')}</div></div>
+  <div class="f"><span class="l">LoRA<em>${esc(T('elements.for',{title}))}</em></span>${mine.map(l=>`<span class="chip">${esc(l.name.replace(/\.safetensors$/,''))}<input type="range" min="0.1" max="1.5" step="0.1" value="${l.strength}" data-lora-w="${esc(l.name)}" aria-label="${T('elements.strength')}"><button data-unlora="${esc(l.name)}" aria-label="${T('elements.remove')}">×</button></span>`).join('')}
+  ${mine.length<4&&files.length?`<div class="mw"><button class="addl" data-a="loramenu" aria-expanded="${LM}">${IC.plus} ${T('elements.add_a_lora')}</button>${LM?`<div class="mn inl">${files.slice(0,40).map(f=>`<button data-lora="${esc(f)}">${esc(f.replace(/\.safetensors$/,''))}</button>`).join('')}</div>`:''}</div>`:mine.length?'':`<span class="prog">${T('elements.no_lora_installed_for_this_model')}</span>`}</div></div></div>`;
  return h}
 function setLoras(e,fn){const d=draftOf(e);d.f.loras=fn((val(e,'loras')||[]).map(l=>({...l})));rerender()}
 
 /* choosing a picture: recent images or one sent from the computer, then a square cut */
 function pickBody(){
- if(PK.stage==='crop')return `<span class="prog">${Lg('Arraste o quadrado até o rosto e o peito.','Drag the square over the face and chest.')}</span><div class="crop" id="crop"><img src="${esc(okUrl(PK.src.url))}" alt=""><div class="sq" id="sq"></div></div>`;
+ if(PK.stage==='crop')return `<span class="prog">${T('elements.drag_the_square_over_the_face')}</span><div class="crop" id="crop"><img src="${esc(okUrl(PK.src.url))}" alt=""><div class="sq" id="sq"></div></div>`;
  const rec=SV.recent||[];
- return `<div class="pick">${rec.length?`<span class="prog">${Lg('Suas imagens recentes','Your recent pictures')}</span><div class="src">${rec.map((r,i)=>`<button data-src="${i}" style="${bg(r.url)}" aria-label="${Lg('Escolher esta imagem','Choose this picture')}"></button>`).join('')}</div>`:''}
-  ${SV.can_upload?`<div class="drop" id="drop"><button class="b2" data-a="upload">${Lg('Enviar do computador','Send from the computer')}</button><span>${Lg('ou solte uma imagem aqui','or drop a picture here')}</span><input type="file" id="file" accept="image/png,image/jpeg,image/webp" hidden></div>`:''}
-  ${!rec.length&&!SV.can_upload?`<p class="empty">${Lg('Nenhuma imagem ainda. Gere uma no chat.','No pictures yet. Make one in the chat.')}</p>`:''}${ERR?`<span class="err">${esc(ERR)}</span>`:''}</div>`}
+ return `<div class="pick">${rec.length?`<span class="prog">${T('elements.your_recent_pictures')}</span><div class="src">${rec.map((r,i)=>`<button data-src="${i}" style="${bg(r.url)}" aria-label="${T('elements.choose_this_picture')}"></button>`).join('')}</div>`:''}
+  ${SV.can_upload?`<div class="drop" id="drop"><button class="b2" data-a="upload">${T('elements.send_from_the_computer')}</button><span>${T('elements.or_drop_a_picture_here')}</span><input type="file" id="file" accept="image/png,image/jpeg,image/webp" hidden></div>`:''}
+  ${!rec.length&&!SV.can_upload?`<p class="empty">${T('elements.no_pictures_yet_make_one_in')}</p>`:''}${ERR?`<span class="err">${esc(ERR)}</span>`:''}</div>`}
 function pickTitle(){
- if(sel==='new')return Lg('Imagem','Picture');
+ if(sel==='new')return T('elements.picture');
  const e=ent(sel);if(!e)return '';
- if(e.kind==='style')return Lg('Imagem de exemplo','Example picture');
- if(vsel!=='base')return Lg(`Foto do visual ${vval(e,vsel,'name')}`,`Picture of the look ${vval(e,vsel,'name')}`);
- return Lg(`Nova foto de ${e.name}`,`New picture of ${e.name}`)}
+ if(e.kind==='style')return T('elements.example_picture');
+ if(vsel!=='base')return T('elements.picture_of_the_look',{look:vval(e,vsel,'name')});
+ return T('elements.new_picture_of',{name:e.name})}
 function pickView(){
- return `<div class="solo"><h3 class="ttl">${esc(pickTitle())}</h3>${pickBody()}<div class="row">${PK.stage==='crop'?`<button class="b1" data-a="usecrop">${Lg('Usar o recorte','Use this part')}</button>${!NOIMG()&&sel!=='new'&&ent(sel)&&ent(sel).kind==='character'&&(vsel==='base'||varOf(ent(sel),vsel))?`<button class="b2" data-a="redo" title="${Lg('Gera um busto em fundo simples seguindo a imagem','Makes a bust on a plain background following the picture')}">${Lg('Refazer como busto','Redo as a bust')}</button>`:''}<button class="lk" data-a="pickagain">${Lg('Outra imagem','Another picture')}</button>`:''}<button class="lk" data-a="nopick">${Lg('Cancelar','Cancel')}</button></div></div>`}
+ return `<div class="solo"><h3 class="ttl">${esc(pickTitle())}</h3>${pickBody()}<div class="row">${PK.stage==='crop'?`<button class="b1" data-a="usecrop">${T('elements.use_this_part')}</button>${!NOIMG()&&sel!=='new'&&ent(sel)&&ent(sel).kind==='character'&&(vsel==='base'||varOf(ent(sel),vsel))?`<button class="b2" data-a="redo" title="${T('elements.makes_a_bust_on_a_plain')}">${T('elements.redo_as_a_bust')}</button>`:''}<button class="lk" data-a="pickagain">${T('elements.another_picture')}</button>`:''}<button class="lk" data-a="nopick">${T('elements.cancel')}</button></div></div>`}
 function newForm(){
  const N=NEW,ch=N.kind==='character',name=N.name.trim();
  const err=name?nameErr(name,null):'';
  const can=name&&!err&&(N.traits.trim()||N.look.trim()||N.pic)&&!BUSY;
  const K=KIND();
- const ph=ch?Lg('ex.: Nora','e.g. Nora'):N.kind==='style'?Lg('ex.: Aquarela','e.g. Watercolour'):N.kind==='object'?Lg('ex.: Guarda-chuva vermelho','e.g. Red umbrella'):Lg('ex.: Café da Esquina','e.g. Corner Café');
- const pic=N.pic?`<div class="row"><i class="av pend" style="${rect(N.pic)}"></i><button class="lk" data-a="startpick">${Lg('Trocar imagem','Change picture')}</button><button class="lk" data-a="nonewpic">${Lg('Tirar','Remove')}</button></div>`:'';
- return `<div class="solo"><h3 class="ttl">${Lg('Novo','New')}</h3><div class="seg" role="group" aria-label="${Lg('Tipo','Kind')}">${Object.entries(K).map(([k,t])=>`<button data-k="${k}" aria-pressed="${N.kind===k}">${t}</button>`).join('')}</div>
-  <label class="f"><span class="l">${Lg('Nome','Name')}</span><input class="t" id="n-name" value="${esc(N.name)}" autocomplete="off" maxlength="60" placeholder="${esc(ph)}"></label>${err?`<span class="hint">${esc(err)}</span>`:''}
-  ${ch?field('n-traits',Lg('Rosto e corpo','Face and body'),Lg('nunca muda','never changes'),N.traits,2,Lg('ex.: mulher jovem, cabelo longo prateado, olhos verdes','e.g. young woman, long silver hair, green eyes'))+field('n-look',Lg('Roupa e penteado','Clothes and hair'),Lg('pode mudar depois','can change later'),N.look,2,Lg('ex.: blusa preta de gola alta','e.g. black turtleneck'))
-     :field('n-traits',Lg('Como é','What it is like'),'',N.traits,3,N.kind==='style'?Lg('ex.: aquarela suave, contorno fino, cores pastel','e.g. soft watercolour, thin outlines, pastel colours'):N.kind==='object'?Lg('ex.: guarda-chuva vermelho de cabo curvo','e.g. red umbrella with a curved handle'):Lg('ex.: café pequeno de madeira, janelas grandes','e.g. small wooden café, large windows'))}
-  ${pic}${ERR?`<span class="err">${esc(ERR)}</span>`:''}<div class="row"><button class="b1" data-a="create" ${can?'':'disabled'}>${BUSY?Lg('Criando','Creating'):ch&&!N.pic&&!NOIMG()?Lg('Criar e fazer retrato','Create and make a portrait'):Lg('Criar','Create')}</button>${(ch||N.kind==='style')&&!N.pic?`<button class="b2" data-a="startpick">${ch?Lg('Partir de uma imagem','Start from a picture'):Lg('Imagem de exemplo','Example picture')}</button>`:''}</div></div>`}
+ const ph=ch?T('elements.e_g_nora'):N.kind==='style'?T('elements.e_g_watercolour'):N.kind==='object'?T('elements.e_g_red_umbrella'):T('elements.e_g_corner_cafe');
+ const pic=N.pic?`<div class="row"><i class="av pend" style="${rect(N.pic)}"></i><button class="lk" data-a="startpick">${T('elements.change_picture')}</button><button class="lk" data-a="nonewpic">${T('elements.remove')}</button></div>`:'';
+ return `<div class="solo"><h3 class="ttl">${T('elements.new_2')}</h3><div class="seg" role="group" aria-label="${T('elements.kind')}">${Object.entries(K).map(([k,t])=>`<button data-k="${k}" aria-pressed="${N.kind===k}">${t}</button>`).join('')}</div>
+  <label class="f"><span class="l">${T('elements.name')}</span><input class="t" id="n-name" value="${esc(N.name)}" autocomplete="off" maxlength="60" placeholder="${esc(ph)}"></label>${err?`<span class="hint">${esc(err)}</span>`:''}
+  ${ch?field('n-traits',T('elements.face_and_body'),T('elements.never_changes'),N.traits,2,T('elements.e_g_young_woman_long_silver'))+field('n-look',T('elements.clothes_and_hair'),T('elements.can_change_later'),N.look,2,T('elements.e_g_black_turtleneck'))
+     :field('n-traits',T('elements.what_it_is_like'),'',N.traits,3,N.kind==='style'?T('elements.e_g_soft_watercolour_thin_outlines'):N.kind==='object'?T('elements.e_g_red_umbrella_with_a'):T('elements.e_g_small_wooden_cafe_large'))}
+  ${pic}${ERR?`<span class="err">${esc(ERR)}</span>`:''}<div class="row"><button class="b1" data-a="create" ${can?'':'disabled'}>${BUSY?T('elements.creating'):ch&&!N.pic&&!NOIMG()?T('elements.create_and_make_a_portrait'):T('elements.create')}</button>${(ch||N.kind==='style')&&!N.pic?`<button class="b2" data-a="startpick">${ch?T('elements.start_from_a_picture'):T('elements.example_picture')}</button>`:''}</div></div>`}
 function cropInit(){
  const box=$('crop'),sq=$('sq');if(!box||!PK||PK.stage!=='crop')return;
  const im=box.querySelector('img');
@@ -425,7 +442,7 @@ function cropInit(){
  sq.onpointerdown=ev=>{const r=sq.getBoundingClientRect();const corner=ev.clientX>r.right-22&&ev.clientY>r.bottom-22;drag={corner,x:ev.clientX,y:ev.clientY,c:{...PK.crop}};sq.setPointerCapture(ev.pointerId)};
  sq.onpointermove=ev=>{if(!drag)return;const dx=ev.clientX-drag.x,dy=ev.clientY-drag.y;if(drag.corner)PK.crop.s=drag.c.s+Math.max(dx,dy);else{PK.crop.x=drag.c.x+dx;PK.crop.y=drag.c.y+dy}place()};
  sq.onpointerup=sq.onpointercancel=()=>{drag=null};
- sq.tabIndex=0;sq.setAttribute('role','slider');sq.setAttribute('aria-label',Lg('Recorte: setas movem, Shift+setas mudam o tamanho','Cut: arrows move it, Shift+arrows resize it'));
+ sq.tabIndex=0;sq.setAttribute('role','slider');sq.setAttribute('aria-label',T('elements.cut_arrows_move_it_shift_arrows'));
  sq.onkeydown=ev=>{const st=ev.shiftKey?{ArrowUp:-10,ArrowDown:10,ArrowLeft:-10,ArrowRight:10}:null,mv={ArrowUp:[0,-10],ArrowDown:[0,10],ArrowLeft:[-10,0],ArrowRight:[10,0]}[ev.key];if(!mv)return;ev.preventDefault();if(st)PK.crop.s+=st[ev.key];else{PK.crop.x+=mv[0];PK.crop.y+=mv[1]}place()};
 }
 function cutOf(){const c=PK.crop;return [c.x/c.W,c.y/c.H,c.s/c.W,c.s/c.H].map(n=>Math.round(Math.max(0,Math.min(1,n))*10000)/10000)}
@@ -454,20 +471,20 @@ async function readView(force){
   if(!sel&&!wide())app.dataset.view='list';
   if(!sel&&SV.entries[0]&&wide())sel=SV.entries[0].id;
   if(JSON.stringify(SV)!==before)rerender();
- }catch(e){if(!LOADED){LOADERR=LOADERR||Lg('Não deu para ler os elementos.','The elements could not be read.');rerender()}}
+ }catch(e){if(!LOADED){LOADERR=LOADERR||T('elements.the_elements_could_not_be_read');rerender()}}
 }
 const wide=()=>app.clientWidth>640;
 function parsed(r){try{const t=(r&&r.content||[]).find(x=>x.type==='text');return t?JSON.parse(t.text):null}catch(e){return null}}
-const CODES={no_image_model:()=>NOIMG_SAY(),name_taken:()=>Lg('Já existe um elemento com esse nome.','There is an element with that name already.'),
- variant_in_use:j=>Lg(`Esse visual aparece em ${(j.scenes||[]).join(', ')}. Tire-o dessas cenas antes de apagar.`,`That look is in ${(j.scenes||[]).join(', ')}. Take it out of those scenes before deleting it.`),
- variant_needs_look:()=>Lg('Descreva a roupa e o penteado de cada visual.','Describe the clothes and hair of each look.'),
- too_long:()=>Lg('Um dos textos passou de 600 letras.','One of the texts is longer than 600 characters.'),
- too_many_variants:()=>Lg('Cabem até 12 visuais.','Up to 12 looks.'),
- variant_taken:()=>Lg('O chat acabou de criar um visual com esse nome. Dê outro nome ao seu.','The chat just made a look with that name. Give yours another name.'),
- mentioned:j=>Lg(`Ainda está escrito em ${(j.scenes||[]).join(', ')}. Tire a menção dos blocos antes de apagar.`,`It is still written in ${(j.scenes||[]).join(', ')}. Take it out of those blocks before deleting.`),
- cut_too_small:()=>Lg('O recorte ficou pequeno demais.','The part marked is too small.'),
- name_too_long_for_scene:()=>Lg('Com esse nome, um bloco de cena fica longo demais.','With that name a scene block gets too long.')};
-const told=j=>(CODES[j&&j.code]||(()=>Lg('Não deu para salvar: ','Not saved: ')+((j&&j.error)||Lg('sem resposta','no answer'))))(j||{});
+const CODES={no_image_model:()=>NOIMG_SAY(),name_taken:()=>T('elements.there_is_an_element_with_that'),
+ variant_in_use:j=>T('elements.that_look_is_in_take_it',{scenes:(j.scenes||[]).join(', ')}),
+ variant_needs_look:()=>T('elements.describe_the_clothes_and_hair_of'),
+ too_long:()=>T('elements.one_of_the_texts_is_longer'),
+ too_many_variants:()=>T('elements.up_to_12_looks'),
+ variant_taken:()=>T('elements.the_chat_just_made_a_look'),
+ mentioned:j=>T('elements.it_is_still_written_in_take',{scenes:(j.scenes||[]).join(', ')}),
+ cut_too_small:()=>T('elements.the_part_marked_is_too_small'),
+ name_too_long_for_scene:()=>T('elements.with_that_name_a_scene_block')};
+const told=j=>(CODES[j&&j.code]||(()=>T('elements.not_saved')+((j&&j.error)||T('elements.no_answer'))))(j||{});
 async function call(args){
  BUSY=true;SEQ++;ERR='';rerender();
  try{const r=await host.callTool('elements_page',args);const j=parsed(r);if(!j||r.isError||j.status==='error')return {err:j||{}};return {ok:j}}
@@ -494,7 +511,7 @@ function keyFor(e,tmp,taken){/* a new look's key, what prompts write after the c
 async function save(e){
  const r=await call(payload(e));
  if(r.ok){const k=vsel;delete DR[e.id];mergeEntry(r.ok.entry);vsel=k!=='base'&&!varOf(r.ok.entry,k)?'base':k;rerender();
-  toast(r.ok.renamed_in&&r.ok.renamed_in.length?Lg('Salvo. O nome mudou nas cenas também.','Saved. The name changed in the scenes too.'):Lg('Salvo.','Saved.'));return}
+  toast(r.ok.renamed_in&&r.ok.renamed_in.length?T('elements.saved_the_name_changed_in_the'):T('elements.saved'));return}
  const j=r.err;
  if(j.code==='conflict'){const d=DR[e.id];d.cf=j.conflicts||[];if(j.entry)mergeEntry(j.entry);
   const v=d.cf.find(c=>c.field.startsWith('variant:'));if(v&&!d.cf.some(c=>['name','traits','look','kind'].includes(c.field)))vsel=v.field.slice(8);rerender();return}
@@ -506,7 +523,7 @@ async function create(){
  if(N.pic)args.picture={generation_id:N.pic.generation_id,rect:N.pic.rect};
  else if(N.kind==='character'&&!NOIMG())args.portraits=2;
  const r=await call(args);
- if(r.ok){NEW=null;mergeEntry(r.ok.entry);sel=r.ok.id;vsel='base';if(r.ok.portrait_error)ERR=r.ok.portrait_error==='no_image_model'?Lg('Criado. ','Created. ')+NOIMG_SAY():r.ok.portrait_error==='busy'?Lg('Criado. Os retratos não começaram: já tem imagens esperando.','Created. The portraits did not start: pictures are waiting already.'):Lg('Criado, mas o retrato não começou: ','Created, but the portrait did not start: ')+r.ok.portrait_error;rerender();toast(Lg(`${r.ok.entry.name} entrou nos elementos.`,`${r.ok.entry.name} is in the elements now.`));return}
+ if(r.ok){NEW=null;mergeEntry(r.ok.entry);sel=r.ok.id;vsel='base';if(r.ok.portrait_error)ERR=r.ok.portrait_error==='no_image_model'?T('elements.created')+NOIMG_SAY():r.ok.portrait_error==='busy'?T('elements.created_the_portraits_did_not_start'):T('elements.created_but_the_portrait_did_not')+r.ok.portrait_error;rerender();toast(T('elements.is_in_the_elements_now',{name:r.ok.entry.name}));return}
  ERR=told(r.err);rerender()}
 function doTry(e){
  const t=TRY.trim();if(!t||(e.tries||[]).some(x=>x.status==='waiting'))return;
@@ -515,11 +532,11 @@ function doTry(e){
 async function pictures(e,args){
  const r=await call({...args,id:e.id});
  if(r.ok){if(r.ok.entry)mergeEntry(r.ok.entry);else if(r.ok.tries){const x=ent(e.id);if(x)x.tries=r.ok.tries}rerender();return true}
- ERR=r.err.code==='busy'?Lg('Já tem imagens esperando. Espere essas saírem.','Pictures are waiting already. Wait for these.'):r.err.code==='variant_unsaved'?Lg('Salve o visual antes de fazer o retrato.','Save the look before making its portrait.'):(CODES[r.err.code]?told(r.err):Lg('A imagem não saiu: ','The picture failed: ')+(r.err.error||Lg('sem resposta','no answer')));rerender();return false}
+ ERR=r.err.code==='busy'?T('elements.pictures_are_waiting_already_wait_for'):r.err.code==='variant_unsaved'?T('elements.save_the_look_before_making_its'):(CODES[r.err.code]?told(r.err):T('elements.the_picture_failed')+(r.err.error||T('elements.no_answer')));rerender();return false}
 /* No image model installed here (known once the models are read): portraits and tries
    cannot be made, a picture of the user's own stands in. */
 const NOIMG=()=>!!(MODELS&&!(MODELS.packages||[]).length);
-const NOIMG_SAY=()=>Lg('Nenhum modelo de imagem instalado: retratos e testes ficam para depois. Use uma imagem sua, ou peça no chat para instalar um modelo de imagem.','No image model is installed: portraits and tries wait. Use a picture of yours, or ask in the chat to install an image model.');
+const NOIMG_SAY=()=>T('elements.no_image_model_is_installed_portraits');
 // While no image model shows, the models are read again now and then (one may be installed).
 let MODELS_AT=0;
 async function loadModels(){MODELS_AT=Date.now();
@@ -530,23 +547,23 @@ async function remove(e){
  if(!r.ok){ERR=told(r.err);rerender();return}
  const back={removed:r.ok.removed,scene_ids:r.ok.scene_ids},name=e.name,had=e.scenes.length;
  SV.entries=SV.entries.filter(x=>x.id!==e.id);delete DR[e.id];sel=wide()&&SV.entries[0]?SV.entries[0].id:null;vsel='base';if(!wide())app.dataset.view='list';rerender();
- toast(had?Lg(`${name} saiu ${where(e)} e não está mais nos elementos.`,`${name} left ${where(e).replace(/^of /,'')} and is no longer in the elements.`):Lg(`${name} não está mais nos elementos.`,`${name} is no longer in the elements.`),async()=>{
+ toast(had?(e.scenes.length===1?T('elements.left_scene',{name,title:e.scenes[0].title||T('elements.untitled')}):tn('elements.left_scenes',e.scenes.length,{name})):T('elements.is_no_longer_in_the_elements',{name}),async()=>{
   const u=await call({action:'restore',...back});if(u.ok){mergeEntry(u.ok.entry);sel=u.ok.id;app.dataset.view='pane'}else ERR=told(u.err);rerender()})}
 async function upload(file){
  if(!file)return;ERR='';
- if(!/^image\/(png|jpeg|webp)$/.test(file.type)){ERR=Lg('Use uma imagem PNG, JPEG ou WebP.','Use a PNG, JPEG or WebP picture.');rerender();return}
+ if(!/^image\/(png|jpeg|webp)$/.test(file.type)){ERR=T('elements.use_a_png_jpeg_or_webp');rerender();return}
  try{
   const t=await host.readResource('arthouse://elements/upload');const j=t&&JSON.parse(t);if(!j||!j.url)throw new Error((j&&j.error)||'');
   BUSY=true;rerender();
   const res=await fetch(j.url,{method:'POST',body:file,headers:{'content-type':'application/octet-stream'}});
   const got=await res.json().catch(()=>({}));if(!res.ok||!got.generation_id)throw new Error(got.error||res.statusText);
   BUSY=false;chosen({generation_id:got.generation_id,url:got.url,size:got.size});readView();
- }catch(e){BUSY=false;ERR=Lg('Não deu para enviar a imagem.','The picture could not be sent.')+(e.message?' '+e.message:'');rerender()}}
+ }catch(e){BUSY=false;ERR=T('elements.the_picture_could_not_be_sent')+(e.message?' '+e.message:'');rerender()}}
 
 function toast(msg,undoFn){
  undo=undoFn||null;clearTimeout(toastT);
  let t=app.querySelector('.toast');if(t)t.remove();
- t=document.createElement('div');t.className='toast';t.setAttribute('role','status');t.innerHTML=`<span>${esc(msg)}</span>${undoFn?`<button data-a="undo">${Lg('Desfazer','Undo')}</button>`:''}`;app.appendChild(t);t.style.bottom='auto';t.style.top='6px';
+ t=document.createElement('div');t.className='toast';t.setAttribute('role','status');t.innerHTML=`<span>${esc(msg)}</span>${undoFn?`<button data-a="undo">${T('elements.undo')}</button>`:''}`;app.appendChild(t);t.style.bottom='auto';t.style.top='6px';
  toastT=setTimeout(()=>{t.remove();undo=null},undoFn?9000:5200)}
 function rerender(){
  const a=document.activeElement,id=a&&a.id,pos=a&&a.selectionStart,end=a&&a.selectionEnd;
@@ -594,9 +611,9 @@ app.addEventListener('click',ev=>{
    if(f.startsWith('variant:'))delete d.v[f.slice(8)];else delete d.f[f];
    d.cf=d.cf.filter(c=>c.field!==f);if(!changed(e))delete DR[e.id];rerender()}break;
   case 'addvar':if(e){const d=draftOf(e),k='new-'+Date.now().toString(36);d.nv.push(k);d.v[k]={name:'',look:''};vsel=k;rerender();$('f-vname')?.focus()}break;
-  case 'delvar':if(e){const d=draftOf(e),k=vsel,was=d.v[k],isNew=d.nv.includes(k),nm=vval(e,k,'name')||Lg('novo','new');
+  case 'delvar':if(e){const d=draftOf(e),k=vsel,was=d.v[k],isNew=d.nv.includes(k),nm=vval(e,k,'name')||T('elements.new');
    if(isNew){d.nv=d.nv.filter(x=>x!==k);delete d.v[k]}else d.v[k]=null;vsel='base';menu=false;rerender();
-   toast(Lg(`Visual ${nm} apagado. Vale ao salvar.`,`Look ${nm} deleted. It takes effect when you save.`),()=>{if(isNew){d.nv.push(k);d.v[k]=was}else if(was===undefined)delete d.v[k];else d.v[k]=was;vsel=k;rerender()})}break;
+   toast(T('elements.look_deleted_it_takes_effect_when',{nm}),()=>{if(isNew){d.nv.push(k);d.v[k]=was}else if(was===undefined)delete d.v[k];else d.v[k]=was;vsel=k;rerender()})}break;
   case 'pick':menu=false;ERR='';PK={stage:'pick',src:null,crop:null};rerender();break;
   case 'startpick':ERR='';PK={stage:'pick',src:null,crop:null};rerender();break;
   case 'nonewpic':NEW.pic=null;rerender();break;
@@ -608,10 +625,10 @@ app.addEventListener('click',ev=>{
   case 'create':create();break;
   case 'portrait':if(e){const v=vsel!=='base'?vsel:null;pictures(e,{action:'portrait',portraits:v?1:2,variant:v,draft:words(e,v)})}break;
   case 'redo':if(e&&PK&&PK.src){const v=vsel!=='base'?vsel:null,pic={generation_id:PK.src.generation_id,rect:PK.crop?cutOf():null};PK=null;pictures(e,{action:'portrait',portraits:v?1:2,variant:v,draft:words(e,v),picture:pic})}break;
-  case 'cancel':if(e)pictures(e,{action:'cancel'}).then(ok=>ok&&toast(Lg('O resto foi cancelado.','The rest was cancelled.')));break;
+  case 'cancel':if(e)pictures(e,{action:'cancel'}).then(ok=>ok&&toast(T('elements.the_rest_was_cancelled')));break;
   case 'try':if(e)doTry(e);break;
   case 'untry':if(e)pictures(e,{action:'drop_try',try_id:+b.dataset.t});break;
-  case 'keeptry':if(e&&ZOOM)pictures(e,{action:'drop_try',try_id:ZOOM.id,keep:true}).then(ok=>ok&&toast(Lg('Guardada nas suas imagens.','Kept in your pictures.')));break;
+  case 'keeptry':if(e&&ZOOM)pictures(e,{action:'drop_try',try_id:ZOOM.id,keep:true}).then(ok=>ok&&toast(T('elements.kept_in_your_pictures')));break;
   case 'unzoom':ZOOM=null;rerender();break;
   case 'loramenu':LM=!LM;rerender();break;
   case 'refresh':LOADED=false;readView(true);break;
@@ -642,7 +659,7 @@ const host=(()=>{
  let next=1;const pend=new Map(),on={};const peer=window.parent;
  window.addEventListener('message',e=>{if(e.source!==peer)return;const m=e.data;if(!m||m.jsonrpc!=='2.0')return;
   if(typeof m.method==='string'){if(m.id!==undefined){peer.postMessage({jsonrpc:'2.0',id:m.id,result:{}},'*');return}(on[m.method]||[]).forEach(f=>f(m.params||{}));return}
-  const p=pend.get(m.id);if(!p)return;pend.delete(m.id);m.error?p.rej(new Error(m.error.message||Lg('falhou','failed'))):p.res(m.result)});
+  const p=pend.get(m.id);if(!p)return;pend.delete(m.id);m.error?p.rej(new Error(m.error.message||T('elements.failed'))):p.res(m.result)});
  const h={resources:false,
   request(method,params){const id=next++;return new Promise((res,rej)=>{pend.set(id,{res,rej});peer.postMessage({jsonrpc:'2.0',id,method,params},'*')})},
   notify(method,params={}){peer.postMessage({jsonrpc:'2.0',method,params},'*')},
@@ -669,9 +686,9 @@ host.on('ui/notifications/host-context-changed',p=>{if(p.theme)document.document
  let tick=0;setInterval(()=>{tick++;const making=SV&&SV.entries.some(x=>x.job||(x.tries||[]).some(t=>t.status==='waiting'));if(!document.hidden&&host.resources&&!BUSY&&(making||tick%4===0))readView();if(NOIMG()&&Date.now()-MODELS_AT>60000)loadModels()},2500)})();
 new ResizeObserver(()=>{const r=document.documentElement.getBoundingClientRect();host.notify('ui/notifications/size-changed',{width:Math.ceil(r.width),height:Math.ceil(r.height)})}).observe(document.documentElement);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)readView()});
-/* the chat's language: Portuguese for pt, English otherwise */
-function setLang(locale){const want=/^pt(\b|[_-])/i.test(locale||'')?'pt':'en';if(want===LANG&&document.documentElement.dataset.lang)return;LANG=want;document.documentElement.dataset.lang=want;
- document.documentElement.lang=want==='pt'?'pt-BR':'en';document.title=Lg('Elementos','Elements');rerender()}
+/* the chat's language (see useLang) */
+function setLang(locale){if(!useLang(locale))return;
+ document.title=T('elements.elements');rerender()}
 setLang(navigator.language);
 }
 </script>

@@ -22,7 +22,6 @@ import json
 import logging
 import secrets
 import time
-from importlib import resources
 from pathlib import Path
 from typing import Any
 
@@ -211,7 +210,8 @@ def view() -> dict[str, Any]:
               mime_type=mcp_media.RESOURCE_MIME)
 def elements_html() -> str:
     srv.page_fetched()
-    return resources.files("arthouse").joinpath("elements.html").read_text(encoding="utf-8")
+    from arthouse import i18n
+    return i18n.page("elements.html", "elements")
 
 
 @mcp.resource(VIEW_URI, name="elements-view", title="Elements", mime_type="application/json",
