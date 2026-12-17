@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from arthouse import elements as elements_mod
-from arthouse import elements_server, jobs
+from arthouse import elements_server, jobs, modelpkg
 from arthouse import server as srv
 from arthouse.elements import ElementError, Entry
 from arthouse.modelpkg import ModelPackage
@@ -47,6 +47,10 @@ QUEUE_MAX = 12
 #: Seconds between looks at a render, and the most one is waited.
 POLL = 3.0
 PATIENCE = 900.0
+#: How a place's picture is asked for: empty (people in it would come back in every
+#: scene) and wide, by the model's vocabulary.
+SCENERY = {"danbooru": "scenery, no humans, wide shot",
+           None: "an empty place with no people, wide shot"}
 #: What makes a picture a bust portrait, in tags or in words.
 BUST = {"danbooru": "upper body, looking at viewer, simple background, white background, "
                     "solo",
@@ -350,7 +354,10 @@ def _is_cancelled(item: Item) -> bool:
 async def _package(entry: Entry) -> ModelPackage:
     known = srv.image_packages()
     installed = await srv.available()
-    follows = [n for n, p in known.items() if "character" in p.controls]
+    # The model whose scenes follow the entry's picture: a character's, or a place's.
+    follows = [n for n, p in known.items() if "character" in p.controls] \
+        if entry.kind != "place" else [n for n, p in known.items()
+                                       if "place" in modelpkg.follows(p)]
     # The page shows the same choice (the first installed model that follows a picture).
     for name in (entry.portrait_model, *follows, entry.made_with, *known):
         if name in known and (installed is None or name in installed):
@@ -375,7 +382,18 @@ async def _make(item: Item) -> None:
     shown = with_draft(entry, item.draft, item.variant)
     pkg = await _package(entry)
     started = time.monotonic()
-    if item.kind == PORTRAIT:
+    if item.kind == PORTRAIT and entry.kind == "place":
+        # The place empty and wide, as a scene frames it: what its picture is for.
+        size = elements_server._size_name(pkg, "16:9")
+        about = elements_mod.describe(shown, None, pkg.vocabulary)
+        prompt = ", ".join(p for p in (SCENERY.get(pkg.vocabulary, SCENERY[None]), about) if p)
+        lora_list = elements_mod.loras_for(shown, pkg.name, None)
+        loras = [{"name": lo.name, "strength": lo.strength} for lo in lora_list]
+        triggers = [lo.trigger for lo in lora_list if lo.trigger]
+        if triggers:
+            prompt = ", ".join([*triggers, prompt])
+        control = None
+    elif item.kind == PORTRAIT:
         size = elements_server._size_name(pkg, "1:1")
         dims = pkg.operation(gen_mod.OPERATION).sizes[size]
         about = elements_mod.describe(shown, item.variant, pkg.vocabulary)

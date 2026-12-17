@@ -185,6 +185,10 @@ input.t:focus,textarea:focus{border-color:var(--ac);outline:none}
 .lb2 .row{justify-content:center}
 @media(hover:none){.tries .ix{opacity:1}}
 @media(prefers-reduced-motion:reduce){.vs .wait,.tries .sl.wait{animation:none}}
+.pic.wide{aspect-ratio:16/9;max-width:620px}
+.pic.wide.none{display:grid;place-items:center;font-size:13.5px;font-weight:400;padding:24px;text-align:center;color:var(--mu)}
+.vs.wide button{width:112px;height:63px}
+.solo.place .pills{margin-top:-4px}
 </style>
 </head>
 <body>
@@ -276,7 +280,7 @@ function photoStyle(e,k){/* the picture shown for the entry or a variant, the us
 function sub(e){
  const n=e.scenes.length,vis=(e.variants||[]).length,sc=n?tn('elements.n_scenes',n):T('elements.in_no_scene');
  if(e.kind==='character'&&!e.photo)return `<span class="w">${T('elements.no_picture')}</span>`;
- return `<span>${vis?tn('elements.n_looks',vis+1)+', '+sc.toLowerCase():sc}</span>`}
+ return `<span>${vis?(e.kind==='place'?tn('elements.n_views',vis+1):tn('elements.n_looks',vis+1))+', '+sc.toLowerCase():sc}</span>`}
 function avatar(e){const p=photoStyle(e,'base');return p?`<i class="av" style="${p.s}"></i>`:`<i class="av">${esc((e.name||'?')[0])}</i>`}
 function list(){
  const groups=[['character',T('elements.characters')],['style',T('elements.styles')],['place',T('elements.places_and_things')]];
@@ -304,7 +308,7 @@ function saveBar(e){
  return `<div class="sp"></div><div class="bar">${msg}<button class="b2" data-a="discard" ${BUSY?'disabled':''}>${T('elements.discard')}</button><button class="b1" data-a="save" ${err||BUSY||open?'disabled':''}>${T('elements.save')}</button></div>`}
 function blockedBy(e){const d=DR[e.id];return !d||d.cf.length||['name','traits','look','kind'].some(k=>clash(e,k))}
 function canSave(e){return changed(e)&&!BUSY&&!blockedBy(e)&&!nameErr(val(e,'name'),e)&&!newVarErr(e)}
-function newVarErr(e){const d=DR[e.id];if(!d)return '';for(const k of liveVars(e)){if(!String(vval(e,k,'look')||'').trim())return T('elements.describe_the_clothes_and_hair_of')}return ''}
+function newVarErr(e){const d=DR[e.id];if(!d||e.kind==='place')return '';for(const k of liveVars(e)){if(!String(vval(e,k,'look')||'').trim())return T('elements.describe_the_clothes_and_hair_of')}return ''}
 function conflictBox(e,field){
  const c=clash(e,field);if(!c)return '';
  const gone=field.startsWith('variant:')&&c.now===null,now=Array.isArray(c.now)?c.now.map(l=>String(l.name||'').replace(/\.safetensors$/,'')).join(', '):field==='portrait_model'?((MODELS&&(MODELS.packages.find(p=>p.name===c.now)||{}).title)||c.now||T('elements.automatic')):typeof c.now==='object'&&c.now?(c.now.look||''):c.now;
@@ -325,6 +329,7 @@ function styleExtras(e){
 function pane(){
  const e=ent(sel);if(!e)return `<p class="empty">${LOADED?T('elements.pick_an_element_in_the_list'):''}</p>`;
  const d=draftOf(e);
+ if(e.kind==='place')return placePane(e);
  if(e.kind!=='character'){
   const label=e.kind==='style'?T('elements.lines_colours_light'):'';
   return `<div class="solo">${head(e,e.kind==='style'?`<button data-a="pick">${T('elements.example_picture')}</button>`:'')}${field('f-traits',T('elements.what_it_is_like'),label,val(e,'traits'),3)}${conflictBox(e,'traits')}${tryBox(e)}${e.kind==='style'?styleExtras(e):''}</div>${saveBar(e)}`}
@@ -351,6 +356,39 @@ function pane(){
     :`${field('f-look',T('elements.clothes_and_hair'),keys.length?T('elements.of_the_default_look'):T('elements.can_change_per_look'),val(e,'look'))}${conflictBox(e,'look')}`}
   </div></div></div>${tryBox(e)}${charExtras(e)}${saveBar(e)}`}
 
+/* a place: its words, its picture (wide and empty, the frame the scenes keep), and its
+   views, each with a picture of its own taken from an image */
+function placePane(e){
+ const keys=liveVars(e);if(vsel!=='base'&&!keys.includes(vsel))vsel='base';
+ const v=vsel!=='base'?vsel:null,p=photoStyle(e,v||'base');
+ const vname=k=>{const n=vval(e,k,'name');return n||T('elements.no_name')};
+ const pic=p?`<div class="pic wide${p.pend?' pend':''}" style="${p.s}"></div>`:`<div class="pic wide none">${v?T('elements.place_view_no_picture'):T('elements.place_no_picture')}</div>`;
+ const pills=photoStyle(e,'base')||keys.length?`<div class="pills" role="group" aria-label="${T('elements.place_views')}"><button aria-pressed="${!v}" data-vs="base"><i style="${(photoStyle(e,'base')||{}).s||''}"></i>${T('elements.place_main_view')}</button>${keys.map(k=>`<button aria-pressed="${vsel===k}" data-vs="${esc(k)}"><i style="${(photoStyle(e,k)||{}).s||''}"></i>${esc(vname(k))}</button>`).join('')}${keys.length<6?`<button class="add" data-a="addvar" title="${T('elements.place_add_view_tip')}">${IC.plus}${T('elements.place_view')}</button>`:''}</div>`:'';
+ const items=`<button data-a="pick">${v?T('elements.place_view_picture_from_an_image'):T('elements.picture_from_an_image')}</button>${v?`<button data-a="delvar">${esc(T('elements.place_delete_view',{view:vname(v)}))}</button>`:''}`;
+ const fits=(e.fits||{})[v||''],saved=v?!!(varOf(e,v)||{}).photo:!!e.photo,pend=v?(DR[e.id]&&DR[e.id].v[v]&&DR[e.id].v[v].pic):(DR[e.id]&&DR[e.id].pic);
+ const notWide=saved&&!pend&&fits&&!fits.includes('16:9');
+ const noModel=MODELS&&(MODELS.packages||[]).length&&!(MODELS.packages||[]).some(x=>x.follows_place);
+ return `<div class="solo place">${head(e,items)}${field('f-traits',T('elements.what_it_is_like'),'',val(e,'traits'),2,T('elements.e_g_small_wooden_cafe_large'))}${conflictBox(e,'traits')}
+  ${pills}${v?`<label class="f"><span class="l">${T('elements.place_view_name')}</span><input class="t" id="f-vname" value="${esc(vval(e,v,'name'))}" placeholder="${T('elements.place_view_name_eg')}" autocomplete="off" maxlength="60"></label>${field('f-vlook',T('elements.place_view_shows'),T('elements.optional'),vval(e,v,'look'),2,T('elements.place_view_shows_eg'))}${conflictBox(e,'variant:'+v)}`:''}
+  ${pic}<div class="un">${v?placeViewActions(e,v):placeActions(e)}</div>
+  ${notWide?`<span class="hint">${T('elements.place_not_wide')}</span>`:''}${noModel?`<span class="hint">${T('elements.place_no_model_follows')}</span>`:''}
+  <span class="hint mu">${p?T('elements.place_frame'):T('elements.place_tip')}</span></div>${saveBar(e)}`}
+function placeActions(e){
+ const d=DR[e.id],cands=(e.candidates||[]).filter(c=>!c.variant),job=e.job&&!e.job.variant?e.job:null;
+ const cur=d&&d.pic?d.pic.generation_id:e.photo_gen,has=!!e.photo||!!(d&&d.pic),words=String(val(e,'traits')||'').trim();
+ let h='';
+ if(cands.length||job)h+=`<div class="vs wide">${cands.map(c=>`<button style="${bg(c.url)}" aria-pressed="${c.generation_id===cur}" data-cand="${esc(c.generation_id)}" aria-label="${T('elements.use_as_the_picture')}" title="${T('elements.use_as_the_picture')}"></button>`).join('')}${job?Array.from({length:Math.min(job.left,2)},()=>`<button class="wait" disabled aria-label="${T('elements.making')}"></button>`).join(''):''}</div>`;
+ if(job)h+=`<div class="row"><span class="prog">${job.waiting_video?T('elements.waiting_for_the_scene_video_to'):T('elements.place_making_picture')}</span><button class="lk" data-a="cancel">${T('elements.cancel')}</button></div>`;
+ else if(NOIMG())h+=`<span class="hint">${esc(NOIMG_SAY())}</span><div class="row"><button class="lk" data-a="pick">${has?T('elements.place_change_picture'):T('elements.use_a_picture')}</button></div>`;
+ else{h+=`<div class="row"><button class="${has||cands.length?'b2':'b1'}" data-a="portrait" ${words?'':'disabled'}>${has||cands.length?T('elements.place_make_others'):T('elements.place_make_picture')}</button><button class="lk" data-a="pick">${has?T('elements.place_change_picture'):T('elements.use_a_picture')}</button></div>`;
+  if(!words)h+=`<span class="hint mu">${T('elements.place_describe_to_make')}</span>`}
+ if(e.portrait_error&&!job&&!NOIMG())h+=`<span class="err">${esc(e.portrait_error_code==='no_image_model'?NOIMG_SAY():T('elements.place_picture_failed')+e.portrait_error)}</span>`;
+ if(d&&d.pic)h+=`<span class="hint">${T('elements.new_picture_kept_when_you_save')}</span>`;
+ return h}
+function placeViewActions(e,v){
+ const d=DR[e.id],x=varOf(e,v),pend=d&&d.v[v]&&d.v[v].pic,has=!!pend||!!(x&&x.photo);
+ return `<div class="row"><button class="${has?'b2':'b1'}" data-a="pick">${has?T('elements.place_change_picture'):T('elements.use_a_picture')}</button></div><span class="hint mu">${T('elements.place_view_how')}</span>${pend?`<span class="hint">${T('elements.new_picture_kept_when_you_save')}</span>`:''}`}
+
 /* portraits: the candidates made for the entry or one look, and the one being made */
 function portraits(e,v){
  const d=DR[e.id],x=v?varOf(e,v):null;
@@ -370,7 +408,9 @@ function portraits(e,v){
   if(!v&&!has)h+=`<button class="lk" data-a="pick">${T('elements.use_a_picture')}</button>`;
  }
  else if(!cands.length&&!other){
-  h+=`<button class="${has?'b2':'b1'}" data-a="portrait">${has?T('elements.make_a_new_portrait'):T('elements.make_a_portrait')}</button>`;
+  const said=String(val(e,'traits')||'').trim()||(v&&String(vval(e,v,'look')||'').trim());
+  h+=`<button class="${has?'b2':'b1'}" data-a="portrait" ${said?'':'disabled'}>${has?T('elements.make_a_new_portrait'):T('elements.make_a_portrait')}</button>`;
+  if(!said)h+=`<span class="hint mu">${T('elements.describe_to_make_a_portrait')}</span>`;
   if(!v&&!has)h+=`<button class="lk" data-a="pick">${T('elements.use_a_picture')}</button><span class="hint mu">${T('elements.without_a_picture_it_may_come')}</span>`;
  }
  if(e.portrait_error&&!job&&!NOIMG())h+=`<span class="err">${esc(e.portrait_error_code==='no_image_model'?NOIMG_SAY():T('elements.the_portrait_failed')+e.portrait_error)}</span>`;
@@ -416,7 +456,7 @@ function pickTitle(){
  if(sel==='new')return T('elements.picture');
  const e=ent(sel);if(!e)return '';
  if(e.kind==='style')return T('elements.example_picture');
- if(vsel!=='base')return T('elements.picture_of_the_look',{look:vval(e,vsel,'name')});
+ if(vsel!=='base')return e.kind==='place'?T('elements.place_picture_of_the_view',{view:vval(e,vsel,'name')||T('elements.no_name')}):T('elements.picture_of_the_look',{look:vval(e,vsel,'name')});
  return T('elements.new_picture_of',{name:e.name})}
 function pickView(){
  return `<div class="solo"><h3 class="ttl">${esc(pickTitle())}</h3>${pickBody()}<div class="row">${PK.stage==='crop'?`<button class="b1" data-a="usecrop">${T('elements.use_this_part')}</button>${!NOIMG()&&sel!=='new'&&ent(sel)&&ent(sel).kind==='character'&&(vsel==='base'||varOf(ent(sel),vsel))?`<button class="b2" data-a="redo" title="${T('elements.makes_a_bust_on_a_plain')}">${T('elements.redo_as_a_bust')}</button>`:''}<button class="lk" data-a="pickagain">${T('elements.another_picture')}</button>`:''}<button class="lk" data-a="nopick">${T('elements.cancel')}</button></div></div>`}
@@ -431,7 +471,7 @@ function newForm(){
   <label class="f"><span class="l">${T('elements.name')}</span><input class="t" id="n-name" value="${esc(N.name)}" autocomplete="off" maxlength="60" placeholder="${esc(ph)}"></label>${err?`<span class="hint">${esc(err)}</span>`:''}
   ${ch?field('n-traits',T('elements.face_and_body'),T('elements.never_changes'),N.traits,2,T('elements.e_g_young_woman_long_silver'))+field('n-look',T('elements.clothes_and_hair'),T('elements.can_change_later'),N.look,2,T('elements.e_g_black_turtleneck'))
      :field('n-traits',T('elements.what_it_is_like'),'',N.traits,3,N.kind==='style'?T('elements.e_g_soft_watercolour_thin_outlines'):N.kind==='object'?T('elements.e_g_red_umbrella_with_a'):T('elements.e_g_small_wooden_cafe_large'))}
-  ${pic}${ERR?`<span class="err">${esc(ERR)}</span>`:''}<div class="row"><button class="b1" data-a="create" ${can?'':'disabled'}>${BUSY?T('elements.creating'):ch&&!N.pic&&!NOIMG()?T('elements.create_and_make_a_portrait'):T('elements.create')}</button>${(ch||N.kind==='style')&&!N.pic?`<button class="b2" data-a="startpick">${ch?T('elements.start_from_a_picture'):T('elements.example_picture')}</button>`:''}</div></div>`}
+  ${pic}${ERR?`<span class="err">${esc(ERR)}</span>`:''}<div class="row"><button class="b1" data-a="create" ${can?'':'disabled'}>${BUSY?T('elements.creating'):ch&&!N.pic&&!NOIMG()?T('elements.create_and_make_a_portrait'):N.kind==='place'&&!N.pic&&!NOIMG()&&N.traits.trim()?T('elements.place_create_and_make'):T('elements.create')}</button>${(ch||N.kind==='style'||N.kind==='place')&&!N.pic?`<button class="b2" data-a="startpick">${N.kind==='style'?T('elements.example_picture'):T('elements.start_from_a_picture')}</button>`:''}</div></div>`}
 function cropInit(){
  const box=$('crop'),sq=$('sq');if(!box||!PK||PK.stage!=='crop')return;
  const im=box.querySelector('img');
@@ -452,7 +492,7 @@ function setPicture(pic){/* where the picture being chosen goes */
  if(vsel!=='base'){d.v[vsel]={...(d.v[vsel]||{}),pic}}else d.pic=pic}
 function chosen(src){/* a picture from the recent list or just sent */
  const e=sel==='new'?null:ent(sel),kind=sel==='new'?NEW.kind:e&&e.kind;
- if(kind==='style'){setPicture({generation_id:src.generation_id,url:src.url,rect:null});PK=null;adv=true;rerender();return}
+ if(kind==='style'||kind==='place'){setPicture({generation_id:src.generation_id,url:src.url,rect:null});PK=null;if(kind==='style')adv=true;rerender();return}
  PK.src=src;PK.stage='crop';PK.crop=null;rerender()}
 
 /* the server */
@@ -483,6 +523,8 @@ const CODES={no_image_model:()=>NOIMG_SAY(),name_taken:()=>T('elements.there_is_
  variant_taken:()=>T('elements.the_chat_just_made_a_look'),
  mentioned:j=>T('elements.it_is_still_written_in_take',{scenes:(j.scenes||[]).join(', ')}),
  cut_too_small:()=>T('elements.the_part_marked_is_too_small'),
+ needs_words:()=>T('elements.place_describe_to_make'),
+ view_from_an_image:()=>T('elements.place_view_how'),
  name_too_long_for_scene:()=>T('elements.with_that_name_a_scene_block')};
 const told=j=>(CODES[j&&j.code]||(()=>T('elements.not_saved')+((j&&j.error)||T('elements.no_answer'))))(j||{});
 async function call(args){
@@ -521,7 +563,7 @@ async function create(){
  const N=NEW,args={action:'save',fields:{name:N.name.trim(),kind:N.kind,traits:N.traits.trim()}};
  if(N.kind==='character')args.fields.look=N.look.trim();
  if(N.pic)args.picture={generation_id:N.pic.generation_id,rect:N.pic.rect};
- else if(N.kind==='character'&&!NOIMG())args.portraits=2;
+ else if((N.kind==='character'||N.kind==='place'&&N.traits.trim())&&!NOIMG())args.portraits=2;
  const r=await call(args);
  if(r.ok){NEW=null;mergeEntry(r.ok.entry);sel=r.ok.id;vsel='base';if(r.ok.portrait_error)ERR=r.ok.portrait_error==='no_image_model'?T('elements.created')+NOIMG_SAY():r.ok.portrait_error==='busy'?T('elements.created_the_portraits_did_not_start'):T('elements.created_but_the_portrait_did_not')+r.ok.portrait_error;rerender();toast(T('elements.is_in_the_elements_now',{name:r.ok.entry.name}));return}
  ERR=told(r.err);rerender()}
@@ -586,7 +628,7 @@ app.addEventListener('click',ev=>{
  if(b.dataset.f){filter=b.dataset.f;rerender();return}
  if(b.dataset.id){go(b.dataset.id);return}
  if(b.id==='new'){go('new');return}
- if(b.dataset.k){NEW.kind=b.dataset.k;if(NEW.kind!=='character'&&NEW.kind!=='style')NEW.pic=null;rerender();return}
+ if(b.dataset.k){NEW.kind=b.dataset.k;if(!['character','style','place'].includes(NEW.kind)||NEW.pic&&(NEW.kind==='character')!==!!NEW.pic.rect)NEW.pic=null;rerender();return}
  if(b.dataset.src){const r=(SV.recent||[])[+b.dataset.src];if(r)chosen(r);return}
  if(b.dataset.vs){vsel=b.dataset.vs;ERR='';rerender();return}
  if(b.dataset.zoom){ZOOM={entry:sel,id:+b.dataset.zoom};rerender();return}

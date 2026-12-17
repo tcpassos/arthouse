@@ -61,6 +61,22 @@ _PLACE_WORDS = {"shape": "not the scene's shape", "control": "control is not ins
                 "model": "keeps a place by its words", "pair": "cannot add it to"}
 
 
+def fits_aspects(entry: Entry, variant: str | None = None) -> list[str]:
+    """The scene shapes a place's picture (or its view's) is near enough to be cropped
+    to, by the rule the keyframes follow (`_SHAPE_APART`), against each shape's exact
+    ratio: a model's size for it may differ a little (1344x768 is 1.75, not 1.78), so
+    right at the limit the page and a keyframe can disagree."""
+    pic = own_anchor(entry, variant)
+    if pic is None:
+        return []
+    try:
+        with PILImage.open(elements_mod.picture_path(_cfg().data_dir, entry, pic)) as img:
+            ratio = img.width / img.height
+    except (OSError, ZeroDivisionError):
+        return list(ASPECTS)
+    return [a for a, r in ASPECTS.items() if 1 / _SHAPE_APART <= ratio / r <= _SHAPE_APART]
+
+
 def own_anchor(entry: Entry, variant: str | None) -> elements_mod.Picture | None:
     """The picture a keyframe follows for the entry: its anchor, except that a place's
     view (variant) with no picture of its own has none (the main picture shows another
@@ -451,7 +467,8 @@ def _change(data_dir: Path, entry: Entry, everyone: list[Entry], action: str,
                 raise ElementError(f"{entry.name} has the variant '{key}' already: use update")
             if len(entry.variants) >= elements_mod.MAX_VARIANTS:
                 raise ElementError(f"an entry has up to {elements_mod.MAX_VARIANTS} variants")
-            if not (look or "").strip():
+            if not (look or "").strip() and entry.kind != "place":
+                # A place's view may go by its picture alone (what it shows is in it).
                 raise ElementError("a variant needs its `look`: the clothes and hairstyle that "
                                 "replace the entry's own")
             var = elements_mod.Variant()
