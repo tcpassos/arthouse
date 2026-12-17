@@ -119,3 +119,18 @@ async def test_a_cmyk_jpeg_is_sent_as_png(comfy):  # noqa: F811
     Image.new("CMYK", (16, 16)).save(jpeg, format="JPEG")
     server.gen_mod.save_generation(cfg.generations_dir, gen.model_copy(update={"images": [str(jpeg)]}))
     assert server.image_bytes(gen_id)[:4] == b"\x89PNG"
+
+
+async def test_what_the_model_read_goes_with_each_picture(comfy):  # noqa: F811
+    made = _image(64, prompt="a cat on a mat", prompt_id="p1")
+    cut = _image(64, prompt="a cat on a mat", prompt_id="p2", operation="cutout", source_id=made)
+    imported = _image(64, prompt="", prompt_id="")
+    config = server.show_images([made, cut, imported]).meta["mcp-media"]
+    first, second, third = config["items"]
+    assert first["details"] == [{"text": "a cat on a mat", "title": {"en": "Prompt", "pt-BR": "Prompt"}}]
+    note = second["details"][0]
+    assert note["note"] == {"en": "from the source", "pt-BR": "da origem"}
+    assert made in note["note_title"]["en"] and note["note_title"]["pt-BR"].startswith("Esta imagem foi feita de ")
+    assert "details" not in third
+    told = json.loads((await server.get_generation(cut))[0])
+    assert told["model_read"][0]["text"] == "a cat on a mat" and made in told["model_read"][0]["from"]

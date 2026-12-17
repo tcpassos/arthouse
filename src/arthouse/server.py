@@ -42,6 +42,7 @@ from arthouse import (
     canvas,
     choices,
     connection,
+    i18n,
     images,
     imports,
     lora_layout,
@@ -62,7 +63,7 @@ from arthouse.render import areas as areas_mod
 from arthouse.render import control as control_mod
 from arthouse.render import edit as edit_mod
 from arthouse.render import generate as gen_mod
-from arthouse.render import library, pnginfo, progress
+from arthouse.render import library, pnginfo, progress, readtext
 from arthouse.render import workflow as workflow_mod
 from arthouse.render.client import (ComfyClient, ComfyError, ComfyExecutionFailed, ComfyLost,
                                     ComfyRejected, ComfyTimeout, ComfyUnauthorized,
@@ -515,6 +516,7 @@ def _report(gen: Generation, *, with_inputs: bool = False, compare: bool = False
         summary["scene"] = gen.scene
         summary["prompt"] = gen.prompt
         summary["negative_prompt"] = gen.negative_prompt
+        summary["model_read"] = _model_read(gen)
     if gen.status == "running":
         _add_progress(summary, gen)
         summary["next"] = "Still rendering. Call get_generation with this generation_id."
@@ -1256,6 +1258,7 @@ async def _workflow_report(gen: Generation, *, with_inputs: bool = False,
     if with_inputs:
         summary["prompt"] = gen.prompt
         summary["negative_prompt"] = gen.negative_prompt
+        summary["model_read"] = _model_read(gen)
     if gen.status == "running":
         expected = workflow_mod.expected_seconds(settings().generations_dir, gen)
         elapsed = time.time() - gen.created_at
@@ -4263,7 +4266,8 @@ def play_video(generation_id: str, ctx: Context | None = None) -> CallToolResult
     config = mcp_media.video_config(
         url, title=_workflow_title(gen), subtitle=f"seed {gen.seed}, {gen.id}", chips=chips,
         fps=gen.fps or None, width=shape[0], height=shape[1],
-        audio=video.has_audio(Path(gen.images[0])), filename=Path(gen.images[0]).name)
+        audio=video.has_audio(Path(gen.images[0])), filename=Path(gen.images[0]).name,
+        details=_read_details(gen))
     text, meta = mcp_media.tool_result(
         config, status="playing", generation_id=gen.id,
         next="The video is on screen with a player. Say so in a sentence; do not paste the "
@@ -4483,7 +4487,62 @@ def _media_image(gen: Generation, label: str | None) -> dict[str, Any]:
         url, label, resource=None if url else IMAGE_URI.format(generation_id=gen.id),
         thumb=thumb, meta=f"{size[0]} × {size[1]}" if size else None,
         width=size[0] if size else None, height=size[1] if size else None,
-        filename=Path(gen.images[0]).name)
+        filename=Path(gen.images[0]).name, details=_read_details(gen))
+
+
+def _read(gen: Generation) -> list[readtext.ReadText]:
+    cfg = settings()
+    return readtext.read_texts(gen, lambda gid: gen_mod.load_generation(cfg.generations_dir, gid), _preset_slots)
+
+
+def _preset_slots(gen: Generation) -> dict[str, Any]:
+    """The graph slots the presets a workflow run chose set (wan22's `motion: natural`
+    puts the high-noise sampler at cfg 2, say): none for a render or an unknown workflow."""
+    if not gen.workflow or not gen.model:
+        return {}
+    try:
+        specs = workflow_mod.inputs_of(package(gen.model), gen.workflow)
+    except Exception:  # noqa: BLE001 - a package or workflow since removed
+        return {}
+    slots: dict[str, Any] = {}
+    for key, value in (gen.params or {}).items():
+        spec = specs.get(key)
+        preset = workflow_mod.preset_of(spec, value) if spec else None
+        if preset is not None:
+            slots.update(preset.slots)
+    return slots
+
+
+def _model_read(gen: Generation) -> list[dict[str, str]]:
+    """What the model read for `gen`, word for word, for the assistant to quote when the
+    user asks: [] when it read no text (an import, a cut-out)."""
+    return [{"title": t.title, "text": t.text,
+             **({"from": f"made from {t.source} without reading any text: this is what {t.source} read"}
+                if t.source else {})}
+            for t in _read(gen)]
+
+
+#: The name of each kind of text the model reads, in every language (keys literal, for
+#: the tests that match the tables against what asks for them).
+_MEDIA_TITLES = {"prompt": lambda: i18n.words("media.prompt"),
+                 "negative": lambda: i18n.words("media.negative"),
+                 "instruction": lambda: i18n.words("media.instruction")}
+
+
+def _read_details(gen: Generation) -> list[dict[str, Any]] | None:
+    """What the model read for `gen`, for the media page to show on request (none when
+    it read nothing). The page knows nothing of prompts: the names are given here, in
+    every language arthouse has, and the page shows the user's."""
+    video = workflow_mod.kind_of(gen) == "video"
+    out = []
+    for t in _read(gen):
+        note = note_title = None
+        if t.source:
+            note = i18n.words("media.from_source")
+            note_title = (i18n.words("media.from_source_video", id=t.source) if video
+                          else i18n.words("media.from_source_picture", id=t.source))
+        out.append(mcp_media.detail(t.text, _MEDIA_TITLES[t.kind](), note=note, note_title=note_title))
+    return out or None
 
 
 #: The long side of the small copy of an image that travels with a comparison or a gallery.

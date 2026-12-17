@@ -32,3 +32,9 @@ No code changes are needed: the server puts every table it finds here into the p
 Call `T('timeline.my_key', {name})` (or `tn('timeline.my_key', n)` for a plural) in the
 page and add the key to `en.json`, and to `pt-BR.json`. Keys are flat, start with the
 page's namespace (`timeline.` or `elements.`) and are in English.
+
+## Texts the server sends to another page
+
+Keys under `media.` are not for an arthouse page: the server sends them, in every
+language at once, to the media page (mcp-media), which shows the one of the user's
+language. They are asked for in `server.py` with `i18n.words("media.my_key")`.
