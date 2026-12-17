@@ -174,6 +174,9 @@ input.t:focus,textarea:focus{border-color:var(--ac);outline:none}
 .tries .ix{position:absolute;right:4px;top:4px;width:28px;height:28px;border:0;border-radius:8px;background:rgba(0,0,0,.6);color:#fff;display:grid;place-items:center;opacity:0}
 .tries figure:hover .ix,.tries .ix:focus-visible{opacity:1}
 .mn.inl{position:static;margin-top:6px;box-shadow:none;background:var(--b2)}
+.mn button[aria-pressed=true]{background:var(--b3)}
+.mn button small,.addl small{margin-left:8px;font-size:12px;color:var(--mu)}
+.rc{display:flex;gap:12px}.rc label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--mu);width:96px}
 .pic.wait{animation:pul 1s ease-in-out infinite alternate}
 .lb2{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.82);display:grid;place-items:center;padding:20px;border:0;width:100%}
 .lb2 img{max-width:100%;max-height:86vh;border-radius:12px}
@@ -260,7 +263,7 @@ const IC={
 
 /* state: SV is what the server says; a draft holds only what the user changed */
 let SV={entries:[],recent:[],can_upload:false},LOADED=false,LOADERR='';
-let MODELS=null,TRY='',ZOOM=null,LM=false;
+let MODELS=null,TRY='',ZOOM=null,LM=false,MM=false;
 let filter='all',sel=null,vsel='base',menu=false,adv=false,PK=null,NEW=null,BUSY=false,ERR='',toastT=null,undo=null;
 const DR={};   // by entry id: {seen, f:{field:value}, v:{key:{name?,look?,pic?}|null}, nv:[keys], pic, keep:[fields], cf:[{field,now}]}
 const ent=id=>SV.entries.find(e=>e.id===id);
@@ -471,9 +474,24 @@ function charExtras(e){
  const pk=pkgOf(e),ps=MODELS.packages.filter(p=>p.follows||p.name===pk),title=(ps.find(p=>p.name===pk)||{}).title||pk;
  const mine=(val(e,'loras')||[]).filter(l=>l.package===pk),files=(MODELS.loras[pk]||[]).filter(f=>!mine.some(l=>l.name===f));
  h+=`<div class="box"><div class="adv2"><div class="f"><span class="l">${T('elements.portrait_model')}<em>${T('elements.for_the_next_ones')}</em></span><div class="seg" role="group" aria-label="${T('elements.portrait_model')}">${ps.map(p=>`<button data-model="${esc(p.name)}" aria-pressed="${p.name===pk}">${esc(p.title)}${p.seconds?`<small>${Math.round(p.seconds)} s</small>`:''}</button>`).join('')}</div></div>
+  ${modelField(e,pk,title)}
   <div class="f"><span class="l">LoRA<em>${esc(T('elements.for',{title}))}</em></span>${mine.map(l=>`<span class="chip">${esc(l.name.replace(/\.safetensors$/,''))}<input type="range" min="0.1" max="1.5" step="0.1" value="${l.strength}" data-lora-w="${esc(l.name)}" aria-label="${T('elements.strength')}"><button data-unlora="${esc(l.name)}" aria-label="${T('elements.remove')}">×</button></span>`).join('')}
   ${mine.length<4&&files.length?`<div class="mw"><button class="addl" data-a="loramenu" aria-expanded="${LM}">${IC.plus} ${T('elements.add_a_lora')}</button>${LM?`<div class="mn inl">${files.slice(0,40).map(f=>`<button data-lora="${esc(f)}">${esc(f.replace(/\.safetensors$/,''))}</button>`).join('')}</div>`:''}</div>`:mine.length?'':`<span class="prog">${T('elements.no_lora_installed_for_this_model')}</span>`}</div></div></div>`;
  return h}
+/* the character's own model file: one of the package's, the package's own by default */
+function pkgInfo(pk){return MODELS&&(MODELS.packages||[]).find(p=>p.name===pk)||{}}
+function fileOf(e,pk){return (val(e,'models')||{})[pk]||null}
+function modelField(e,pk,title){
+ const info=pkgInfo(pk),files=info.files||[];if(files.length<2&&!fileOf(e,pk))return '';
+ const cur=fileOf(e,pk),gone=!!cur&&!files.some(x=>x.file===cur),f=gone?{title:cur.replace(/^.*[\\/]/,'').replace(/\.[^.]+$/,''),recipe:{}}:files.find(x=>x.file===cur)||files.find(x=>x.own)||{},d=DR[e.id],r=d&&d.mr&&d.mr.file===cur?d.mr:null;
+ const secs=x=>x.seconds?`<small>${Math.round(x.seconds)} s</small>`:'';
+ let h=`<div class="f"><span class="l">${T('elements.model')}<em>${esc(T('elements.for',{title}))}</em></span><div class="mw"><button class="addl" data-a="modelmenu" aria-expanded="${MM}">${esc(f.title||cur||title)}${secs(f)}${IC.down}</button>${MM?`<div class="mn inl">${files.map(x=>`<button data-file="${esc(x.file)}" aria-pressed="${x.file===(cur||(files.find(y=>y.own)||{}).file)}">${esc(x.title)}${secs(x)}</button>`).join('')}</div>`:''}</div>`;
+ if(cur&&f.recipe===null){const a=info.asks||{};h+=`<span class="hint">${T('elements.model_values')}</span><div class="rc">${['steps','cfg'].filter(k=>a[k]).map(k=>`<label>${k==='steps'?T('elements.model_steps'):T('elements.model_cfg')}<input class="t" type="number" id="f-${k}" step="${a[k].type==='int'?1:0.5}" ${a[k].min!=null?`min="${a[k].min}"`:''} ${a[k].max!=null?`max="${a[k].max}"`:''} value="${esc(r&&r[k]!=null?r[k]:a[k].default)}"></label>`).join('')}</div>`}
+ if(gone)h+=`<span class="hint">${T('elements.model_missing')}</span>`;
+ if(cur&&f.places===false&&e.kind==='character')h+=`<span class="hint mu">${T('elements.model_no_place')}</span>`;
+ return h+'</div>'}
+function recipeOf(e,pk){const d=DR[e.id],cur=fileOf(e,pk),f=(pkgInfo(pk).files||[]).find(x=>x.file===cur);if(!cur||!f||f.recipe!==null)return null;
+ const a=pkgInfo(pk).asks||{},r=d&&d.mr&&d.mr.file===cur?d.mr:{},o={};for(const k of ['steps','cfg'])if(a[k])o[k]=+(r[k]!=null?r[k]:a[k].default);return o}
 function setLoras(e,fn){const d=draftOf(e);d.f.loras=fn((val(e,'loras')||[]).map(l=>({...l})));rerender()}
 
 /* choosing a picture: recent images or one sent from the computer, then a square cut */
@@ -557,7 +575,9 @@ const CODES={no_image_model:()=>NOIMG_SAY(),name_taken:()=>T('elements.there_is_
  cut_too_small:()=>T('elements.the_part_marked_is_too_small'),
  needs_words:()=>T('elements.place_describe_to_make'),
  view_from_an_image:()=>T('elements.place_view_how'),
- name_too_long_for_scene:()=>T('elements.with_that_name_a_scene_block')};
+ name_too_long_for_scene:()=>T('elements.with_that_name_a_scene_block'),
+ model_recipe:()=>T('elements.model_values'),
+ model_file:j=>T('elements.model_not_usable')+(j.error||'')};
 const told=j=>(CODES[j&&j.code]||(()=>T('elements.not_saved')+((j&&j.error)||T('elements.no_answer'))))(j||{});
 async function call(args){
  BUSY=true;SEQ++;ERR='';rerender();
@@ -567,6 +587,8 @@ async function call(args){
 function payload(e){
  const d=DR[e.id],out={action:'save',id:e.id,seen:d.seen,keep_mine:d.keep};
  const f={};for(const [k,v] of Object.entries(d.f))if(!same(v,e[k]))f[k]=typeof v==='string'&&k!=='kind'?v.trim():v;
+ if(f.models){const m={};for(const [pk,file] of Object.entries(f.models)){const r=recipeOf(e,pk);m[pk]=r?{file,params:r}:file}
+  for(const pk of Object.keys(e.models||{}))if(!(pk in m))m[pk]=null;f.models=m}
  if(Object.keys(f).length)out.fields=f;
  const vs={},taken=new Set((e.variants||[]).map(x=>x.key).concat(Object.keys(d.v).filter(k=>!d.nv.includes(k))));
  for(const [k,c] of Object.entries(d.v)){if(c===null){if(varOf(e,k))vs[k]=null;continue}
@@ -663,10 +685,11 @@ app.addEventListener('click',ev=>{
  if(b.dataset.src){const r=(SV.recent||[])[+b.dataset.src];if(r)chosen(r);return}
  if(b.dataset.vs){const k=b.dataset.vs;PE=k===vsel&&k!=='base'?k:null;vsel=k;ERR='';rerender();if(PE)$('f-vname')?.focus();return}
  if(b.dataset.zoom){ZOOM={entry:sel,id:+b.dataset.zoom};rerender();return}
- if(b.dataset.cand||b.dataset.model||b.dataset.lora||b.dataset.unlora){const e=ent(sel);if(!e)return;const d=draftOf(e);
+ if(b.dataset.cand||b.dataset.model||b.dataset.file||b.dataset.lora||b.dataset.unlora){const e=ent(sel);if(!e)return;const d=draftOf(e);
   if(b.dataset.cand){const g=b.dataset.cand,c=(e.candidates||[]).find(x=>x.generation_id===g),v=vsel!=='base'?vsel:null,saved=v?(varOf(e,v)||{}).photo_gen:e.photo_gen;
    const pic=g===saved?null:{generation_id:g,url:c&&c.url,rect:null};if(v){d.v[v]={...(d.v[v]||{})};if(pic)d.v[v].pic=pic;else delete d.v[v].pic}else d.pic=pic}
   else if(b.dataset.model){d.f.portrait_model=b.dataset.model;LM=false}
+  else if(b.dataset.file){const pk=pkgOf(e),own=(pkgInfo(pk).files||[]).find(x=>x.own),m={...(val(e,'models')||{})};if(own&&own.file===b.dataset.file)delete m[pk];else m[pk]=b.dataset.file;d.f.models=m;MM=false}
   else if(b.dataset.lora){const pk=pkgOf(e);LM=false;setLoras(e,ls=>[...ls,{package:pk,name:b.dataset.lora,strength:1,trigger:''}]);return}
   else if(b.dataset.unlora){const pk=pkgOf(e);setLoras(e,ls=>ls.filter(l=>!(l.package===pk&&l.name===b.dataset.unlora)));return}
   rerender();return}
@@ -676,6 +699,7 @@ app.addEventListener('click',ev=>{
   case 'back':PK=null;app.dataset.view='list';rerender();break;
   case 'menu':menu=!menu;rerender();break;
   case 'adv':adv=!adv;if(adv&&!MODELS)loadModels();rerender();break;
+  case 'modelmenu':MM=!MM;LM=false;rerender();break;
   case 'undo':if(undo){const f=undo;undo=null;app.querySelector('.toast')?.remove();f()}break;
   case 'discard':if(e){delete DR[e.id];ERR='';PE=null;if(vsel!=='base'&&!varOf(e,vsel))vsel='base';rerender()}break;
   case 'save':if(e)save(e);break;
@@ -703,7 +727,7 @@ app.addEventListener('click',ev=>{
   case 'untry':if(e)pictures(e,{action:'drop_try',try_id:+b.dataset.t});break;
   case 'keeptry':if(e&&ZOOM)pictures(e,{action:'drop_try',try_id:ZOOM.id,keep:true}).then(ok=>ok&&toast(T('elements.kept_in_your_pictures')));break;
   case 'unzoom':ZOOM=null;rerender();break;
-  case 'loramenu':LM=!LM;rerender();break;
+  case 'loramenu':MM=false;LM=!LM;rerender();break;
   case 'refresh':LOADED=false;readView(true);break;
  }
 });
@@ -718,6 +742,7 @@ app.addEventListener('input',ev=>{
  if(id==='f-try'){TRY=t.value;rerenderSoft();return}
  if(t.dataset.loraW){const e=ent(sel);if(!e)return;const pk=pkgOf(e),n=t.dataset.loraW,w=+t.value;const d=draftOf(e);d.f.loras=(val(e,'loras')||[]).map(l=>l.package===pk&&l.name===n?{...l,strength:w}:{...l});rerenderSoft();return}
  const e=sel&&sel!=='new'?ent(sel):null;if(!e)return;const d=draftOf(e);ERR='';
+ if(id==='f-steps'||id==='f-cfg'){const pk=pkgOf(e);d.mr={...(d.mr&&d.mr.file===fileOf(e,pk)?d.mr:{}),file:fileOf(e,pk),[id.slice(2)]:t.value};rerenderSoft();return}
  if(id==='f-name')d.f.name=t.value;
  else if(id==='f-traits')d.f.traits=t.value;
  else if(id==='f-look')d.f.look=t.value;

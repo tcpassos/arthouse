@@ -106,6 +106,10 @@ class Entry(BaseModel):
     #: The image package its portraits are made with (None: the one its anchor was
     #: made with, else the first installed that follows a character).
     portrait_model: str | None = None
+    #: The image model file it is drawn with, by image package ({"anima": "nova.safetensors"}):
+    #: its portraits and tries, and the scenes it leads (see elements_server.scene_file).
+    #: None for a package: the file every render uses.
+    models: dict[str, str] = Field(default_factory=dict)
     #: Its words changed and its tags were dropped: the assistant should write new ones.
     tags_stale: bool = False
     #: The entry's `version` when each field last changed ("name", "traits", "look",
@@ -346,7 +350,7 @@ def save(data_dir: Path, entry: Entry) -> None:
 
 def changed_fields(before: Entry, after: Entry) -> list[str]:
     """The fields (as `field_versions` names them) that differ between two versions."""
-    out = [f for f in ("name", "kind", "traits", "look", "made_with", "portrait_model") if
+    out = [f for f in ("name", "kind", "traits", "look", "made_with", "portrait_model", "models") if
            getattr(before, f) != getattr(after, f)]
     if before.pictures[:1] != after.pictures[:1]:
         out.append("picture")
@@ -619,6 +623,8 @@ def summary(entry: Entry, *, long: bool = False) -> dict[str, Any]:
                                  "new tags for them")
         if entry.loras:
             out["loras"] = [lo.model_dump() for lo in entry.loras]
+        if entry.models:
+            out["models"] = dict(entry.models)
         if entry.variants:
             out["variants"] = {k: {"look": v.look, "pictures": len(v.pictures),
                                    **({"name": v.name} if v.name else {})}

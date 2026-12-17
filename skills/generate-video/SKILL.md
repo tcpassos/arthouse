@@ -96,7 +96,10 @@ Only a package that `get_guide` says makes scenes.
    the block's `who` the place with `"words": true` (free framing: by its words, the
    place may vary). On some models (Krea 2) a place follows its image only in a
    picture with a character that has one. Things, and places without an image, come
-   back by their words.
+   back by their words. A character can have its own model file (`elements` with
+   `model`, only when the user asks): its portraits use it, and so do a scene's
+   pictures when it is the scene's first character; one scene uses one file, and the
+   editor lets the user pick another character's.
 3. **The editor is on screen** when the result says so: the user reorders, retimes
    and generates there. Say in one sentence what you laid out and how long it takes
    (`estimate_seconds`). Call `render_scene` only when they ask; a result with
