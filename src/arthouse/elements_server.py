@@ -55,6 +55,25 @@ _PRIORITY = {"character": 0, "place": 1, "style": 2}
 #: height, either way round) before the picture is left out: the render crops it to
 #: its own shape from the centre, and a wide room in a tall frame keeps a third of it.
 _SHAPE_APART = 1.6
+#: Why a place with a picture went by its words, by the note `_choose_controls` gives:
+#: kept on the keyframe for the editor ("free framing" is the user's choice: no code).
+_PLACE_WORDS = {"shape": "not the scene's shape", "control": "control is not installed",
+                "model": "keeps a place by its words", "pair": "cannot add it to"}
+
+
+def own_anchor(entry: Entry, variant: str | None) -> elements_mod.Picture | None:
+    """The picture a keyframe follows for the entry: its anchor, except that a place's
+    view (variant) with no picture of its own has none (the main picture shows another
+    view)."""
+    if entry.kind == "place" and variant is not None and variant in entry.variants \
+            and not entry.variants[variant].pictures:
+        return None
+    return elements_mod.anchor(entry, variant)
+
+
+def by_words(block: scenes.Block) -> set[str]:
+    """The ids of the block's entries chosen to go by their words (`who` words)."""
+    return {w.id for w in block.who if w.words}
 
 
 def _cfg():
@@ -88,11 +107,12 @@ def _scenes_using(data_dir: Path, entry_id: str) -> list[Scene]:
 
 
 def _variant_in_use(data_dir: Path, entry_id: str, variant: str) -> list[str]:
-    """The scenes whose keyframes were made with that variant."""
+    """The scenes whose keyframes were made with that variant, or whose blocks have it."""
     found = []
     for s in scenes.recent(data_dir, limit=10_000):
         if any(u.get("id") == entry_id and u.get("variant") == variant
-               for b in s.blocks for k in b.keyframes for u in k.used):
+               for b in s.blocks for k in b.keyframes for u in k.used) or any(
+                w.id == entry_id and w.variant == variant for b in s.blocks for w in b.who):
             found.append(s.title or s.id)
     return found
 
@@ -213,18 +233,29 @@ def fix_blocks(scene: Scene, blocks: Any) -> list[str]:
         if isinstance(who, (str, dict)):
             who = [who]
         if isinstance(who, list):
+            kept_block = by_id.get(str(item.get("id")))
+            places = {e.id: e.kind == "place" for e in everyone}
+            had_words = {x.id for x in kept_block.who if x.words} if kept_block else set()
             fixed = []
             for w in who:
                 if isinstance(w, dict) and (any(e.id == w.get("id") for e in everyone)
                                             or w.get("id") in {x.id for b in scene.blocks
                                                                for x in b.who}):
                     fixed.append(w)  # an id (one taken out of the elements since goes on)
-                    continue
-                word = w.get("id") if isinstance(w, dict) else w
-                if isinstance(w, dict) and w.get("variant"):
-                    word = f"{word}:{w['variant']}"
-                entry, look = _by_name(str(word), everyone)
-                fixed.append({"id": entry.id, "variant": look})
+                else:
+                    word = w.get("id") if isinstance(w, dict) else w
+                    if isinstance(w, dict) and w.get("variant"):
+                        word = f"{word}:{w['variant']}"
+                    entry, look = _by_name(str(word), everyone)
+                    fixed.append({"id": entry.id, "variant": look,
+                                  **({"words": w["words"]} if isinstance(w, dict)
+                                     and "words" in w else {})})
+                last = fixed[-1]
+                if "words" not in last and last["id"] in had_words and not last.get("variant"):
+                    # Sent again without it (and no view asked for): it keeps its free framing.
+                    fixed[-1] = last = {**last, "words": True}
+                if last.get("words") and places.get(last["id"]):
+                    fixed[-1] = {**last, "variant": None}  # by its words: no view
             item["who"] = fixed
         start = item.get("start")
         if isinstance(start, str) and start in found and start not in own:
@@ -516,8 +547,9 @@ def _remove(data_dir: Path, entry: Entry, variant: str | None, scene_id: str | N
             raise ElementError(f"{entry.name} has no variant '{key}'")
         used = _variant_in_use(data_dir, entry.id, key)
         if used:
-            raise ElementError(f"pictures of {', '.join(used[:5])} were made with "
-                            f"{elements_mod.mention(entry, key)}: it stays")
+            raise ElementError(f"{', '.join(used[:5])} use "
+                            f"{elements_mod.mention(entry, key)} (a picture made with it, or a "
+                            "block that has it): it stays")
         del entry.variants[key]
         elements_mod.touch(entry)
         elements_mod.save(data_dir, entry)
@@ -649,7 +681,7 @@ async def usable_controls(pkg: ModelPackage,
     A folder ComfyUI cannot list (a node pack it lacks) counts as missing. None: no
     folder answered (ComfyUI is not there, and the render says so), or nothing in
     `wanted` has a picture to follow."""
-    if wanted is not None and not any(e.kind in _PICTURED and elements_mod.anchor(e, v)
+    if wanted is not None and not any(e.kind in _PICTURED and own_anchor(e, v)
                                       for e, v in wanted):
         return None
     client = srv._client()
@@ -684,14 +716,16 @@ _references: dict[str, str] = {}
 #: and what it was made from, attached by the next call.
 _rendering: dict[tuple[str, str],
                  tuple[str, str, list[tuple[str, str | None]], str, str | None,
-                       str | None]] = {}
+                       str | None, set[str], str | None]] = {}
 
 
 def _compose(text: str, wanted: list[tuple[Entry, str | None]], pkg: ModelPackage,
-             scene: Scene, size: tuple[int, int], usable: set[str] | None = None
+             scene: Scene, size: tuple[int, int], usable: set[str] | None = None,
+             words_only: set[str] | None = None
              ) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]], list[str]]:
     """The prompt, the controls, the LoRAs and what was said about how each entry went
-    in. `usable`: the controls whose files are there (None: take them all as there).
+    in. `usable`: the controls whose files are there (None: take them all as there);
+    `words_only`: the places chosen to go by their words (free framing).
 
     The entries that follow a picture are chosen by kind, the first character, then the
     first place, then the first style, each only where it makes a pair the model takes
@@ -712,7 +746,7 @@ def _compose(text: str, wanted: list[tuple[Entry, str | None]], pkg: ModelPackag
             loras.append({"name": lo.name, "strength": lo.strength})
             if lo.trigger:
                 words.insert(1, lo.trigger)
-    controls, why = _choose_controls(wanted, pkg, size, usable)
+    controls, why = _choose_controls(wanted, pkg, size, usable, words_only)
     said = [f"{e.name}{':' + v if v else ''} {why.get((e.id, v), 'by its words')}"
             for e, v in wanted]
     if scene.style.strip():
@@ -722,16 +756,31 @@ def _compose(text: str, wanted: list[tuple[Entry, str | None]], pkg: ModelPackag
 
 
 def _choose_controls(wanted: list[tuple[Entry, str | None]], pkg: ModelPackage,
-                     size: tuple[int, int], usable: set[str] | None
+                     size: tuple[int, int], usable: set[str] | None,
+                     words_only: set[str] | None = None
                      ) -> tuple[list[dict[str, Any]], dict[tuple[str, str | None], str]]:
     """The controls of the picture and how each entry with a picture went in, by
-    (entry id, variant)."""
+    (entry id, variant). A place chosen to go by its words (or a view of it with no
+    picture) still counts as the block's place: a second place does not take its
+    picture's place and lock the frame."""
     follows = modelpkg.follows(pkg)
     controls: list[dict[str, Any]] = []
     why: dict[tuple[str, str | None], str] = {}
     first: set[str] = set()
+    for e, v in wanted:
+        if e.kind != "place":
+            continue
+        # Only the block's first place is looked at here: one with a picture is chosen below.
+        if e.id in (words_only or set()):
+            first.add("place")
+            why[(e.id, v)] = "by its words (free framing)"
+        elif v is not None and own_anchor(e, v) is None and e.pictures:
+            first.add("place")
+            why[(e.id, v)] = "by its words (this view has no image of its own)"
+        break
     pictured = [(e, v) for e, v in wanted
-                if e.kind in _PICTURED and elements_mod.anchor(e, v) is not None]
+                if e.kind in _PICTURED and (e.id, v) not in why
+                and own_anchor(e, v) is not None]
     for entry, variant in sorted(pictured, key=lambda ev: _PRIORITY[ev[0].kind]):
         key = (entry.id, variant)
         follow = follows.get(entry.kind)
@@ -764,6 +813,19 @@ def _choose_controls(wanted: list[tuple[Entry, str | None]], pkg: ModelPackage,
     return controls, why
 
 
+def place_reason(wanted: list[tuple[Entry, str | None]], how: list[str]) -> str | None:
+    """Why the picture's place went by its words though it has a picture, as a code
+    (`_PLACE_WORDS`), when the user did not choose so; None otherwise."""
+    for (entry, variant), said in zip(wanted, how):
+        if entry.kind != "place" or own_anchor(entry, variant) is None:
+            continue
+        for code, mark in _PLACE_WORDS.items():
+            if mark in said:
+                return code
+        return None  # the first place with a picture is the block's
+    return None
+
+
 def written(text: str, name: str) -> bool:
     """Whether `text` names `name` as written (case and all): "Rose" is the character,
     "a rose garden" is not."""
@@ -783,7 +845,8 @@ def who_in(text: str, block: scenes.Block, everyone: list[Entry],
         entry = by_id.get(w.id)
         if entry is None:
             continue  # taken out of the elements since: the block goes on without them
-        variant = w.variant if w.variant in entry.variants else None
+        variant = w.variant if w.variant in entry.variants and not (
+            w.words and entry.kind == "place") else None
         if all(e.id != entry.id for e, _ in found):
             found.append((entry, variant))
     named, wrong = elements_mod.resolve(text, everyone)
@@ -873,7 +936,8 @@ async def scene_keyframe(scene_id: str, block: str | None = None, prompt: str | 
                 raise SceneError("no block waits for a picture: give a block a start_plan "
                                  "(scene_update), or name the `block` to make again")
             everyone = elements_mod.entries(cfg.data_dir)
-            jobs: list[tuple[str, str, list[tuple[Entry, str | None]], str | None]] = []
+            jobs: list[tuple[str, str, list[tuple[Entry, str | None]], str | None,
+                             set[str]]] = []
             problems: list[str] = []
             warnings: list[str] = []
             for b in targets[:KEYFRAMES_MAX]:
@@ -892,16 +956,23 @@ async def scene_keyframe(scene_id: str, block: str | None = None, prompt: str | 
                     warnings.append(f"block {n}: only the first character with an image follows it; "
                                     "the others come by their words and may look like the "
                                     "first. One character a picture holds best")
-                jobs.append((b.id, text, wanted, b.start))
+                jobs.append((b.id, text, wanted, b.start, by_words(b)))
             if problems:
                 raise SceneError("; ".join(problems))
             pkg, new_aspect = _settle_model(scene, aspect, package,
-                                            [w for _, _, ws, _ in jobs for w in ws], installed)
+                                            [w for _, _, ws, _, _ in jobs for w in ws],
+                                            installed)
         size = _size_name(pkg, new_aspect)
         dims = pkg.operation(gen_mod.OPERATION).sizes[size]
-        usable = await usable_controls(pkg, [w for _, _, ws, _ in jobs for w in ws])
-        for bid, text, wanted, start_before in jobs:
-            full, controls, loras, how = _compose(text, wanted, pkg, scene, dims, usable)
+        usable = await usable_controls(pkg, [w for _, _, ws, _, _ in jobs for w in ws])
+        for bid, text, wanted, start_before, words in jobs:
+            full, controls, loras, how = _compose(text, wanted, pkg, scene, dims, usable,
+                                                  words)
+            reason = place_reason(wanted, how)
+            if reason == "shape":
+                warnings.append(f"block {_number(scene_id, bid)}: the place goes by its words: "
+                                "its image is not the scene's shape (give one nearer the "
+                                "scene's shape, or a view of the place that fits)")
             params = {"loras": loras} if loras else None
             result = await srv.render(full, size=size, package=pkg.name,
                                       control=(controls[0] if len(controls) == 1 else
@@ -914,7 +985,8 @@ async def scene_keyframe(scene_id: str, block: str | None = None, prompt: str | 
             if summary.get("status") == "running" and summary.get("generation_id"):
                 _rendering[(scene_id, bid)] = (summary["generation_id"], text,
                                                [(e.id, v) for e, v in wanted], pkg.name,
-                                               start_before, text if prompt is None else None)
+                                               start_before, text if prompt is None else None,
+                                               words, reason)
             if summary.get("status") != "done":
                 made.append({"block": _number(scene_id, bid), "status": summary.get("status"),
                              **({"error": summary["error"]} if summary.get("error") else {}),
@@ -923,7 +995,8 @@ async def scene_keyframe(scene_id: str, block: str | None = None, prompt: str | 
                 continue
             made.append(_attach(scene_id, bid, summary["generation_id"], text,
                                 [(e.id, v) for e, v in wanted], pkg.name, how,
-                                start_before=start_before, told=prompt is not None))
+                                start_before=start_before, told=prompt is not None,
+                                words=words, reason=reason))
             previews += result[1:2]
         with scenes.lock():
             scene = scenes.load(cfg.data_dir, scene_id)
@@ -954,7 +1027,8 @@ def _attach(scene_id: str, bid: str, gen_id: str, text: str,
             used: list[tuple[str, str | None]], package: str, how: list[str], *,
             start_before: str | None | bool = False,
             plan: str | None = None, wanted_only: bool = False,
-            told: bool = False) -> dict[str, Any]:
+            told: bool = False, words: set[str] | None = None,
+            reason: str | None = None) -> dict[str, Any]:
     """Put a finished keyframe on its block, unless the block changed meanwhile."""
     cfg = _cfg()
     with elements_mod.lock(), scenes.lock():
@@ -981,7 +1055,9 @@ def _attach(scene_id: str, bid: str, gen_id: str, text: str,
             except ElementError:
                 continue
             records.append({"id": entry_id, "variant": variant,
-                            "hash": elements_mod.used_hash(cfg.data_dir, entry, variant, package)})
+                            "hash": elements_mod.used_hash(cfg.data_dir, entry, variant, package),
+                            **({"words": True} if entry_id in (words or set())
+                               and entry.kind == "place" else {})})
             if entry_id not in scene.elements:
                 scene.elements.append(entry_id)
         target.start = gen_id
@@ -990,7 +1066,8 @@ def _attach(scene_id: str, bid: str, gen_id: str, text: str,
             # A picture made from the block's own text leaves the text where it is.
             target.start_plan = text
         target.keyframes = [*target.keyframes[-7:], scenes.Keyframe(
-            generation_id=gen_id, text=text, package=package, used=records)]
+            generation_id=gen_id, text=text, package=package, used=records,
+            place_words=reason)]
         # Made by the server, not a change the editor could conflict with: the version
         # stays, so a page with edits not yet saved keeps them (it takes the picture in).
         scenes.save(cfg.data_dir, scene)
@@ -1002,7 +1079,7 @@ async def _collect_rendering(scene_id: str, made: list[dict[str, Any]],
                              previews: list[Any]) -> None:
     """Keyframes of this scene that were still rendering when an earlier call ended:
     the finished ones go on their blocks."""
-    for (sid, bid), (gen_id, text, used, package, start_before, plan) in list(
+    for (sid, bid), (gen_id, text, used, package, start_before, plan, words, reason) in list(
             _rendering.items()):
         if sid != scene_id:
             continue
@@ -1022,7 +1099,7 @@ async def _collect_rendering(scene_id: str, made: list[dict[str, Any]],
         if status == "done":
             made.append(_attach(scene_id, bid, gen_id, text, used, package,
                                 ["made in the earlier call"], start_before=start_before,
-                                plan=plan, told=plan is None))
+                                plan=plan, told=plan is None, words=words, reason=reason))
             previews += result[1:2]
         else:
             made.append({"block": _number(scene_id, bid), "status": "failed",
@@ -1060,7 +1137,8 @@ def stale_reasons(block: scenes.Block, in_scene: list[str] | None = None
     """Why the block's start picture no longer matches what it is made from: (code,
     entry name or None, in words). Codes: "changed" (an element was changed), "gone"
     (taken out of the elements), "who" (someone put in or taken out of the block, or wearing
-    another look), "text" (what the picture shows changed)."""
+    another look), "where" (a place now goes by its words, or by its picture again),
+    "text" (what the picture shows changed)."""
     if not block.keyframes or not block.start:
         return []
     kf = next((k for k in reversed(block.keyframes) if k.generation_id == block.start), None)
@@ -1069,7 +1147,9 @@ def stale_reasons(block: scenes.Block, in_scene: list[str] | None = None
     data_dir = _cfg().data_dir
     out: list[tuple[str, str | None, str]] = []
     used_ids = {u.get("id"): u.get("variant") for u in kf.used}
+    used_words = {u.get("id") for u in kf.used if u.get("words")}
     names: dict[str, str] = {}
+    kinds: dict[str, str] = {}
     for used in kf.used:
         try:
             entry = elements_mod.load(data_dir, used["id"])
@@ -1077,6 +1157,7 @@ def stale_reasons(block: scenes.Block, in_scene: list[str] | None = None
             out.append(("gone", None, "an entry it used is gone from the elements"))
             continue
         names[entry.id] = entry.name
+        kinds[entry.id] = entry.kind
         if elements_mod.used_hash(data_dir, entry, used.get("variant"), kf.package) != used.get("hash"):
             out.append(("changed", entry.name, f"{entry.name} changed"))
     if scenes.picture_text(block) != kf.text.strip():
@@ -1093,13 +1174,20 @@ def stale_reasons(block: scenes.Block, in_scene: list[str] | None = None
                 continue
             # A look taken off the entry since is its usual look, as the picture takes it.
             variant = w.variant if w.variant in entry.variants else None
-            if w.id not in used_ids or (used_ids[w.id] or None) != variant:
-                out.append(("who", entry.name, f"{entry.name} was put in or changed look"))
+            if entry.kind == "place" and w.words:
+                variant = None
+            if entry.kind == "place" and w.id in used_ids and (
+                    (used_ids[w.id] or None) != variant or w.words != (w.id in used_words)):
+                out.append(("where", entry.name, f"{entry.name}'s view or framing changed"))
+            elif w.id not in used_ids or (used_ids[w.id] or None) != variant:
+                out.append(("where" if entry.kind == "place" else "who", entry.name,
+                            f"{entry.name} was put in or changed look"))
         who_ids = {w.id for w in block.who}
         for uid in used_ids:
             if uid not in who_ids and uid in names and elements_mod.fold(names[uid]) not in mentioned \
                     and not (in_scene and uid in in_scene and written(kf.text, names[uid])):
-                out.append(("who", names[uid], f"{names[uid]} was taken out"))
+                out.append(("where" if kinds.get(str(uid)) == "place" else "who", names[uid],
+                            f"{names[uid]} was taken out"))
     return out
 
 
@@ -1211,11 +1299,12 @@ async def _make_picture(scene_id: str, bid: str,
         wanted, wrong, _ = who_in(text, b, everyone, scene.elements)
         if wrong:
             raise SceneError("; ".join(wrong))
+        words = by_words(b)
         pkg, aspect = _settle_model(scene, None, None, wanted, installed)
     size = _size_name(pkg, aspect)
     dims = pkg.operation(gen_mod.OPERATION).sizes[size]
     full, controls, loras, how = _compose(text, wanted, pkg, scene, dims,
-                                          await usable_controls(pkg, wanted))
+                                          await usable_controls(pkg, wanted), words)
     result = await srv.render(full, size=size, package=pkg.name,
                               control=(controls[0] if len(controls) == 1 else controls or None),
                               params={"loras": loras} if loras else None, scene=text)
@@ -1231,7 +1320,7 @@ async def _make_picture(scene_id: str, bid: str,
     if summary.get("status") != "done" or not gen_id:
         return {"status": "failed", "error": summary.get("error") or "the picture is not done"}
     return _attach(scene_id, bid, gen_id, text, [(e.id, v) for e, v in wanted], pkg.name, how,
-                   wanted_only=True)
+                   wanted_only=True, words=words, reason=place_reason(wanted, how))
 
 
 def _summary(result: list[Any]) -> dict[str, Any]:
@@ -1268,4 +1357,5 @@ def picture_with(scene: Scene) -> dict[str, Any] | None:
     except (KeyError, SceneError):
         return None
     return {"model": pkg.title or pkg.name,
-            "size": f"{dims[0]} \u00d7 {dims[1]}"}
+            "size": f"{dims[0]} \u00d7 {dims[1]}",
+            "follows_place": "place" in modelpkg.follows(pkg)}

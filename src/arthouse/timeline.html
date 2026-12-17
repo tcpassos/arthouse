@@ -186,6 +186,18 @@ textarea:focus{border-color:var(--ac);outline:none}
 .blk.drawing .film{animation:pul 1.1s ease-in-out infinite alternate}
 @keyframes pul{from{opacity:.25}to{opacity:.7}}
 .wh{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap}
+.where{display:flex;flex-direction:column;gap:6px}
+.wsel{display:flex;align-items:center;gap:10px;border:0;background:var(--b2);border-radius:10px;padding:5px 12px 5px 5px;min-height:44px;color:var(--tx);text-align:left;align-self:flex-start;max-width:100%}
+.wsel:hover{background:var(--b3)}
+.wsel i{width:56px;height:32px;border-radius:7px;background:var(--b3) center/cover;flex:none;display:grid;place-items:center;color:var(--mu)}
+.wsel i.none{border:1.5px dashed #4a4a56;background:none}
+.wsel span{display:flex;flex-direction:column;line-height:1.25}
+.wsel b{font-weight:600;font-size:13.5px}.wsel small{font-size:12px;color:var(--mu)}
+.wsel .chev{color:var(--mu);margin-left:6px}
+.whint{margin:0;font-size:12px;color:var(--mu)}
+.pop.menu2 button i.fr{display:grid;place-items:center;background:var(--b2);color:var(--mu)}
+.pop.menu2 button:disabled{opacity:.45;cursor:default}
+.pop.menu2 .mh{margin:6px 10px 2px;font-size:11.5px;color:var(--mu)}
 .wh .sep{width:1px;align-self:stretch;background:var(--ln);margin:2px 2px 16px;flex:none}
 .wa{border:0;background:none;padding:0;display:flex;flex-direction:column;align-items:center;gap:7px;font-size:11.5px;color:var(--mu);width:52px}
 .wa i{position:relative;width:40px;height:40px;border-radius:11px;background:var(--b3) center/cover;font-style:normal;font-size:15px;font-weight:600;display:grid;place-items:center;color:var(--mu);opacity:.35;filter:grayscale(1);transition:opacity .15s,filter .15s,box-shadow .15s}
@@ -435,7 +447,7 @@ function blockHTML(b,x,px,extra){
   const film=b.type==='video'?MEDIA[b.m].img:shown?v.thumb:b.type==='image'?MEDIA[b.m].src:'';
   const dr=b.type!=='video'&&drawingOf(b),wait=b.type==='prompt'&&b.pic;
   const title=b.type==='video'?MEDIA[b.m].name:(b.text?short(b.text,60):b.pic?T('timeline.no_text'):(b.type==='image'?T('timeline.image_without_a_prompt'):T('timeline.empty_prompt')));
-  const who=(b.who||[]).map(w=>{const c=entryOf(w.id);if(!c)return '';const im=castPic(c,w.variant);return im?`<i style="background-image:url(&quot;${esc(CU(im))}&quot;)"></i>`:`<i>${esc(c.name[0])}</i>`}).join('');
+  const who=(b.who||[]).map(w=>{const c=entryOf(w.id);if(!c||c.kind==='place')return '';const im=castPic(c,w.variant);return im?`<i style="background-image:url(&quot;${esc(CU(im))}&quot;)"></i>`:`<i>${esc(c.name[0])}</i>`}).join('');
   const lit=CF?((b.who||[]).some(w=>w.id===CF)?' lit':' dim'):'',stale=!dr&&b.pic&&b.type==='image'&&!NOPIC()&&!!staleSay(b);
   const sub=b.type==='video'?`${T('timeline.video')}, ${fs(len(b))} s${b.in>0||b.out<MEDIA[b.m].len?T('timeline.trimmed'):''}`:
    dr?T('timeline.drawing'):wait?T('timeline.no_image'):st==='run'?`${T('timeline.generating')}, ${pct}%`:st==='wait'?T('timeline.queued'):st==='fail'?T('timeline.failed_generate_again'):st==='invalid'?T('timeline.needs_a_start_image'):st==='none'?`${b.secs} s, ${T('timeline.no_video_yet_2')}`:st==='stale'?T('timeline.changed_generate_again'):`${b.secs} s`;
@@ -519,6 +531,7 @@ function inspector(){
   // The pace sits in the header; who is in it goes above the text.
   const pg=el.querySelector('[data-pace]');if(pg){const g=pg.closest('.vers');g.classList.add('pace');el.querySelector('.h').insertBefore(g,$('del'))}
   const row=whoRow(b);if(row)el.querySelector('.grow').before(row);
+  const wr=whereRow(b);if(wr)el.querySelector('.grow').before(wr);
  }
  startEnd(b.type==='video'?null:b);
  $('del').onclick=()=>remove(b.id);
@@ -652,7 +665,7 @@ function toMedia(x){return {k:x.kind==='image'?'img':'vid',src:x.url||'',img:x.t
 function fromServer(v){return linked(v.blocks.map(x=>x.kind==='video'?{id:x.id,type:'video',m:x.media,in:Number(x.cut_in)||0,out:x.cut_out!=null?Number(x.cut_out):((MEDIA[x.media]||{}).len||5),cut:!x.joined}:
  {id:x.id,type:x.start?'image':'prompt',...(x.start?{m:x.start}:{}),...(x.end?{end:x.end}:{}),text:x.prompt||'',secs:Number(x.seconds)||1,cut:!x.joined,
   ...(x.motion?{pace:x.motion}:{}),...(x.end_match&&x.end_match!=='exact'?{endm:x.end_match}:{}),...(x.seed!=null?{seed:x.seed}:{}),
-  who:(x.who||[]).map(w=>({id:w.id,variant:w.variant||null})),...(x.picture?{pic:x.picture}:{})}))}
+  who:(x.who||[]).map(w=>({id:w.id,variant:w.variant||null,words:!!w.words})),...(x.picture?{pic:x.picture}:{})}))}
 /* A seam the chat joined onto a block that starts on an image (the block before ends
    there) shows as a cut with that image as the end: a link here means only "carries on".
    It goes back as it came while the person leaves that seam and that end alone. */
@@ -666,7 +679,7 @@ function toServer(A=B){return A.map((b,i)=>{const R=A[i+1],L=A[i-1];
  {id:b.id,kind:'gen',start:b.type==='image'?b.m:null,end:keep?null:b.end||null,prompt:b.text||'',seconds:b.secs,joined:!b.cut||i===0||kept||!!b.lj,
   // A pace or a near end only where this kind of block takes it (it may have changed kind).
   motion:b.pace&&MODEL.caps.pace[kindOf(i,A)]?b.pace:null,end_match:b.endm&&endNear(i,A)?b.endm:'exact',seed:b.seed!=null?b.seed:null,
-  who:b.who||[],picture:b.pic||null}})}
+  who:(b.who||[]).map(w=>({id:w.id,variant:w.variant||null,words:!!w.words})),picture:b.pic||null}})}
 /* What the page sends: every block by id (the order and which blocks there are), with
    only the fields it changed since it last read the scene. The server keeps the rest,
    so a start picture that came meanwhile is not sent back empty. */
@@ -933,10 +946,12 @@ new ResizeObserver(()=>{scale();if(!S.drag)lane()}).observe($('ed'));
    them), who is in each block, and the picture a block starts on */
 const CASTE=()=>(SV&&SV.element_entries)||[];
 const entryOf=id=>CASTE().find(c=>c.id===id);
-const people=()=>CASTE().filter(c=>c.kind!=='style');
+const people=()=>CASTE().filter(c=>c.kind!=='style'&&c.kind!=='place');
+const places=()=>CASTE().filter(c=>c.kind==='place');
 /* the scene's own cast; the rest of the cast can be put in a block too (it then joins) */
 const ofScene=c=>c.in_scene!==false;
-const lookName=v=>v?v.charAt(0).toUpperCase()+v.slice(1).replace(/-/g,' '):T('timeline.usual');
+/* a look's (or a place's view's) name as the Elements page set it, else from its key */
+const lookName=(v,c)=>{if(!v)return T('timeline.usual');const l=c&&c.looks.find(x=>x.id===v);return l&&l.name?l.name:v.charAt(0).toUpperCase()+v.slice(1).replace(/-/g,' ')};
 function castPic(c,variant){const l=variant&&c.looks.find(x=>x.id===variant);const p=(l&&l.image)||c.image;return p?(p.thumb||p.url):''}
 const picsOf=b=>(SVB(b.id)||{}).pictures||[];
 const drawingOf=b=>!!(SVB(b.id)||{}).drawing;
@@ -946,7 +961,7 @@ let CF=null,POPC=null;
 function castStrip(){
  const el=$('cast'),all=CASTE().filter(ofScene);el.hidden=!all.length;if(!all.length){el.innerHTML='';return}
  const card=c=>{const im=castPic(c,null),st=c.kind==='style',n=c.looks.length;
-  const badge=im&&n?`<b class="n">${n+1}</b>`:'';
+  const badge=im&&n&&c.kind!=='place'?`<b class="n">${n+1}</b>`:'';
   return `<button type="button" class="cc" data-c="${esc(c.id)}" aria-expanded="${POPC===c.id}">${im?`<div class="av${st?' st':''}" style="background-image:url(&quot;${esc(CU(im))}&quot;)">${badge}</div>`:`<div class="av tx${st?' st':''}">${esc(c.name[0])}</div>`}<span>${esc(st?c.name:c.name)}</span>${im||st?'':`<small>${T('timeline.no_photo')}</small>`}</button>`};
  const ps=all.filter(c=>c.kind!=='style'),ss=all.filter(c=>c.kind==='style');
  el.innerHTML=`<p class="ct">${T('timeline.elements')}</p><div class="rw">${ps.map(card).join('')}${ss.length?`<span class="sep"></span>${ss.map(card).join('')}`:''}</div>`;
@@ -962,7 +977,7 @@ function sheet(id,anchor){
  const im=castPic(c,null),nb=inBlocks(id);
  if(c.kind==='style')p.innerHTML=`<div class="ph"><div class="big st" style="${im?`background-image:url(&quot;${esc(CU(im))}&quot;)`:''}">${im?'':esc(c.name[0])}</div><div><b>${esc(c.name)}</b><p class="how" style="margin:4px 0 0">${T('timeline.the_scene_style_to_change_it')}</p></div></div>`;
  else p.innerHTML=`<div class="ph"><div class="big" style="${im?`background-image:url(&quot;${esc(CU(im))}&quot;)`:''}">${im?'':esc(c.name[0])}</div><div style="flex:1;display:flex;flex-direction:column;gap:6px"><b style="font-size:15px">${esc(c.name)}</b><span class="how">${nb.length?(nb.length===1?T('timeline.in_block',{block:nb[0]}):T('timeline.in_blocks',{blocks:andList(nb)})):T('timeline.in_no_block')}</span></div></div>
-  ${im?(c.looks.length?`<span class="t">${T('timeline.looks')}</span><div class="chips"><span class="chip"><i style="background-image:url(&quot;${esc(CU(im))}&quot;)"></i>${T('timeline.usual')}</span>${c.looks.map(l=>`<span class="chip"><i style="${castPic(c,l.id)?`background-image:url(&quot;${esc(CU(castPic(c,l.id)))}&quot;)`:''}"></i>${esc(lookName(l.id))}</span>`).join('')}</div>`:'')
+  ${im?(c.looks.length?`<span class="t">${c.kind==='place'?T('timeline.views'):T('timeline.looks')}</span><div class="chips"><span class="chip"><i style="background-image:url(&quot;${esc(CU(im))}&quot;)"></i>${T('timeline.usual')}</span>${c.looks.map(l=>`<span class="chip"><i style="${castPic(c,l.id)?`background-image:url(&quot;${esc(CU(castPic(c,l.id)))}&quot;)`:''}"></i>${esc(lookName(l.id,c))}</span>`).join('')}</div>`:'')
    :`<p class="w">${T('timeline.without_a_photo_the_face_may')}</p>`}
   <p class="how" style="margin:0">${T('timeline.to_add_or_change_an_element')}</p>`;
  placePop(p,anchor);castStrip();lane();
@@ -974,14 +989,14 @@ function whoRow(b){
  const row=document.createElement('div');
  const sep=ps.findIndex(c=>!ofScene(c));
  row.innerHTML=`<span class="lab">${T('timeline.who_is_in_it')}</span><div class="wh">`+ps.map((c,k)=>{const w=who.find(x=>x.id===c.id),im=castPic(c,w&&w.variant);
-  return `${k===sep&&k>0?'<span class="sep" aria-hidden="true"></span>':''}<button type="button" class="wa" data-wa="${esc(c.id)}" aria-pressed="${!!w}" title="${w?T('timeline.take_out_of_the_block'):T('timeline.put_in_the_block')}"><i class="${im?'':'tx'}" style="${im?`background-image:url(&quot;${esc(CU(im))}&quot;)`:''}">${im?'':esc(c.name[0])}${w&&w.variant?`<b class="lkb">${esc(lookName(w.variant))}</b>`:''}</i>${esc(c.name)}</button>`}).join('')+`</div>`;
+  return `${k===sep&&k>0?'<span class="sep" aria-hidden="true"></span>':''}<button type="button" class="wa" data-wa="${esc(c.id)}" aria-pressed="${!!w}" title="${w?T('timeline.take_out_of_the_block'):T('timeline.put_in_the_block')}"><i class="${im?'':'tx'}" style="${im?`background-image:url(&quot;${esc(CU(im))}&quot;)`:''}">${im?'':esc(c.name[0])}${w&&w.variant?`<b class="lkb">${esc(lookName(w.variant,c))}</b>`:''}</i>${esc(c.name)}</button>`}).join('')+`</div>`;
  row.querySelectorAll('[data-wa]').forEach(x=>x.onclick=e=>{e.stopPropagation();const c=entryOf(x.dataset.wa);if(!c)return;
   if(c.looks.length){lookMenu(c,b,x);return}
   setWho(b,c.id,(b.who||[]).some(w=>w.id===c.id)?undefined:null)});
  return row;
 }
 /* variant: a look id or null to put them in; undefined to take them out */
-function setWho(b,id,variant){save();const who=(b.who||[]).filter(w=>w.id!==id);if(variant!==undefined)who.push({id,variant});b.who=who;
+function setWho(b,id,variant,words,saved){if(!saved)save();const who=(b.who||[]).filter(w=>w.id!==id);if(variant!==undefined)who.push({id,variant:words?null:variant,words:!!words});b.who=who;
  // Someone in a block that starts on nothing of its own: it starts on a picture made
  // from its text (the old image is kept to choose again).
  if(variant!==undefined&&b.type!=='video'&&!b.pic&&b.type!=='image'){b.pic='elements';b.cut=true}
@@ -990,11 +1005,52 @@ function setWho(b,id,variant){save();const who=(b.who||[]).filter(w=>w.id!==id);
  const c=entryOf(id);if(variant!==undefined&&c&&!ofScene(c)){const go=()=>busy?setTimeout(go,300):act({});go()}}
 function lookMenu(c,b,anchor){
  const p=$('pop');closePop();POPC='look';p.className='pop menu2';const w=(b.who||[]).find(x=>x.id===c.id),cur=w?(w.variant||''):null;
- p.innerHTML=[{id:''},...c.looks].map(l=>`<button type="button" data-l="${esc(l.id)}" aria-checked="${cur===l.id}"><i style="${castPic(c,l.id||null)?`background-image:url(&quot;${esc(CU(castPic(c,l.id||null)))}&quot;)`:''}"></i>${esc(lookName(l.id||null))}</button>`).join('')+
+ p.innerHTML=[{id:''},...c.looks].map(l=>`<button type="button" data-l="${esc(l.id)}" aria-checked="${cur===l.id}"><i style="${castPic(c,l.id||null)?`background-image:url(&quot;${esc(CU(castPic(c,l.id||null)))}&quot;)`:''}"></i>${esc(lookName(l.id||null,c))}</button>`).join('')+
   (cur!==null?`<button type="button" class="out" data-l="-">${T('timeline.take_out_of_the_block')}</button>`:'');
  p.querySelectorAll('[data-l]').forEach(x=>x.onclick=e=>{e.stopPropagation();const v=x.dataset.l;closeCast();setWho(b,c.id,v==='-'?undefined:(v||null))});
  placePop(p,anchor);
 }
+/* "Where": the block's place, apart from who is in it. One place a block; it goes in
+   as in its picture, as one of its views (a picture of its own), or by its words alone
+   (free framing: the text can move the camera, the place may vary). */
+const FRAMEI='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3 2.4" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/></svg>';
+const CHEVI='<svg class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+const PLACE_WHY={shape:()=>T('timeline.place_words_shape'),control:()=>T('timeline.place_words_control'),model:()=>T('timeline.place_words_model'),pair:()=>T('timeline.place_words_pair')};
+const followsPlace=()=>!(SV&&SV.picture_with&&SV.picture_with.follows_place===false);
+/* the block's place: the first place in who it is in, else the one its text names */
+function whereNow(b){
+ for(const w of b.who||[]){const c=entryOf(w.id);if(c&&c.kind==='place')return {c,mode:w.words?'words':(w.variant||'')}}
+ const x=(SVB(b.id)||{}).where,base=BASE.find(y=>y.id===b.id);
+ // Named only in the text, as the server read it (while the text is as it was then).
+ if(x&&x.from_text&&(!base||(base.text||'')===(b.text||''))){const c=entryOf(x.id);if(c)return {c,mode:x.variant||'',fromText:true}}
+ return null}
+/* a place's picture, or its view's own (a view with none goes by its words) */
+function viewPic(c,mode){const l=mode&&c.looks.find(x=>x.id===mode);const p=mode?(l&&l.image):c.image;return p?(p.thumb||p.url):''}
+function modeName(n){return n.mode==='words'?T('timeline.where_free'):n.mode?lookName(n.mode,n.c):T('timeline.where_as_photo')}
+function whereRow(b){
+ const ps=places();if(!ps.length)return null;const now=whereNow(b),fp=followsPlace();
+ const im=now&&now.mode!=='words'&&fp?viewPic(now.c,now.mode):'';
+ const x=(SVB(b.id)||{}).where,why=now&&now.mode!=='words'&&x&&x.id===now.c.id&&!CH[B.indexOf(b)]&&PLACE_WHY[x.place_words];
+ const row=document.createElement('div');row.className='where';
+ row.innerHTML=`<span class="lab">${T('timeline.where')}</span><button type="button" class="wsel" aria-haspopup="menu">${now?(im?`<i style="background-image:url(&quot;${esc(CU(im))}&quot;)"></i>`:`<i class="fr">${FRAMEI}</i>`):`<i class="fr none"></i>`}<span><b>${now?esc(now.c.name):T('timeline.no_place')}</b>${now?`<small>${esc(modeName(now))}</small>`:''}</span>${CHEVI}</button>`+
+  (now&&now.mode==='words'?`<p class="whint">${T('timeline.where_free_hint')}</p>`:now&&!fp?`<p class="whint">${T('timeline.place_words_model_named',{model:SV.picture_with.model})}</p>`:why?`<p class="whint">${why()}</p>`:'');
+ row.querySelector('.wsel').onclick=e=>{e.stopPropagation();whereMenu(b,e.currentTarget)};
+ return row}
+function whereMenu(b,anchor){
+ const p=$('pop');closePop();POPC='look';p.className='pop menu2';const now=whereNow(b),fp=followsPlace(),many=places().length>1;
+ const item=(c,mode,label,im,off)=>`<button type="button" data-pl="${esc(c.id)}" data-m="${esc(mode)}" aria-checked="${!!now&&now.c.id===c.id&&now.mode===mode}"${off?' disabled':''}><i class="${im?'':'fr'}" style="${im?`background-image:url(&quot;${esc(CU(im))}&quot;)`:''}">${im?'':FRAMEI}</i>${esc(label)}</button>`;
+ p.innerHTML=places().map(c=>(many?`<p class="mh">${esc(c.name)}</p>`:'')+
+   (c.image?item(c,'',T('timeline.where_as_photo'),fp?castPic(c,null):'',!fp):'')+
+   c.looks.filter(l=>l.image).map(l=>item(c,l.id,lookName(l.id,c),fp?castPic(c,l.id):'',!fp)).join('')+
+   item(c,'words',T('timeline.where_free'),'',false)).join('')+
+  (now?(now.fromText?`<p class="mh">${T('timeline.the_text_names_this_place')}</p>`:`<button type="button" class="out" data-pl="-">${T('timeline.no_place')}</button>`):'');
+ p.querySelectorAll('[data-pl]').forEach(x=>x.onclick=e=>{e.stopPropagation();closeCast();
+  // One place a block: choosing one takes the others out.
+  // Saved for undo before anything changes, once.
+  save();const others=places().map(c=>c.id);b.who=(b.who||[]).filter(w=>!others.includes(w.id));
+  if(x.dataset.pl==='-'){draw();return}
+  const m=x.dataset.m;setWho(b,x.dataset.pl,m==='words'?null:(m||null),m==='words',true)});
+ placePop(p,anchor)}
 /* the start picture: drawn by the server from the block's text and who is in it */
 function askPicture(b){if(needsText(b)){flash(T('timeline.write_what_happens_in_the_block_2'));return}act({action:'picture',block:b.id})}
 /* what changed since the block's picture was made, said short ("Nora mudou.") */
@@ -1002,10 +1058,10 @@ function staleSay(b){
  const i=B.indexOf(b),base=BASE.find(x=>x.id===b.id);
  if(b.type!=='image'||!b.pic)return '';
  if(base&&base.m===b.m&&((base.text||'')!==(b.text||'')))return T('timeline.the_text_changed');
- if(base&&base.m===b.m&&JSON.stringify(base.who||[])!==JSON.stringify(b.who||[]))return T('timeline.who_is_in_it_changed');
+ if(base&&base.m===b.m&&JSON.stringify(base.who||[])!==JSON.stringify(b.who||[])){const pl=w=>(entryOf(w.id)||{}).kind==='place',ppl=a=>JSON.stringify((a||[]).filter(w=>!pl(w)));return ppl(base.who)===ppl(b.who)?T('timeline.the_place_changed'):T('timeline.who_is_in_it_changed')}
  if(CH[i])return '';
  const why=(SVB(b.id)||{}).keyframe_stale_why||[];if(!why.length)return '';const x=why[0];
- return x.code==='changed'?T('timeline.changed',{name:x.name}):x.code==='gone'?T('timeline.someone_left_the_elements'):x.code==='text'?T('timeline.the_text_changed'):T('timeline.who_is_in_it_changed')}
+ return x.code==='changed'?T('timeline.changed',{name:x.name}):x.code==='gone'?T('timeline.someone_left_the_elements'):x.code==='text'?T('timeline.the_text_changed'):x.code==='where'?T('timeline.the_place_changed'):T('timeline.who_is_in_it_changed')}
 /* start and end under the monitor: two picture cards that open their choices */
 const LINKI='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>';
 const PENI='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>';

@@ -454,9 +454,12 @@ def resolve(text: str, among: list[Entry]) -> tuple[list[tuple[Entry, str | None
     for name, variant, _ in mentions(text):
         entry = find(Path("."), name, among=among)
         if entry is None:
+            near = close_names(name, among) if among else []
+            spaced = [n for n in near if " " in n and fold(n).startswith(fold(name))]
             problems.append(f"no one called @{name} in the elements"
-                            + (f" (there is {', '.join(close_names(name, among))})"
-                               if among else " (it is empty)"))
+                            + (f" (there is {', '.join(near)})" if among else " (it is empty)")
+                            + (f": a name with spaces is written @[{spaced[0]}]"
+                               if spaced else ""))
             continue
         if variant and variant not in entry.variants and not entry.variants:
             # "@Mira:10pm": no variants at all, so the colon was the text's own.
@@ -602,6 +605,7 @@ def summary(entry: Entry, *, long: bool = False) -> dict[str, Any]:
         if entry.loras:
             out["loras"] = [lo.model_dump() for lo in entry.loras]
         if entry.variants:
-            out["variants"] = {k: {"look": v.look, "pictures": len(v.pictures)}
+            out["variants"] = {k: {"look": v.look, "pictures": len(v.pictures),
+                                   **({"name": v.name} if v.name else {})}
                                for k, v in entry.variants.items()}
     return out
