@@ -1341,9 +1341,25 @@ def _package_remedy(pkg: ModelPackage) -> str:
     if _install_unavailable() is None:
         return (f"It comes with package `{pkg.name}`: ask the person, then call "
                 f'install_package(package="{pkg.name}"), which first lists what it '
-                "downloads. Never download it with install_file or any other way.")
+                "downloads. Never download it with install_file or any other way."
+                + _gated_note(pkg))
     reason = _install_unavailable() or "tell the person, and stop."
-    return f"It comes with package `{pkg.name}`, which arthouse cannot install here: " + reason
+    return (f"It comes with package `{pkg.name}`, which arthouse cannot install here: "
+            + reason + _gated_note(pkg))
+
+
+def _gated_note(pkg: ModelPackage) -> str:
+    """For a package whose files come from gated Hugging Face repositories: the terms the
+    person accepts first, which is the usual reason a pod starts without these files."""
+    if not pkg.gated:
+        return ""
+    pages = " and ".join(f"https://huggingface.co/{repo}" for repo in pkg.gated)
+    return (f" Its files only download for a Hugging Face account that accepted the terms "
+            f"at {pages}: tell the person to open that page signed in with the account of the "
+            "HF_TOKEN that downloads them (the pod's for its setup, arthouse's own for "
+            "install_package) and accept them, since that is the usual reason these files are "
+            "missing (a pod that started without them, or a download refused with HTTP 401 "
+            "or 403).")
 
 
 def _lacks_package_files(pkg: ModelPackage, lacking: dict[str, list[Any]]) -> bool:

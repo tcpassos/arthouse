@@ -129,6 +129,24 @@ def check_url(url: str) -> tuple[str, str]:
     return url, host
 
 
+_HF_FILE = re.compile(r"^/((?:datasets/)?[^/]+/[^/]+)/(?:resolve|blob)/")
+
+
+def gated_refusal(status: int, url: str, with_token: bool) -> str:
+    """What to tell the person when Hugging Face refuses a file of a gated repository:
+    its terms are accepted per account, on the repository's page."""
+    match = _HF_FILE.match(urlsplit(url).path)
+    page = f"https://huggingface.co/{unquote(match.group(1))}" if match else "the repository's page"
+    if not with_token:
+        return (f"Hugging Face refused the download (HTTP {status}): the repository is gated. "
+                f"Set HF_TOKEN in arthouse's environment to a token of an account that "
+                f"accepted its terms at {page}.")
+    return (f"Hugging Face refused the download (HTTP {status}): the repository is gated. "
+            f"Open {page} signed in with the account of HF_TOKEN and accept its terms, then "
+            "try again. A fine-grained token also needs read access to public gated "
+            "repositories.")
+
+
 _CIVITAI_PAGE = re.compile(r"/models/\d+(/[^/]*)?/?$")
 
 
@@ -214,6 +232,8 @@ def _probe(client: httpx.Client, url: str, host: str) -> _Probe:
                 continue
             if r.status_code in (401, 403):
                 env = ALLOWED_HOSTS[host]
+                if r.headers.get("x-error-code") == "GatedRepo":
+                    raise InstallError(gated_refusal(r.status_code, current, bool(_auth(host))))
                 hint = (f" Set {env} in arthouse's environment." if not headers and current == url
                         else "")
                 raise InstallError(f"the host refused the download (HTTP {r.status_code}).{hint}")
