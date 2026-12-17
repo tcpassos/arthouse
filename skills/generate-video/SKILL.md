@@ -94,7 +94,9 @@ Only a package that `get_guide` says makes scenes.
    follows places (`scene_keyframe` says "by its image"); another view is a variant
    with its own image. For a close-up or a framing the picture does not show, give
    the block's `who` the place with `"words": true` (free framing: by its words, the
-   place may vary). Things, and places without an image, come back by their words.
+   place may vary). On some models (Krea 2) a place follows its image only in a
+   picture with a character that has one. Things, and places without an image, come
+   back by their words.
 3. **The editor is on screen** when the result says so: the user reorders, retimes
    and generates there. Say in one sentence what you laid out and how long it takes
    (`estimate_seconds`). Call `render_scene` only when they ask; a result with

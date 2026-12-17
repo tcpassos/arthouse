@@ -162,9 +162,11 @@ def test_the_editor_knows_whether_the_model_follows_a_place(world):  # noqa: F81
     _scene([])
     scene = scenes.load(cfg.data_dir, SID)
     scene.image_model = "anima"
-    assert elements_server.picture_with(scene)["follows_place"] is True
+    told = elements_server.picture_with(scene)
+    assert told["follows_place"] is True and told["place_needs_character"] is False
     scene.image_model = "krea2"
-    assert elements_server.picture_with(scene)["follows_place"] is False
+    told = elements_server.picture_with(scene)
+    assert told["follows_place"] is True and told["place_needs_character"] is True
 
 
 def test_a_name_with_spaces_is_told_how_to_write(world):  # noqa: F811

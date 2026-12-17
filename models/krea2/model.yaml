@@ -364,6 +364,55 @@ controls:
     also:
       - {node: told, into: {class_type: KSampler, input: positive}}
       - {node: untold, into: {class_type: KSampler, input: negative}}
+  character_in_place:
+    # The file and the nodes of `character` with two pictures, in the order the
+    # author trained them: the place first, then who goes into it. The place is the
+    # scene the new picture is laid on (`aligned`), the person a reference set beside
+    # it, as `character` sets its one. Measured on a pod (A40, Turbo fp8, 8 steps,
+    # `wide`): a café and a woman made with Krea 2, over four prompts and two seeds
+    # (sitting, at the counter, walking in, a close-up), keep the room and her face;
+    # the pose and the distance follow the prompt, the camera stays where the
+    # picture was taken ("walking in through the door" leaves the door out of
+    # view). About 104 s and a peak of 14.0 to 14.8 GB, against 95 s and 14.2 to
+    # 14.6 GB for `character` alone. A café and a portrait made with Anima, a café
+    # cropped from 4:3 and one with people in it worked too. The other way round
+    # (the person first) spoils it. `ref_boost` is left at 1 for both: 2 gave
+    # almost the same pictures, and any value but 1 makes the node build an extra
+    # attention bias over the target and both references.
+    folder: loras
+    file: krea2_identity_edit_v1_2_r64.safetensors
+    nodes:
+      lora:
+        class_type: LoraLoaderModelOnly
+        inputs: {model: $model, lora_name: $file, strength_model: 1.0}
+      source:
+        class_type: VAEEncode
+        inputs: {pixels: $image, vae: $vae}
+      told:
+        class_type: Krea2EditGroundedEncode
+        inputs: {clip: $clip, prompt: $prompt, image: $image, image_b: $second_image,
+                 grounding_px: 768, system_prompt: ""}
+      untold:
+        class_type: Krea2EditGroundedEncode
+        inputs: {clip: $clip, prompt: "", image: $image, image_b: $second_image,
+                 grounding_px: 768, system_prompt: ""}
+      patch:
+        class_type: Krea2EditModelPatch
+        inputs:
+          model: [lora, 0]
+          source_latent: [source, 0]
+          vae: $vae
+          source_image: $image
+          source_image_b: $second_image
+          target_latent: $latent
+          ref_boost: 1.0
+          ref_boost_a: 1.0
+          fit_mode: fit
+          ref_position: beside (right of target)
+          ref_position_a: aligned (trained)
+    also:
+      - {node: told, into: {class_type: KSampler, input: positive}}
+      - {node: untold, into: {class_type: KSampler, input: negative}}
   style:
     # Ostris's style reference LoRA for Krea 2 Turbo, through the same two
     # Krea2OstrisEdit nodes as `pose` and `lines`, with the picture itself as the
@@ -394,6 +443,14 @@ controls:
 
 # No `control_pairs`: `depth` with `pose` came out blurred at the strengths each
 # works at alone, and `pose` with `lines` both replace the prompt.
+
+# How the elements of a scene keep their pictures (see `elements`): a place goes in
+# with the character, through `character_in_place`, and by its words when no
+# character of the picture has an image.
+follows:
+  character: {control: character}
+  place: {control: character_in_place}
+  style: {control: style}
 
 # Starter prompts for a chat's empty screen.
 suggestions:
