@@ -314,7 +314,30 @@ async def available() -> list[str] | None:
                             for folder in pkg.file_folders().values()})
     if listed is None:
         return None
-    return [name for name, pkg in known.items() if _is_installed(pkg, listed)]
+    global _last_available
+    _last_available = [name for name, pkg in known.items() if _is_installed(pkg, listed)]
+    return list(_last_available)
+
+
+#: What `available` last found (None before ComfyUI was asked): for what must not ask
+#: ComfyUI, such as a page's read, to tell whether any image model is installed.
+_last_available: list[str] | None = None
+
+
+def forget_available() -> None:
+    """Something was installed: what `available` found is out of date."""
+    global _last_available
+    _last_available = None
+    try:
+        from arthouse import elements_page
+        elements_page._models = None
+    except ImportError:
+        pass
+
+
+def last_available() -> list[str] | None:
+    """The image packages installed when ComfyUI was last asked; None when not known."""
+    return list(_last_available) if _last_available is not None else None
 
 
 async def resolve(name: str | None) -> ModelPackage:
@@ -3322,6 +3345,8 @@ def _install_work(models: list[dict[str, Any]], wanted: list[dict[str, Any]],
         if placed:
             job.step("waiting for ComfyUI to be idle, to restart it")
             job.note(comfyui=nodes_mod.restart(url, headers, cfg.comfyui_restart))
+        # What is installed changed: the next look asks ComfyUI again.
+        forget_available()
 
     return work
 

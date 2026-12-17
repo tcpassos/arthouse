@@ -202,6 +202,7 @@ textarea:focus{border-color:var(--ac);outline:none}
 #ov .wt button{border:0;background:var(--ac);color:#fff;border-radius:8px;padding:7px 16px;font-size:13px;font-weight:600}
 #ov .wt button:disabled{opacity:.4}
 #ov .wt small{font-size:11.5px;opacity:.7}
+#ov .wt .warn{max-width:360px}
 .pop.fi{width:280px}
 .fi .ph{display:flex;gap:12px;align-items:center}
 .fi .big{width:84px;height:84px;border-radius:14px;background:var(--b3) center/cover;flex:none;display:grid;place-items:center;font-size:28px;color:var(--mu);font-weight:600}
@@ -416,7 +417,7 @@ function blockHTML(b,x,px,extra){
   const dr=b.type!=='video'&&drawingOf(b),wait=b.type==='prompt'&&b.pic;
   const title=b.type==='video'?MEDIA[b.m].name:(b.text?short(b.text,60):b.pic?Lg('Sem texto','No text'):(b.type==='image'?Lg('Imagem sem prompt','Image without a prompt'):Lg('Prompt vazio','Empty prompt')));
   const who=(b.who||[]).map(w=>{const c=entryOf(w.id);if(!c)return '';const im=castPic(c,w.variant);return im?`<i style="background-image:url(&quot;${esc(CU(im))}&quot;)"></i>`:`<i>${esc(c.name[0])}</i>`}).join('');
-  const lit=CF?((b.who||[]).some(w=>w.id===CF)?' lit':' dim'):'',stale=!dr&&b.pic&&b.type==='image'&&!!staleSay(b);
+  const lit=CF?((b.who||[]).some(w=>w.id===CF)?' lit':' dim'):'',stale=!dr&&b.pic&&b.type==='image'&&!NOPIC()&&!!staleSay(b);
   const sub=b.type==='video'?`${Lg('Vídeo','Video')}, ${fs(len(b))} s${b.in>0||b.out<MEDIA[b.m].len?Lg(', cortado',', trimmed'):''}`:
    dr?Lg('Desenhando...','Drawing...'):wait?Lg('Sem imagem','No image'):st==='run'?`${Lg('Gerando','Generating')}, ${pct}%`:st==='wait'?Lg('Na fila','Queued'):st==='fail'?Lg('Falhou; gerar de novo','Failed; generate again'):st==='invalid'?Lg('Precisa de imagem inicial','Needs a start image'):st==='none'?`${b.secs} s, ${Lg('ainda sem vídeo','no video yet')}`:st==='stale'?Lg('Mudou, gerar de novo','Changed; generate again'):`${b.secs} s`;
   return `<div class="blk ${b.type}${shown?'':' raw'}${st==='stale'?' stale':''}${S.sel===b.id?' sel':''}${S.drag?'':' anim'}${dr?' drawing':''}${lit}${extra}" style="left:${x}px;width:${px-3}px" data-b="${esc(b.id)}" tabindex="0" role="button" aria-pressed="${S.sel===b.id}" aria-label="${Lg('Bloco','Block')} ${i+1}, ${NAME[b.type]}: ${esc(title)}">
@@ -522,7 +523,7 @@ function monitor(force){
  const {i,off}=at(S.t),b=B[i],st=state(i);
  let src=null,from=0;
  if(b.type==='video'){src=MEDIA[b.m].src;from=b.in}else{const vv=shownTake(b);if(vv)src=vv.url}
- src=okUrl(src)||null;const key=b.id+'|'+(src||'none')+'|'+st+(b.pic&&!src?'|'+[b.type,b.m,drawingOf(b),staleSay(b),LANG].join('|'):'');
+ src=okUrl(src)||null;const key=b.id+'|'+(src||'none')+'|'+st+(b.pic&&!src?'|'+[b.type,b.m,drawingOf(b),staleSay(b),LANG,needsText(b),(SVB(b.id)||{}).picture_error||'',JSON.stringify(SV&&SV.picture_with||null)].join('|'):'');
  if(src){
   if(v.getAttribute('src')!==src)v.setAttribute('src',src);
   const want=Math.min(from+off,Math.max(0,(isFinite(v.duration)?v.duration:from+off+.05)-.05));
@@ -998,7 +999,7 @@ function startEnd(b){
  const prevImg=prev?(prev.type==='video'?thumb(prev.m):prev.type==='image'?MEDIA[prev.m].src:''):'';
  const card=(img,cap,extra,dash)=>`<span class="fc${dash?' dash':''}">${img?`<img src="${U(img)}" alt="">`:''}${extra||''}</span><span class="cap">${cap}</span>`;
  const sCard=st==='elements'&&b.type==='image'?card(MEDIA[b.m].src,Lg('Imagem gerada','Generated image'))
-  :st==='elements'?card('',drawingOf(b)?Lg('Desenhando...','Drawing...'):Lg('Sem imagem','No image'),`<b class="pl">${drawingOf(b)?'<i class="spin"></i>':PENI}</b>`,true)
+  :st==='elements'?card('',drawingOf(b)?Lg('Desenhando...','Drawing...'):NOPIC()?Lg('Escolha uma imagem','Choose an image'):Lg('Sem imagem','No image'),`<b class="pl">${drawingOf(b)?'<i class="spin"></i>':PENI}</b>`,true)
   :st==='img'?card(MEDIA[b.m].src,Lg('Sua imagem','Your image'))
   :st==='prev'?card(prevImg,Lg('Continua','Carries on'),`<b class="tag">${LINKI}</b>`)
   :card('',Lg('Escolher','Choose'),`<b class="pl">${PLUS}</b>`,true);
@@ -1006,7 +1007,7 @@ function startEnd(b){
  const pics=picsOf(b);
  mw.innerHTML=`<div class="se"><button type="button" class="fb" id="fbs" data-w="start" aria-label="${Lg('Início','Start')}"><span class="lab">${Lg('Início','Start')}</span>${sCard}</button>
   <span class="arr2" aria-hidden="true">&rarr;</span><button type="button" class="fb" id="fbe" data-w="end" aria-label="${Lg('Fim','End')}"${MODEL.caps.endFrame?'':' disabled'}><span class="lab">${Lg('Fim','End')}</span>${eCard}</button></div>
-  ${st==='elements'&&(pics.length||drawingOf(b))&&b.type==='image'?`<div class="vrow"><span class="lab">${Lg('Versões','Versions')}</span><div class="vr">${pics.map(g=>`<button type="button" class="ver" data-pic="${esc(g)}" aria-pressed="${g===b.m}" title="${Lg('Usar esta','Use this one')}"><img src="${U((MEDIA[g]||{}).img||(MEDIA[g]||{}).src)}" alt=""></button>`).join('')}<button type="button" class="ver nv" id="pnew"${drawingOf(b)?' disabled':''} title="${Lg('Outra versão, com outra semente','Another version, with another seed')}" aria-label="${Lg('Outra versão','Another version')}">${drawingOf(b)?'<i class="spin"></i>':PLUS}</button></div></div>`:''}`;
+  ${st==='elements'&&(pics.length||drawingOf(b))&&b.type==='image'?`<div class="vrow"><span class="lab">${Lg('Versões','Versions')}</span><div class="vr">${pics.map(g=>`<button type="button" class="ver" data-pic="${esc(g)}" aria-pressed="${g===b.m}" title="${Lg('Usar esta','Use this one')}"><img src="${U((MEDIA[g]||{}).img||(MEDIA[g]||{}).src)}" alt=""></button>`).join('')}<button type="button" class="ver nv" id="pnew"${drawingOf(b)||NOPIC()?' disabled':''} title="${Lg('Outra versão, com outra semente','Another version, with another seed')}" aria-label="${Lg('Outra versão','Another version')}">${drawingOf(b)?'<i class="spin"></i>':PLUS}</button></div></div>`:''}`;
  mw.querySelectorAll('[data-pic]').forEach(x=>x.onclick=()=>{if(x.dataset.pic===b.m)return;save();b.type='image';b.m=x.dataset.pic;draw()});
  const pn=$('pnew');if(pn)pn.onclick=()=>askPicture(b);
  const act2={
@@ -1032,7 +1033,7 @@ function startEnd(b){
   placePop(p,anchor)};
  $('fbs').onclick=e=>{e.stopPropagation();let h='';
   if(canPrev)h+=opt('prev',`<span class="ic">${prevImg?`<img src="${U(prevImg)}" alt="">`:''}<b class="tag">${LINKI}</b></span>`,Lg('Continua do anterior','Carries on from the one before'),st==='prev');
-  h+=opt('elements',castThumb,Lg('Gerar imagem','Generate an image'),st==='elements');
+  if(!NOPIC())h+=opt('elements',castThumb,Lg('Gerar imagem','Generate an image'),st==='elements');
   h+=`<div class="op${st==='img'?' on':''}"><span><b>${Lg('Sua imagem','Your image')}</b></span></div>`+lib('start');
   menu($('fbs'),h)};
  $('fbe').onclick=e=>{e.stopPropagation();if(!MODEL.caps.endFrame)return;let h='';
@@ -1045,17 +1046,21 @@ function startEnd(b){
   r.addEventListener('dragleave',()=>r.classList.remove('over'));
   r.addEventListener('drop',e=>{e.preventDefault();e.stopPropagation();r.classList.remove('over');getDrop(e,mid=>useMedia(mid,{well,id:b.id}))})});
 }
+/* no image model is installed here (as ComfyUI last said): pictures come from the user */
+const NOPIC=()=>!!(SV&&SV.picture_with&&SV.picture_with.none);
 /* the monitor shows a block's start picture while it has no video */
 function pictureOnMonitor(b,ov){
  if(!b||b.type==='video'||!b.pic)return false;
- const dr=drawingOf(b),stale=dr?'':staleSay(b);
+ const dr=drawingOf(b),stale=dr||NOPIC()?'':staleSay(b),pe=dr?'':(SVB(b.id)||{}).picture_error;
+ const failed=pe?`<p class="warn">${esc(Lg('A imagem não saiu: ','The picture failed: ')+pe)}</p>`:'';
  if(b.type!=='image'){const w=SV&&SV.picture_with;
   ov.innerHTML=dr?`<div class="wt"><i class="spin"></i><span>${Lg('Desenhando...','Drawing...')}</span></div><span class="kfl">${Lg('Início','Start')}</span>`
-   :`<div class="wt">${PENI}<span>${Lg('Escreva o que acontece no bloco.','Write what happens in the block.')}</span><button type="button" id="kgo"${needsText(b)?' disabled':''}>${Lg('Gerar imagem','Generate image')}</button>${w?`<small>${esc(w.model)}, ${esc(w.size)}</small>`:''}</div><span class="kfl">${Lg('Início','Start')}</span>`;
+   :NOPIC()?`<div class="wt">${PENI}<span>${Lg('Nenhum modelo de imagem instalado. Escolha uma imagem sua em Início, ou peça no chat para instalar um modelo de imagem.','No image model is installed. Choose an image of yours under Start, or ask in the chat to install an image model.')}</span></div><span class="kfl">${Lg('Início','Start')}</span>`
+   :`<div class="wt">${PENI}<span>${Lg('Escreva o que acontece no bloco.','Write what happens in the block.')}</span><button type="button" id="kgo"${needsText(b)?' disabled':''}>${Lg('Gerar imagem','Generate image')}</button>${w&&w.model?`<small>${esc(w.model)}, ${esc(w.size)}</small>`:''}${failed}</div><span class="kfl">${Lg('Início','Start')}</span>`;
   const g=$('kgo');if(g)g.onclick=e=>{e.stopPropagation();askPicture(b)};
   return true}
  ov.innerHTML=`<img class="still" src="${U(MEDIA[b.m].src)}" alt=""><span class="kfl">${Lg('Início','Start')}</span>`+
-  (dr?`<div class="band dr">${Lg('Desenhando...','Drawing...')}</div>`:stale?`<div class="band">${esc(stale)}<button type="button" id="kup">${Lg('Atualizar imagem','Update image')}</button></div>`:'');
+  (dr?`<div class="band dr">${Lg('Desenhando...','Drawing...')}</div>`:pe?`<div class="band">${esc(Lg('A imagem nova não saiu: ','The new picture failed: ')+pe)}${NOPIC()?'':`<button type="button" id="kup">${Lg('Tentar de novo','Try again')}</button>`}</div>`:stale?`<div class="band">${esc(stale)}<button type="button" id="kup">${Lg('Atualizar imagem','Update image')}</button></div>`:'');
  const up=$('kup');if(up)up.onclick=e=>{e.stopPropagation();askPicture(b)};
  return true}
 /* the panel keeps the monitor's height: what does not fit fades out at the bottom */

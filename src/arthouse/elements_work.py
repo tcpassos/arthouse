@@ -88,6 +88,8 @@ _tries: dict[str, list[dict[str, Any]]] = {}
 _seconds: dict[str, float] = {}
 #: The last portrait of each entry that failed, and why.
 _errors: dict[str, str] = {}
+#: Why, for the page to say in its own words (e.g. "no_image_model").
+_error_codes: dict[str, str] = {}
 _collected = False
 
 
@@ -131,6 +133,7 @@ def ask(items: list[Item]) -> None:
         if mine + len(items) > QUEUE_PER_ENTRY or len(_queue) + len(items) > QUEUE_MAX:
             raise WorkRefused("too many pictures waiting: wait for these", "busy")
         _errors.pop(items[0].entry_id, None)
+        _error_codes.pop(items[0].entry_id, None)
         for item in items:
             _queue.append(item)
             if item.kind == TRY:
@@ -205,6 +208,8 @@ def state(entry_id: str) -> dict[str, Any]:
         out: dict[str, Any] = {"tries": [dict(t) for t in _tries.get(entry_id, [])]}
         if entry_id in _errors:
             out["portrait_error"] = _errors[entry_id]
+            if entry_id in _error_codes:
+                out["portrait_error_code"] = _error_codes[entry_id]
         if cur is not None or waiting:
             doing = cur if cur is not None and cur.kind == PORTRAIT else None
             first = doing or (waiting[0] if waiting else None)
@@ -316,8 +321,9 @@ async def _loop() -> None:
             if not _is_cancelled(item):
                 await _make(item)
         except Exception as exc:
-            logger.exception("elements picture failed")
-            _failed(item, str(exc) or type(exc).__name__)
+            if not isinstance(exc, WorkRefused):
+                logger.exception("elements picture failed")
+            _failed(item, str(exc) or type(exc).__name__, getattr(exc, "code", None))
             lost = True
         finally:
             # Never under `_lock`: what follows takes the entries' lock.
@@ -349,7 +355,8 @@ async def _package(entry: Entry) -> ModelPackage:
     for name in (entry.portrait_model, *follows, entry.made_with, *known):
         if name in known and (installed is None or name in installed):
             return known[name]
-    raise ElementError("no image model is installed here")
+    raise WorkRefused("no image model is installed here: install_package adds one "
+                      "(get_guide lists them)", "no_image_model")
 
 
 async def _make(item: Item) -> None:
@@ -542,7 +549,7 @@ def _set_pending(item: Item, gen_id: str | None) -> None:
             _write_drafts(data_dir, item.entry_id, drafts)
 
 
-def _failed(item: Item, error: str) -> None:
+def _failed(item: Item, error: str, code: str | None = None) -> None:
     with _lock:
         if item.kind == TRY:
             for t in _tries.get(item.entry_id, []):
@@ -550,5 +557,9 @@ def _failed(item: Item, error: str) -> None:
                     t.update(status="failed", error=error)
         else:
             _errors[item.entry_id] = error
+            if code:
+                _error_codes[item.entry_id] = code
+            else:
+                _error_codes.pop(item.entry_id, None)
     if item.kind == PORTRAIT:
         logger.warning("portrait of %s failed: %s", item.entry_id, error)

@@ -1070,6 +1070,13 @@ def _next_step(scene: Scene, out: dict[str, Any], *, editor: bool = True) -> str
             return (f"The start picture of block(s) {', '.join(pending)} is being drawn; "
                     + ("the editor shows it when ready. " if editor else "")
                     + "Tell the user and stop; do not call get_scene again to wait.")
+        if (elements_server.picture_with(scene) or {}).get("none"):
+            return (f"Block(s) {', '.join(pending)} wait for their start picture, and no "
+                    "image model is installed here to make it: the user chooses an image "
+                    "of theirs" + (" in the editor (Start)" if editor else
+                                   " (import_image, then scene_update with it as start)")
+                    + ", or installs an image package (install_package, once they agree "
+                    "to the download).")
         if editor:
             return (f"Block(s) {', '.join(pending)} wait for their start picture: the user "
                     "makes it in the editor (Generate image), or asks you to "

@@ -431,3 +431,25 @@ def test_a_portrait_of_an_entry_with_a_picture_keeps_its_face(world):  # noqa: F
     # A face being rewritten is not held to the old picture.
     work._errors.clear()
     assert not _portrait_of(mira.id, draft={"traits": "blue eyes"}).control
+
+
+def test_a_portrait_with_no_image_model_says_why_with_a_code(world, monkeypatch):  # noqa: F811
+    async def none():
+        return []
+    monkeypatch.setattr(server, "available", none)
+    mira = _mira()
+    _page("portrait", id=mira.id, portraits=1)
+    st = _settle(mira.id)
+    assert st["portrait_error_code"] == "no_image_model"
+    assert "install_package" in st["portrait_error"]
+
+
+def test_with_no_image_model_known_a_portrait_is_refused_at_once(world, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(server, "_last_available", [])
+    mira = _mira()
+    out = _page("portrait", id=mira.id, portraits=1)
+    assert out.is_error and _out(out)["code"] == "no_image_model"
+    created = _out(_page("save", fields={"name": "Nora", "kind": "character"}, portraits=2))
+    assert created["portrait_error"] == "no_image_model"
+    server.forget_available()
+    assert server.last_available() is None
