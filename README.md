@@ -14,9 +14,9 @@ on a cloud GPU.
 
 ## Examples
 
-Every picture and clip here was rendered with arthouse and its packages. The chat
-screenshots are Open WebUI with a local LLM, on the
-[chat image](https://github.com/tcpassos/comfyui-docker/tree/master/chat).
+Every picture and clip here was rendered with arthouse and its packages, on the
+[chat image](https://github.com/tcpassos/comfyui-docker/tree/master/chat). The screenshots
+under "In the chat" are the pages the chat opens, in English.
 
 **Images**
 
@@ -52,13 +52,21 @@ Draw, and the model follows (`sketch`):
 
 ![A rough drawing of two mountains, a sun and a house, and the watercolor landscape rendered from it](docs/sketch.jpg)
 
-| A video player with frame by frame and slow motion (`play_video`) | Seeds or versions side by side (`compare_images`) |
-| --- | --- |
-| <img src="docs/examples/chat-player.jpg" alt="A Wan clip of a mountain sunset in the player, with frame and speed controls" width="420"> | <img src="docs/examples/chat-compare.jpg" alt="Two renders of the blue bird compared with a slider" width="300"> |
+A video player with frame by frame and slow motion (`play_video`):
 
-| The characters and places of your scenes (`elements_studio`) | A scene's blocks on a timeline (`plan_scene`) |
-| --- | --- |
-| <img src="docs/examples/chat-elements.jpg" alt="The Elements page with a café's description, its picture and the button to add a view" width="360"> | <img src="docs/examples/chat-timeline.jpg" alt="The scene editor with who appears, where, what happens, and two blocks on a timeline" width="360"> |
+<img src="docs/examples/chat-player.jpg" alt="A clip of Lia walking into the café in the player, with frame and speed controls" width="760">
+
+Pictures side by side or with a slider (`compare_images`), here the café's main picture and its view from the left:
+
+<img src="docs/examples/chat-compare.jpg" alt="The café's main picture and its view from the left, side by side" width="760">
+
+The characters and places of your scenes (`elements_studio`):
+
+<img src="docs/examples/chat-elements.jpg" alt="The Elements page with a café's description, its picture and the button to add a view" width="760">
+
+A scene's blocks on a timeline (`plan_scene`):
+
+<img src="docs/examples/chat-timeline.jpg" alt="The scene editor with who is in the block, where, what happens, and two blocks on a timeline" width="760">
 
 Ask what the model read, and the chat shows the exact prompt of a render (`get_generation`).
 
