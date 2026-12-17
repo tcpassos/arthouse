@@ -288,6 +288,8 @@
  "timeline.opening_the_scene": "Abrindo a cena...",
  "timeline.pause": "Pausar",
  "timeline.play": "Tocar",
+ "timeline.mute": "Tirar o som",
+ "timeline.unmute": "Ligar o som",
  "timeline.prompt_without_an_image": "Prompt sem imagem",
  "timeline.put_in_the_block": "Pôr no bloco",
  "timeline.queued": "Na fila",

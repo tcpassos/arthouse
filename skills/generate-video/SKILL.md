@@ -97,6 +97,10 @@ Only a package that `get_guide` says makes scenes.
    editor the user puts elements in blocks and makes each start picture from the
    block's text; a new element asked for meanwhile goes in with `elements` and the
    `scene_id`, then `show_scene` brings the editor back below the chat.
+   **A scene with sound** (a package whose guide says so): each block makes its own
+   sound, joined with short crossfades, so the background sound may change where two
+   blocks meet. Keep each line of speech inside one block, and name the steady sound
+   (rain, a room) in every block's text.
 4. **Before you change or discuss a scene**, call `get_scene`: the user may have
    changed it. Change it with `scene_update`, with the `version` you read and all
    the blocks, keeping their ids. Lost the scene? `get_guide` lists recent ones.

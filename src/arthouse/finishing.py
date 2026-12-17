@@ -49,6 +49,10 @@ mcp = srv.mcp
 PKG = "video"
 FINAL_SCALE = 1.5
 FINAL_LONGEST = 1920
+#: At this frame rate or more a video is smooth already: doubling it (LTX's 24 to 48)
+#: shows little and risks the interpolator's ghosts, so it is not offered.
+SMOOTH_FPS = 24
+
 #: Below this the picture is not made larger: only smoother.
 MIN_SCALE = 1.02
 #: A final version still marked as being made this long after it started, with no
@@ -369,8 +373,10 @@ def labels(source: Generation) -> dict[str, list[str]]:
     short = min(w, h) or 0
     fps = round(float(source.fps or 16))
     k = scale_of(w, h)
-    return {"sharper": [f"{short}p", f"{round(short * k)}p"],
-            "smoother": [f"{fps} fps", f"{fps * 2} fps"]}
+    out = {"sharper": [f"{short}p", f"{round(short * k)}p"]}
+    if fps < SMOOTH_FPS:
+        out["smoother"] = [f"{fps} fps", f"{fps * 2} fps"]
+    return out
 
 
 def planned(short: int | None, fps: float, seconds: float) -> dict[str, Any]:
@@ -386,7 +392,8 @@ def planned(short: int | None, fps: float, seconds: float) -> dict[str, Any]:
         sharper = [f"{short}p", f"{round(short * k)}p"] if k > MIN_SCALE else None
     else:
         sharper = ["1x", f"{FINAL_SCALE:g}x"]
-    out_labels = {"smoother": [f"{fps_n} fps", f"{fps_n * 2} fps"]}
+    out_labels = ({"smoother": [f"{fps_n} fps", f"{fps_n * 2} fps"]}
+                  if fps_n < SMOOTH_FPS else {})
     if sharper:
         out_labels["sharper"] = sharper
     pkg = tools()
@@ -398,7 +405,7 @@ def planned(short: int | None, fps: float, seconds: float) -> dict[str, Any]:
     def took(op: str) -> float:
         return scene_server._typical_seconds(PKG, op, float(seconds or 5.0), history=False)
 
-    rates = {"smoother": round(took("interpolate"))}
+    rates = {"smoother": round(took("interpolate"))} if "smoother" in out_labels else {}
     if sharper:
         # Which upscaler is not known before the video exists: the slower one.
         rates["sharper"] = round(max(took(op) for op in UPSCALERS.values()))
@@ -426,6 +433,9 @@ def problem(source: Generation | None, want: dict[str, bool] | None = None) -> s
     if want is not None:
         if want.get("sharper") and not _can_be_sharper(source):
             return "it is as large as it gets already"
+        if want.get("smoother") and not _made(source).get("smoother") \
+                and round(float(source.fps or 16)) >= SMOOTH_FPS:
+            return f"it is smooth already ({round(float(source.fps or 16))} fps)"
         if not cost(source, want):
             return "it is so already"
     return None
@@ -459,7 +469,8 @@ def state(source: Generation | None, *, for_page: bool = False) -> dict[str, Any
     if problem(source) is None:
         rates = {k: round(cost(source, {**made, k: True}))
                  for k in QUALITIES
-                 if not made.get(k) and (k != "sharper" or _can_be_sharper(source))}
+                 if not made.get(k) and (k != "sharper" or _can_be_sharper(source))
+                 and (k != "smoother" or round(float(source.fps or 16)) < SMOOTH_FPS)}
         if rates:
             out["improve_seconds"] = rates
     return out
@@ -676,8 +687,10 @@ async def _upscale(source_id: str, pkg: ModelPackage, source: Generation,
     if len(larger) == 1:
         return larger[0], look, note
     out = cfg.images_dir / f"{gen_mod.new_generation_id()}.mp4"
+    # The pieces are one video cut on whole frames: its own sound goes back whole,
+    # with no fade at the joins.
     await asyncio.to_thread(montage.join, [montage.Part(Path(g.images[0])) for g in larger],
-                            out, fps=fps)
+                            out, fps=fps, sound_from=path)
     up = _register(out, source, PIECE)
     made.append(up)
     return up, look, note
@@ -902,7 +915,7 @@ def _question(source: Generation, want: dict[str, bool]) -> tuple[str, dict[str,
             f"{want.get('look') or REALISTIC}:{entry(source.id).get('at', 0)}")
     minutes = max(1, round(cost(source, want) / 60))
     names = labels(source)
-    to = " and ".join(names[k][1 if want.get(k) else 0] for k in QUALITIES)
+    to = " and ".join(names[k][1 if want.get(k) else 0] for k in QUALITIES if k in names)
     verdict = asking.Verdict(final=True, reasons=[f"improving it to {to} takes about {minutes} min"])
     return what, asking.asked_of(what, verdict), to, minutes
 

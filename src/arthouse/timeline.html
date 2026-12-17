@@ -36,6 +36,8 @@ button{cursor:pointer}
 .tc .tm{font-size:12px;color:var(--mu);font-variant-numeric:tabular-nums}
 .play svg{pointer-events:none}
 .play{border:0;width:36px;height:36px;border-radius:50%;background:var(--tx);color:var(--b1);display:grid;place-items:center}
+.snd{border:0;width:30px;height:30px;border-radius:50%;background:transparent;color:var(--mu);display:grid;place-items:center}
+.snd:hover{color:var(--tx)}.snd[hidden]{display:none}
 
 .ins{background:var(--b2);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px;height:300px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;user-select:text}
 .ins>*{flex:none}
@@ -278,7 +280,7 @@ body{margin:0;background:transparent;color:var(--ink);font:15px/1.55 system-ui,-
 <div class="cast" id="cast" hidden></div>
 <div class="top">
 <div class="mon"><div class="scr" id="scr"><video id="mv" playsinline muted preload="auto"></video><div id="ov"></div></div>
-<div class="tc"><button class="play" id="play" type="button" aria-label="Play"></button><span class="tm" id="tm"></span></div><div class="mw" id="mw"></div></div>
+<div class="tc"><button class="play" id="play" type="button" aria-label="Play"></button><button class="snd" id="snd" type="button" hidden></button><span class="tm" id="tm"></span></div><div class="mw" id="mw"></div></div>
 <div class="ins" id="ins"></div>
 </div>
 <div class="tl" id="tl">
@@ -299,7 +301,7 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const okUrl=u=>{u=String(u||'');return /^(https?:|blob:|data:(image|video)\/)/i.test(u)||/^\/(?![\/\\])/.test(u)?u:''};
 const U=u=>esc(okUrl(u));
 const CU=u=>okUrl(u).replace(/["'()\\\s<>]/g,c=>'%'+c.charCodeAt(0).toString(16).padStart(2,'0'));
-let MODEL={label:'',size:'',fps:16,maxSecs:5,caps:{endFrame:true,loop:true,cont:true,text:false,pace:{},motions:[],endMatch:false,rates:{}},motion:null};
+let MODEL={label:'',size:'',fps:16,maxSecs:5,caps:{endFrame:true,loop:true,cont:true,text:false,audio:false,pace:{},motions:[],endMatch:false,rates:{}},motion:null};
 let FPS=16,MAXG=5;const GAP=12;
 const COL={video:'var(--cv)',prompt:'var(--cp)',image:'var(--ci)'};
 /* words: Portuguese when the chat is in Portuguese, English otherwise */
@@ -531,6 +533,14 @@ function remove(id){const i=B.findIndex(b=>b.id===id);if(i<0)return;const gone=B
 
 /* monitor */
 let lastShown='';
+/* A model with sound: the blocks play one after another, muted (their sounds are not
+   yet joined), and once the scene is joined and unchanged, the monitor plays the joined
+   video itself, with its sound, from the press of Play. */
+let SOUND=true;
+const joinedUrl=()=>MODEL.caps.audio&&SV&&SV.result&&SV.result.current&&!dirty()?okUrl(SV.result.url)||null:null;
+const SPK=on=>`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/>${on?'<path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>':'<path d="m16 9 5 6M21 9l-5 6"/>'}</svg>`;
+function soundButton(on){const b=$('snd');if(!b)return;b.hidden=!on;if(!on)return;
+ if(b.dataset.on!==String(SOUND)){b.dataset.on=String(SOUND);b.innerHTML=SPK(SOUND);b.setAttribute('aria-label',SOUND?T('timeline.mute'):T('timeline.unmute'));b.title=b.getAttribute('aria-label')}}
 function monitor(force){
  const v=$('mv'),ov=$('ov');
  $('tm').textContent=`${fs(S.t)} s ${T('timeline.of')} ${fs(total())} s`;
@@ -539,16 +549,21 @@ function monitor(force){
   $('play').innerHTML=S.playing?'<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>':'<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
   $('play').setAttribute('aria-label',S.playing?T('timeline.pause'):T('timeline.play'));}
  if(!B.length){v.style.visibility='hidden';ov.innerHTML=`<div class="card">${T('timeline.nothing_on_the_timeline')}</div>`;lastShown='';return}
- const {i,off}=at(S.t),b=B[i],st=state(i);
- let src=null,from=0;
- if(b.type==='video'){src=MEDIA[b.m].src;from=b.in}else{const vv=shownTake(b);if(vv)src=vv.url}
- src=okUrl(src)||null;const key=b.id+'|'+(src||'none')+'|'+st+(b.pic&&!src?'|'+[b.type,b.m,drawingOf(b),staleSay(b),LANG,needsText(b),(SVB(b.id)||{}).picture_error||'',JSON.stringify(SV&&SV.picture_with||null)].join('|'):'');
+ const joined=joinedUrl();soundButton(!!joined);
+ const {i,off:blockOff}=at(S.t),b=B[i],st=state(i);
+ let src=null,from=0,off=blockOff;
+ // The joined video is a little longer or shorter than the blocks add up to (frames
+ // left out at seams, 121 frames for 5 s): its time follows the page's in proportion.
+ if(joined){src=joined;off=isFinite(v.duration)&&v.duration>0&&total()>0&&v.getAttribute('src')===joined?S.t*v.duration/total():S.t}
+ else if(b.type==='video'){src=MEDIA[b.m].src;from=b.in}else{const vv=shownTake(b);if(vv)src=vv.url}
+ src=okUrl(src)||null;v.muted=!(joined&&SOUND);const key=b.id+'|'+(src||'none')+'|'+st+(b.pic&&!src?'|'+[b.type,b.m,drawingOf(b),staleSay(b),LANG,needsText(b),(SVB(b.id)||{}).picture_error||'',JSON.stringify(SV&&SV.picture_with||null)].join('|'):'');
  if(src){
   if(v.getAttribute('src')!==src)v.setAttribute('src',src);
   const want=Math.min(from+off,Math.max(0,(isFinite(v.duration)?v.duration:from+off+.05)-.05));
   if(force||Math.abs(v.currentTime-want)>(S.playing?.35:.03))try{v.currentTime=want}catch(e){}
   v.style.visibility='visible';if(key!==lastShown)ov.innerHTML='';
-  if(S.playing&&v.paused&&!v.ended)v.play().catch(()=>{});if(!S.playing&&!v.paused)v.pause();
+  // Sound without a click is refused: then it plays muted, and the speaker shows it.
+  if(S.playing&&v.paused&&!v.ended)v.play().catch(()=>{if(!v.muted){v.muted=true;SOUND=false;soundButton(!!joined);v.play().catch(()=>{})}});if(!S.playing&&!v.paused)v.pause();
  } else {
   v.pause();v.style.visibility='hidden';
   if(key!==lastShown&&!pictureOnMonitor(b,ov))ov.innerHTML=b.type==='image'?`<img class="still" src="${U(MEDIA[b.m].src)}" alt=""><div class="card on"><b>${st==='run'?T('timeline.generating'):T('timeline.no_video_yet')}</b>${esc(short(b.text,90))}</div>`:`<div class="card"><b>${st==='run'?T('timeline.generating'):T('timeline.no_video_yet')}</b>${esc(short(b.text,90))}</div>`;
@@ -557,8 +572,9 @@ function monitor(force){
 }
 let raf=0,last=0;
 function tick(ts){if(!S.playing)return;S.t+=(ts-last)/1000;last=ts;if(S.t>=total()){S.t=0}monitor();raf=requestAnimationFrame(tick)}
+function toggleSound(){SOUND=!SOUND;monitor()}
 function togglePlay(){if(!B.length)return;S.playing=!S.playing;if(S.playing){if(S.t>=total()-.05)S.t=0;last=performance.now();raf=requestAnimationFrame(tick)}else cancelAnimationFrame(raf);monitor(true)}
-$('play').onclick=togglePlay;$('scr').addEventListener('click',togglePlay);
+$('play').onclick=togglePlay;$('snd').onclick=toggleSound;$('scr').addEventListener('click',togglePlay);
 function seek(t){S.t=t;monitor(true)}
 
 /* footer */
@@ -680,7 +696,7 @@ function apply(v,replace){
  SV=v;if(replace||!wasDirty){SCENE.version=v.version;SCENE.told=false}
  if(v.tell)setTimeout(()=>tellDone(v),0);
  const c=v.caps||{};MODEL={label:c.label||v.model,size:c.size_param&&v.size?`${c.size_param==='resolution'?v.size+'p':v.size}`:'',fps:c.fps||16,maxSecs:c.max_seconds||5,
-  caps:{endFrame:!!c.end_frame,loop:!!c.loop,cont:!!c.continue,text:!!c.text_start,pace:c.pace||{},motions:c.motions||[],endMatch:!!c.end_match,rates:c.rates||{}},
+  caps:{endFrame:!!c.end_frame,loop:!!c.loop,cont:!!c.continue,text:!!c.text_start,audio:!!c.audio,pace:c.pace||{},motions:c.motions||[],endMatch:!!c.end_match,rates:c.rates||{}},
   motion:v.pace_default||null};
  FPS=MODEL.fps;MAXG=MODEL.maxSecs;
  for(const [id,m] of Object.entries(v.media||{}))MEDIA[id]=toMedia(m);

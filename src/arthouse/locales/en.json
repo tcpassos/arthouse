@@ -288,6 +288,8 @@
  "timeline.opening_the_scene": "Opening the scene...",
  "timeline.pause": "Pause",
  "timeline.play": "Play",
+ "timeline.mute": "Mute",
+ "timeline.unmute": "Sound on",
  "timeline.prompt_without_an_image": "Prompt without an image",
  "timeline.put_in_the_block": "Put in the block",
  "timeline.queued": "Queued",

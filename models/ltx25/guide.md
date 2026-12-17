@@ -15,9 +15,8 @@
   and returns the whole video, `add_seconds` longer (up to 30 s and 1664 px in;
   a silent video gets sound only where it grows). Run it again for more. The
   picture continues smoothly, but the new sound does not follow the old one: it
-  can come in louder or different, with a short pause where they meet. Naming the
-  sound that is already there may help (not measured); warn the person when the
-  sound matters (speech that has to go on, music).
+  can come in louder or different, with a short pause where they meet. Warn the
+  person when the sound matters (speech that has to go on, music).
 
 Each makes up to 10 seconds, picture and sound together. Show the person each clip
 before going on. A result that comes back "running" is collected with
@@ -29,6 +28,10 @@ file with its LoRA takes 3.5 to 4 minutes for 5 seconds.
 The clip keeps the first image's proportions; `megapixels` sets its size (0.9 by
 default, about 1280x720). `extend` keeps the video's size. `video.interpolate`
 keeps the sound.
+
+## Scenes
+In a scene each block keeps its own sound, crossfaded into the next: keep each line of
+speech inside one block. No "smoother" here: the clips are 24 fps already.
 
 ## The prompt
 One paragraph in plain English, in the order things happen, as a shot list would

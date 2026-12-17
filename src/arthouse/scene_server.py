@@ -1894,6 +1894,10 @@ async def _submit(scene_id: str, bid: str) -> tuple[Generation | None, str | Non
             inputs[key] = int(secs) if float(secs).is_integer() else secs
     if tl.size_param and tl.size_param in spec and scene.size is not None:
         inputs[tl.size_param] = scene.size
+    if p["start"] == "text" and "aspect" in spec:
+        shape = _aspect_for(scene, spec["aspect"].allowed or [])
+        if shape is not None:
+            inputs["aspect"] = shape
     if p["start"] == "image":
         inputs["image"] = b.start
     elif p["start"] == "continue":
@@ -1903,6 +1907,9 @@ async def _submit(scene_id: str, bid: str) -> tuple[Generation | None, str | Non
             raise SceneError(f"the block before ({prev.id}) has no video yet: generate it first")
         source = await asyncio.to_thread(_clip_of_block, prev, prev_take, tl.fps)
         if "video" in spec:
+            if tl.carries == "last_frames":
+                # Only its last frames guide: the rest would be decoded for nothing.
+                source = await asyncio.to_thread(_tail_of, source, TAIL_SECONDS)
             inputs["video"] = source.id
         else:  # continues from the last frame, and ends at an image
             inputs["image"] = (await asyncio.to_thread(_frame_of, source, last=True)).id
@@ -1978,6 +1985,33 @@ async def _start_workflow(pkg: ModelPackage, name: str, inputs: dict[str, Any]) 
         raise _Lacking(" ".join(srv._lacking_lines(pkg, f"{pkg.name}.{name}", lacking)))
     return await workflow_mod.start(client, pkg, name, cfg.generations_dir,
                                     values=values, media=media, notes=notes)
+
+
+def _ratio(text: str) -> float | None:
+    """The width over height of "16:9" or "16:9 (Widescreen)"; None for anything else."""
+    head = str(text).split(" ", 1)[0]
+    try:
+        w, h = (float(x) for x in head.split(":"))
+    except ValueError:
+        return None
+    return w / h if w > 0 and h > 0 else None
+
+
+def _aspect_for(scene: Scene, allowed: list[Any]) -> Any:
+    """The value of an operation's `aspect` nearest the scene's shape (its `aspect`,
+    else its first start picture), so a block made from the prompt alone is not cut at
+    the join. None when the scene's shape is not known."""
+    want = _ratio(scene.aspect) if scene.aspect else None
+    if want is None:
+        for b in scene.blocks:
+            gen = _gen(b.start) if b.kind == "gen" and b.start else None
+            if gen is not None and gen.width and gen.height:
+                want = gen.width / gen.height
+                break
+    if want is None:
+        return None
+    scored = [(abs(math.log(r / want)), v) for v in allowed if (r := _ratio(v))]
+    return min(scored, key=lambda x: x[0])[1] if scored else None
 
 
 class _Lacking(SceneError):
@@ -2059,7 +2093,7 @@ def _take_of(scene_id: str, bid: str, gen: Generation, sig: str | None) -> scene
         current = next((p["sig"] for b, p in zip(scene.blocks, pl) if b.id == bid), None)
     return scenes.Take(generation_id=gen.id, clip=str(clip_path), clip_id=clip.id,
                        sig=sig or current or "", seed=gen.seed, workflow=gen.workflow,
-                       blend=blend if source_id else None,
+                       blend=blend if source_id else None, first_frame=first,
                        frames=clip.duration_seconds and round(clip.duration_seconds * (clip.fps or 16)) or 0)
 
 
@@ -2112,6 +2146,25 @@ def _clip_of_block(block: scenes.Block, take: scenes.Take | None, fps: float) ->
         montage.cut(Path(source.images[0]), out, start=block.cut_in, end=block.cut_out, fps=fps)
     return _register(out, operation=CLIP, model=source.model, source=source,
                      gen_id=f"{source.id}-c{tag.replace('.', 'p')}")
+
+
+#: What a continuation that is guided by the last frames is sent of the clip before.
+TAIL_SECONDS = 2.0
+
+
+def _tail_of(source: Generation, seconds: float) -> Generation:
+    """The last `seconds` of a video, with its sound, as a generation (the video itself
+    when it is no longer)."""
+    path = Path(source.images[0])
+    _, _, fps, frames = montage.info(path)
+    first = max(0, frames - round(seconds * (fps or 24.0)))
+    if first == 0:
+        return source
+    out = path.with_name(f"{source.id}_tail{first}.mp4")
+    if not out.exists():
+        montage.cut(path, out, first_frame=first)
+    return _register(out, operation=CLIP, model=source.model, source=source,
+                     gen_id=f"{source.id}-t{first}")
 
 
 def _frame_of(source: Generation, *, at: float | None = None, last: bool = False) -> Generation:
@@ -2184,6 +2237,7 @@ def _join(scene_id: str) -> None:
             nxt_plan = pl[i + 1] if i + 1 < len(pl) else None
             nxt = scene.blocks[i + 1] if i + 1 < len(pl) else None
             drop, toward = 0, None
+            cut_after = nxt is not None and not nxt.joined
             if nxt is not None and nxt.joined and nxt.kind == "gen" and nxt_plan:
                 if nxt_plan.get("start") == "continue":
                     drop = nxt_plan["trim_before"] or (1 if nxt_plan["op"] == tl.ops.image_end else 0)
@@ -2203,16 +2257,18 @@ def _join(scene_id: str) -> None:
                 if source is None:
                     raise SceneError(f"the video of block {i + 1} is gone")
                 parts.append(montage.Part(Path(source.images[0]), start=b.cut_in, end=b.cut_out,
-                                          drop_end=drop, toward=toward))
+                                          drop_end=drop, toward=toward, cut_after=cut_after))
             else:
                 take = scenes.current_take(scene, b.id, p["sig"])
                 if take is None:
                     raise SceneError(f"block {i + 1} has no video")
-                parts.append(montage.Part(Path(take.clip), drop_end=drop, toward=toward))
+                parts.append(_take_part(take, tl.fps, drop=drop, toward=toward,
+                                        cut_after=cut_after))
         size = _scene_size(parts, [b.kind == "gen" for b in scene.blocks])
         gen_id = gen_mod.new_generation_id()
         out = cfg.images_dir / f"{gen_id}.mp4"
-        montage.join(parts, out, fps=tl.fps, size=size)
+        # A silent model's scene stays silent, whatever sound a dropped video has.
+        montage.join(parts, out, fps=tl.fps, size=size, sound=tl.audio)
         result = _register(out, operation=SCENE, model=scene.model, prompt=scene.title)
         # Its scene, so how it looks can be found again (finishing.look_of).
         result.params[finishing.SCENE_PARAM] = scene.id
@@ -2235,6 +2291,22 @@ def _join(scene_id: str) -> None:
             scene.improve_after = False  # a later join is a new press, not this one
             scene.tell_armed = False
         scenes.save(cfg.data_dir, scene)
+
+
+def _take_part(take: scenes.Take, fps: float, **kw: Any) -> montage.Part:
+    """A take as a part of the joined video: the workflow's own file from where the
+    take's clip starts (its sound encoded once more only), else the clip."""
+    gen = _gen(take.generation_id) if take.first_frame else None
+    if gen is not None and gen.images and Path(gen.images[0]).exists():
+        own = gen.fps or fps
+        if abs(own - fps) < 0.01:
+            # Frame n is n frames after the file's first (whose time may not be 0).
+            start = montage.first_time(Path(gen.images[0])) + take.first_frame / fps
+            return montage.Part(Path(gen.images[0]), start=start,
+                                drop_end=kw["drop"], toward=kw["toward"],
+                                cut_after=kw["cut_after"])
+    return montage.Part(Path(take.clip), drop_end=kw["drop"], toward=kw["toward"],
+                        cut_after=kw["cut_after"])
 
 
 def _scene_size(parts: list[montage.Part], generated: list[bool]) -> tuple[int, int]:
