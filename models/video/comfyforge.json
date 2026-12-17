@@ -18,6 +18,11 @@
     {
       "category": "vae",
       "url": "https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/vae/seedvr2_ema_vae_fp16.safetensors"
+    },
+    {
+      "category": "upscale_models",
+      "url": "https://huggingface.co/Kim2091/2x-AnimeSharpV4/resolve/main/2x-AnimeSharpV4_RCAN.safetensors",
+      "optional": true
     }
   ],
   "workflows": []

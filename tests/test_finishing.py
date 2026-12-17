@@ -56,6 +56,11 @@ def video_pkg(comfy, monkeypatch):  # noqa: F811
     monkeypatch.setattr(finishing, "_wait", wait)
     monkeypatch.setattr(finishing, "_cancel", cancel)
     monkeypatch.setattr(finishing, "tools", lambda: object())
+
+    async def lacks(pkg, name):
+        return None
+
+    monkeypatch.setattr(finishing, "_lacks", lacks)
     monkeypatch.setattr(finishing, "limit", lambda pkg, op: 1.0 if op == "upscale" else 60.0)
     return calls
 
@@ -140,7 +145,7 @@ async def test_each_quality_on_its_own_and_one_on_top_of_the_other(video_pkg):
     # Sharper later: made from the video as generated, then smoother again on top.
     video_pkg.clear()
     want = finishing.wanted(_gen(video), sharper=True)
-    assert want == BOTH
+    assert want == {**BOTH, "look": "realistic"}
     finishing.start_final(_gen(video), want)
     found = await _done(video)
     assert [n for n, _ in video_pkg] == ["upscale", "interpolate"]
@@ -327,6 +332,158 @@ def test_a_run_of_a_process_that_is_gone_is_lost_soon():
     assert finishing._running(os.getpid()) and not finishing._running(None)
 
 
+# --- the anime upscaler -------------------------------------------------------------
+
+@pytest.fixture
+def anima_is_anime(monkeypatch):
+    """`anima` (the package of the test images) stands for a package marked anime."""
+    monkeypatch.setattr(finishing, "_anime_package", lambda name: name == "anima")
+
+
+def _upload(model: str = "", source_id: str | None = None) -> str:
+    cfg = server.settings()
+    gen_id = gen_mod.new_generation_id()
+    gen_mod.save_generation(cfg.generations_dir, gen_mod.Generation(
+        id=gen_id, model=model, status="done", prompt_id="", prompt="", seed=0, size="",
+        width=64, height=48, images=[str(cfg.images_dir / f"{gen_id}.mp4")], source_id=source_id))
+    return gen_id
+
+
+@pytest.mark.asyncio
+async def test_a_video_from_an_anime_picture_looks_anime_all_the_way_down(video_pkg,
+                                                                         anima_is_anime):
+    sid, joined = await _scene()
+    scene = scenes.load(server.settings().data_dir, sid)
+    # The joined video has no source: its scene says what it is made from.
+    assert _gen(joined).source_id is None and finishing.look_of(_gen(joined)) == "anime"
+    assert finishing.scene_look(scene) == "anime"
+    clip = scene.takes[scene.blocks[1].id][0].clip_id
+    assert finishing.look_of(_gen(clip)) == "anime"
+    # An uploaded video, and a video made from it, have nothing anime up their chain.
+    upload = _upload()
+    assert finishing.look_of(_gen(upload)) == "realistic"
+    assert finishing.look_of(_gen(_upload("clips", upload))) == "realistic"
+
+
+def test_a_chain_that_loops_ends(comfy, anima_is_anime):  # noqa: F811
+    a, b = _upload(), _upload()
+    for gen_id, source in ((a, b), (b, a)):
+        gen = _gen(gen_id)
+        gen.source_id = source
+        gen_mod.save_generation(server.settings().generations_dir, gen)
+    assert finishing.look_of(_gen(a)) == "realistic"
+
+
+@pytest.mark.asyncio
+async def test_an_anime_scene_is_made_larger_by_the_anime_upscaler(video_pkg, anima_is_anime):
+    sid, video = await _scene(1)
+    await scene_server.scene_edit(sid, quality={"sharper": True, "smoother": True},
+                                  action="improve")
+    found = await _done(video)
+    assert [n for n, _ in video_pkg] == ["upscale_anime", "interpolate"]
+    # The anime upscaler takes no seed (an input it lacks would be refused).
+    assert "seed" not in video_pkg[0][1]
+    assert found["made_look"] == "anime" and found["want"]["look"] == "anime"
+    # Asked again as realistic: the larger picture is made again, smoother on top.
+    gen = _gen(video)
+    assert finishing.wanted(gen, look="anime") == {**BOTH, "look": "anime"}
+    want = finishing.wanted(gen, look="realistic")
+    assert want == {**BOTH, "look": "realistic"} and finishing.cost(gen, want) > 0
+    video_pkg.clear()
+    finishing.start_final(gen, want)
+    found = await _done(video)
+    assert [n for n, _ in video_pkg] == ["upscale", "interpolate"]
+    assert "seed" in video_pkg[0][1] and found["made_look"] == "realistic"
+
+
+@pytest.mark.asyncio
+async def test_without_the_anime_file_it_is_made_with_seedvr2_and_told(video_pkg,
+                                                                      anima_is_anime,
+                                                                      monkeypatch):
+    _, video = await _scene(1)
+
+    async def lacking(pkg, name):
+        return "the file x is not installed"
+
+    monkeypatch.setattr(finishing, "_lacks", lacking)
+    finishing.start_final(_gen(video), finishing.wanted(_gen(video), sharper=True))
+    found = await _done(video)
+    assert [n for n, _ in video_pkg] == ["upscale"] and found["made_look"] == "realistic"
+    assert "not installed" in finishing.state(_gen(video))["improve_note"]
+    # It answers the anime ask: asked again, it is so already; smoother is made alone.
+    gen = _gen(video)
+    assert finishing.problem(gen, finishing.wanted(gen, sharper=True)) == "it is so already"
+    video_pkg.clear()
+    finishing.start_final(gen, finishing.wanted(gen, smoother=True))
+    found = await _done(video)
+    assert [n for n, _ in video_pkg] == ["interpolate"]
+    assert found["made_look"] == "realistic" and found["made_for"] == "anime"
+
+
+@pytest.mark.asyncio
+async def test_the_chat_names_the_look_and_refuses_an_unknown_one(video_pkg, anima_is_anime,
+                                                                 monkeypatch):
+    _, video = await _scene(1)
+    monkeypatch.setattr(server, "_request_headers",
+                        lambda ctx: {"x-arthouse-chat-id": "c", "x-arthouse-user-message-id": "m"})
+    out = _out(await finishing.improve_video(video, sharper=True))
+    assert "redrawn as anime" in out["ask_user"]
+    out = await finishing.improve_video(video, sharper=True, look="cartoon")
+    assert out.is_error and "anime or realistic" in _out(out)["error"]
+
+
+def test_the_anime_upscaler_is_a_final_step_of_the_video_package():
+    pkg = load_package(Path(__file__).parents[1] / "models" / "video")
+    assert "upscale_anime" in pkg.draft.final
+    assert finishing.limit(pkg, "upscale_anime") == 15.0
+    assert set(workflow_mod.inputs_of(pkg, "upscale_anime")) == {"video", "scale"}
+    assert finishing.upscaler(pkg, "anime") == "upscale_anime"
+    assert finishing.upscaler(pkg, "realistic") == finishing.upscaler(pkg, None) == "upscale"
+    anima = load_package(Path(__file__).parents[1] / "models" / "anima")
+    assert anima.look == "anime"
+
+
+@pytest.mark.asyncio
+async def test_a_video_made_larger_before_looks_counts_for_either(video_pkg, anima_is_anime):
+    sid, video = await _scene(1)
+    finishing.start_final(_gen(video), {"sharper": True, "smoother": False, "look": "realistic"})
+    await _done(video)
+    # As an entry written before this change: no look kept.
+    finishing._update(video, made_look=None, made_for=None)
+    video_pkg.clear()
+    await scene_server.scene_edit(sid, quality={"sharper": True, "smoother": True},
+                                  action="improve")
+    await _done(video)
+    assert [n for n, _ in video_pkg] == ["interpolate"]
+
+
+@pytest.mark.asyncio
+async def test_an_older_joined_video_still_finds_its_scene(video_pkg, anima_is_anime):
+    sid, joined = await _scene()
+    assert _gen(joined).params[finishing.SCENE_PARAM] == sid
+    scene = scenes.load(server.settings().data_dir, sid)
+    scene.result_id = None  # joined again since
+    scenes.save(server.settings().data_dir, scene)
+    assert finishing.look_of(_gen(joined)) == "anime"
+
+
+def test_text_in_the_params_is_not_taken_for_a_generation(comfy, anima_is_anime):  # noqa: F811
+    gen_id = _upload()
+    gen = _gen(gen_id)
+    gen.params = {"prompt": "a" * 300, "odd": "x\x00y", "files": ["b" * 400]}
+    gen_mod.save_generation(server.settings().generations_dir, gen)
+    assert finishing.look_of(_gen(gen_id)) == "realistic"
+
+
+@pytest.mark.asyncio
+async def test_a_look_alone_asks_for_a_larger_picture(video_pkg, anima_is_anime, monkeypatch):
+    _, video = await _scene(1)
+    monkeypatch.setattr(server, "_request_headers",
+                        lambda ctx: {"x-arthouse-chat-id": "c", "x-arthouse-user-message-id": "m"})
+    out = _out(await finishing.improve_video(video, look="realistic"))
+    assert out["status"] == "needs_yes" and "redrawn as realistic" in out["ask_user"]
+
+
 @pytest.mark.asyncio
 async def test_a_quality_this_comfyui_cannot_make_is_said_before_promising(video_pkg,
                                                                           monkeypatch):
@@ -506,3 +663,22 @@ async def test_get_scene_showing_the_video_is_the_telling(video_pkg):
     sid, video = await _scene()
     view = _out(await scene_server.get_scene(sid))
     assert "play_video" in view["next"] and "tell" not in _page_view(sid)
+
+
+@pytest.mark.asyncio
+async def test_a_missing_anime_upscaler_is_not_told_as_missing(video_pkg, anima_is_anime,
+                                                              monkeypatch):
+    monkeypatch.setattr(server, "_lacks_package_files", lambda pkg, lacking: False)
+    _, video = await _scene(1)
+    want = finishing.wanted(_gen(video), sharper=True)
+    assert want["look"] == "anime"
+    states = {"video.upscale_anime": {"missing": ["x"]}, "video.upscale": None,
+              "video.interpolate": None}
+    # SeedVR2 makes it instead (with a note), so nothing is lacking.
+    assert await finishing.lacking(_gen(video), want, states) is None
+    # A package from before it (no such workflow): SeedVR2 is what is checked.
+    assert await finishing.lacking(_gen(video), want, {"video.interpolate": None,
+                                                       "video.upscale": None}) is None
+    short = await finishing.lacking(_gen(video), want, {"video.interpolate": None,
+                                                        "video.upscale": {"missing": ["y"]}})
+    assert short is not None and "sharper picture" in short["error"]

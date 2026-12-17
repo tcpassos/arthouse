@@ -47,7 +47,7 @@ CLIP, FRAME, SCENE = "clip", "frame", "scene"
 #: Seconds one wait on ComfyUI lasts inside the job, between looks at "stop".
 WAIT_STEP = 20.0
 #: What a block takes when nothing has run yet to compare with (A40, 640 px, 5 s).
-TYPICAL = {"upscale": 150.0, "interpolate": 35.0,
+TYPICAL = {"upscale": 150.0, "upscale_anime": 180.0, "interpolate": 35.0,
            "first_last": 246.0, "image_to_video": 165.0, "loop": 164.0, "extend_svi": 130.0,
            "extend": 182.0, "text_to_video": 152.0}
 UPLOAD_MAX = 64 * 1024 * 1024
@@ -1219,7 +1219,9 @@ async def scene_edit(scene_id: str, version: int | None = None,
             source = _final_source(now)
             short = None
             if source is not None or action != "improve":
-                want = finishing.wanted(source, **q) if source is not None else q
+                look = finishing.scene_look(now)
+                want = finishing.wanted(source, **q, look=look) if source is not None \
+                    else {**q, "look": look}
                 short = await finishing.lacking(source, want)
         except SceneError as exc:
             return _told({"status": "error", "error": str(exc)}, error=True)
@@ -1269,7 +1271,8 @@ async def scene_edit(scene_id: str, version: int | None = None,
                 # Choosing a higher quality of a finished video is the person's yes.
                 source = _final_source(scene) or _no_final_source()
                 try:
-                    finishing.start_final(source, finishing.wanted(source, **scene.quality))
+                    finishing.start_final(source, finishing.wanted(
+                        source, **scene.quality, look=finishing.scene_look(scene)))
                 except finishing.FinalError as exc:
                     raise SceneError(str(exc)) from None
                 scene.final_source = source.id
@@ -1348,15 +1351,17 @@ def _improve_after(scene: Scene) -> None:
     if source is None:
         return  # not one video (a block failed): a later join is a new press
     # What cannot be made is left out; the rest is made.
+    look = finishing.scene_look(scene)
     asked = {k: v for k, v in scene.quality.items()
-             if v and finishing.problem(source, finishing.wanted(source, **{k: True})) is None}
+             if v and finishing.problem(source, finishing.wanted(source, **{k: True},
+                                                                  look=look)) is None}
     if not asked:
-        why = next((finishing.problem(source, finishing.wanted(source, **{k: True}))
+        why = next((finishing.problem(source, finishing.wanted(source, **{k: True}, look=look))
                     for k, v in scene.quality.items() if v), None)
         if why and why != "it is so already":
             finishing._update(source.id, error=f"not improved: {why}")
         return
-    want = finishing.wanted(source, **asked)
+    want = finishing.wanted(source, **asked, look=look)
     try:
         finishing.start_final(source, want)
         scene.final_source = source.id
@@ -2209,6 +2214,9 @@ def _join(scene_id: str) -> None:
         out = cfg.images_dir / f"{gen_id}.mp4"
         montage.join(parts, out, fps=tl.fps, size=size)
         result = _register(out, operation=SCENE, model=scene.model, prompt=scene.title)
+        # Its scene, so how it looks can be found again (finishing.look_of).
+        result.params[finishing.SCENE_PARAM] = scene.id
+        gen_mod.save_generation(cfg.generations_dir, result)
         error = None
     except Exception as exc:
         if not isinstance(exc, (SceneError, montage.MontageError, OSError, AttributeError)):

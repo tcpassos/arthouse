@@ -2,9 +2,14 @@
 
 Post-processing only, by the `video` package: `sharper` makes each side up to
 FINAL_SCALE times larger (the longer side at most FINAL_LONGEST pixels), `smoother`
-doubles the frames a second. A video longer than `upscale` takes at once is upscaled
-in pieces cut on whole frames (one seed for all) and joined again. It keeps the
-motion: nothing is generated anew.
+doubles the frames a second. A video longer than the upscaler takes at once is
+upscaled in pieces cut on whole frames (one seed for all) and joined again. It keeps
+the motion: nothing is generated anew.
+
+Which upscaler depends on the video's look (`look_of`): a video made, anywhere up its
+chain, from a picture of a package marked `look: anime` is upscaled by
+`upscale_anime`, which keeps faces and lines as drawn; any other by `upscale`
+(SeedVR2), which invents detail. The look is decided once, when it starts, and kept.
 
 It never starts on the assistant's word alone (arthouse.asking): `improve_video`
 asks the person first, and a page's control (the scene editor's quality) is their
@@ -19,6 +24,7 @@ import json
 import logging
 import math
 import os
+import re
 import secrets
 import tempfile
 import threading
@@ -54,6 +60,19 @@ FILE_NAME = "finals.json"
 QUALITIES = ("sharper", "smoother")
 #: What the final version is registered as, and what it makes on the way.
 FINAL, PIECE = "final", "clip"
+#: How a video looks, and the upscaler of each (the realistic one is the default).
+ANIME, REALISTIC = "anime", "realistic"
+LOOKS = (ANIME, REALISTIC)
+UPSCALERS = {ANIME: "upscale_anime", REALISTIC: "upscale"}
+#: The param of a scene's joined video that names its scene.
+SCENE_PARAM = "scene"
+#: How far up a video's chain its look is looked for, and how many scenes back a
+#: scene's joined video is looked for.
+LOOK_DEPTH = 12
+LOOK_SCENES = 50
+#: What a generation id looks like (gen_mod.new_generation_id, with a suffix where
+#: arthouse registered a file): other text in a generation's params is not one.
+_GEN_ID = re.compile(r"\d{8}-\d{6}-[0-9a-f]{4,8}")
 
 _lock = threading.RLock()
 
@@ -139,6 +158,102 @@ def tools() -> ModelPackage | None:
     return pkg if pkg and "upscale" in ops and "interpolate" in ops else None
 
 
+# --- how a video looks ---------------------------------------------------------------
+
+def _scene_of(gen: Generation) -> Any:
+    """The scene whose joined video `gen` is (None when not found)."""
+    from arthouse import scene_server, scenes
+
+    if gen.operation != scene_server.SCENE:
+        return None
+    scene_id = (gen.params or {}).get(SCENE_PARAM)
+    if isinstance(scene_id, str):
+        try:
+            return scenes.load(srv.settings().data_dir, scene_id)
+        except (scenes.SceneError, OSError, ValueError):
+            return None
+    # Joined before the scene was noted on its video: one of the latest scenes.
+    for scene in scenes.recent(srv.settings().data_dir, limit=LOOK_SCENES):
+        if scene.result_id == gen.id:
+            return scene
+    return None
+
+
+def scene_look(scene: Any) -> str:
+    """How a scene's video looks: anime when its pictures are made by an anime
+    package, or anything it is made from is anime."""
+    if _anime_package(getattr(scene, "image_model", None)):
+        return ANIME
+    return _look_of_ids(_scene_ids(scene), set(), 0)
+
+
+def _scene_ids(scene: Any) -> list[str]:
+    ids: list[str] = []
+    for b in scene.blocks:
+        ids += [x for x in (b.media, b.start, b.end) if x]
+        ids += [k.generation_id for k in b.keyframes]
+    for takes in scene.takes.values():
+        ids += [t.generation_id for t in takes]
+    return ids
+
+
+def _anime_package(name: str | None) -> bool:
+    pkg = srv.packages().get(name) if name else None
+    return getattr(pkg, "look", None) == ANIME
+
+
+def _parents(gen: Generation) -> list[str]:
+    """The generations `gen` was made from: its source and the media it was given."""
+    ids = [gen.source_id] if gen.source_id else []
+    for value in (gen.params or {}).values():
+        values = value if isinstance(value, list) else [value]
+        ids += [v for v in values if isinstance(v, str) and v]
+    return ids
+
+
+def _look_of_ids(ids: list[str], seen: set[str], depth: int) -> str:
+    if depth > LOOK_DEPTH:
+        return REALISTIC
+    for gen_id in ids:
+        if gen_id in seen or not _GEN_ID.fullmatch(gen_id):
+            continue
+        seen.add(gen_id)
+        try:
+            gen = _gen(gen_id)
+        except (OSError, ValueError) as exc:  # a sidecar that cannot be read
+            logger.warning("could not read %s: %s", gen_id, exc)
+            continue
+        if gen is not None and _look(gen, seen, depth + 1) == ANIME:
+            return ANIME
+    return REALISTIC
+
+
+def _look(gen: Generation, seen: set[str], depth: int) -> str:
+    if _anime_package(gen.model):
+        return ANIME
+    scene = _scene_of(gen)
+    if scene is not None:
+        if _anime_package(scene.image_model):
+            return ANIME
+        return _look_of_ids(_scene_ids(scene), seen, depth)
+    return _look_of_ids(_parents(gen), seen, depth)
+
+
+def look_of(gen: Generation) -> str:
+    """How `gen` looks: anime when it, or anything up its chain (its source, the
+    pictures and videos it was made from, a scene's blocks), was made by a package
+    marked `look: anime`; realistic otherwise (an uploaded video too)."""
+    return _look(gen, {gen.id}, 0)
+
+
+def upscaler(pkg: Any, look: str | None) -> str:
+    """The workflow that makes a video of `look` larger: the anime one where the
+    package has it, else SeedVR2."""
+    op = UPSCALERS.get(look or REALISTIC, UPSCALERS[REALISTIC])
+    ops = pkg.workflows() if hasattr(pkg, "workflows") else {}
+    return op if op in ops or not ops else UPSCALERS[REALISTIC]
+
+
 def limit(pkg: Any, op: str) -> float | None:
     """The longest video one call of `op` takes, in seconds (None: no limit)."""
     try:
@@ -167,14 +282,14 @@ def _seconds_of(op: str, source: Generation) -> float:
                                          history=False)
 
 
-def _ops(source: Generation | None, want: dict[str, bool]) -> list[str]:
+def _ops(source: Generation | None, want: dict[str, Any]) -> list[str]:
     """The workflows raising `source` to `want` runs (a video still to make: None). A
     sharper picture is made from the video as generated, so a smoother one already made
-    is made again on top of it."""
-    made = _made(source) if source is not None else {}
+    is made again on top of it. The upscaler is the one of `want`'s look."""
+    made = _made(source, want.get("look")) if source is not None else {}
     ops = []
     if want.get("sharper") and not made.get("sharper"):
-        ops.append("upscale")
+        ops.append(UPSCALERS.get(want.get("look") or REALISTIC, UPSCALERS[REALISTIC]))
         if want.get("smoother") or made.get("smoother"):
             ops.append("interpolate")
     elif want.get("smoother") and not made.get("smoother"):
@@ -199,7 +314,12 @@ async def lacking(source: Generation | None, want: dict[str, bool],
     pkg = tools()
     if states is None or pkg is None:
         return None
-    short = [op for op in _ops(source, want) if states.get(f"{PKG}.{op}")]
+    ops = _ops(source, want)
+    # Without the anime upscaler's file the larger picture is made by SeedVR2 (_upscale).
+    # A package from before the anime upscaler has no such workflow: SeedVR2 too.
+    ops = [UPSCALERS[REALISTIC] if op != UPSCALERS[REALISTIC] and op in UPSCALERS.values()
+           and (f"{PKG}.{op}" not in states or states[f"{PKG}.{op}"]) else op for op in ops]
+    short = [op for op in ops if states.get(f"{PKG}.{op}")]
     if not short:
         return None
     what = {"upscale": "a sharper picture", "interpolate": "a smoother video"}
@@ -216,13 +336,26 @@ async def lacking(source: Generation | None, want: dict[str, bool],
     return out
 
 
-def _made(source: Generation) -> dict[str, bool]:
+def _made(source: Generation, look: str | None = None) -> dict[str, bool]:
+    """What the improved version of `source` has. With `look`, a larger picture made
+    by the other look's upscaler does not count: it is made again."""
     found = entry(source.id)
     best = _gen(found.get("result_id"))
     if best is None or best.status != "done" or not best.images:
         return {}
     made = found.get("made") or {}
-    return {k: bool(made.get(k)) for k in QUALITIES}
+    out = {k: bool(made.get(k)) for k in QUALITIES}
+    # One made before looks were told apart counts for either.
+    stored = _stored_look(found)
+    if look and out["sharper"] and stored and stored != look:
+        out["sharper"] = False
+    return out
+
+
+def _stored_look(found: dict[str, Any]) -> str | None:
+    """The look the larger picture was asked for (made by SeedVR2 where the anime
+    upscaler could not run: it still answers that ask)."""
+    return found.get("made_for") or found.get("made_look") or None
 
 
 def _best(source: Generation) -> Generation | None:
@@ -267,7 +400,8 @@ def planned(short: int | None, fps: float, seconds: float) -> dict[str, Any]:
 
     rates = {"smoother": round(took("interpolate"))}
     if sharper:
-        rates["sharper"] = round(took("upscale"))
+        # Which upscaler is not known before the video exists: the slower one.
+        rates["sharper"] = round(max(took(op) for op in UPSCALERS.values()))
     return {"quality_labels": out_labels, "improve_seconds": rates}
 
 
@@ -315,11 +449,13 @@ def state(source: Generation | None, *, for_page: bool = False) -> dict[str, Any
                            **({"url": srv._image_url(best.images[0])} if for_page else {})}
     if found.get("finalizing"):
         out["improving"] = True
-        out["improving_to"] = found.get("want") or {}
+        out["improving_to"] = {k: bool((found.get("want") or {}).get(k)) for k in QUALITIES}
         if found.get("stopping"):
             out["improve_stopping"] = True
     elif found.get("error"):
         out["improve_error"] = found["error"]
+    if found.get("note") and not found.get("finalizing"):
+        out["improve_note"] = found["note"]
     if problem(source) is None:
         rates = {k: round(cost(source, {**made, k: True}))
                  for k in QUALITIES
@@ -359,11 +495,17 @@ def _check_lost(source_id: str) -> None:
                         error="stopped when arthouse restarted; ask again")
 
 
-def wanted(source: Generation, sharper: bool = False, smoother: bool = False) -> dict[str, bool]:
-    """What `source` should end up as: what is made already, plus what is asked."""
+def wanted(source: Generation, sharper: bool = False, smoother: bool = False,
+           look: str | None = None) -> dict[str, Any]:
+    """What `source` should end up as: what is made already, plus what is asked, and
+    how it looks: `look` when given (a larger picture made for the other look is then
+    made again), else the look it was made larger for, else `look_of`."""
     made = _made(source)
+    if look not in LOOKS:
+        look = (_stored_look(entry(source.id)) if made.get("sharper") else None) \
+            or look_of(source)
     return {"sharper": bool(sharper or made.get("sharper")),
-            "smoother": bool(smoother or made.get("smoother"))}
+            "smoother": bool(smoother or made.get("smoother")), "look": look}
 
 
 # --- starting and stopping --------------------------------------------------------------
@@ -372,12 +514,15 @@ def start_final(source: Generation, want: dict[str, bool]) -> None:
     """Raise `source` to `want` in the background. The caller has the person's yes.
     Raises FinalError when it cannot be made."""
     with _lock:
-        found = problem(source, want)
+        look = want.get("look") if want.get("look") in LOOKS \
+            else wanted(source, False, False)["look"]
+        found = problem(source, {**want, "look": look})
         if found:
             raise FinalError(found)
         at = time.time()
         _update(source.id, finalizing=True, stopping=False, running=None, error=None,
-                at=at, pid=os.getpid(), want={k: bool(want.get(k)) for k in QUALITIES})
+                note=None, at=at, pid=os.getpid(),
+                want={**{k: bool(want.get(k)) for k in QUALITIES}, "look": look})
         # Under the lock: a stop can never come between marking it and starting it.
         jobs.start(_job_key(source.id, at), f"improving {source.id}",
                    lambda job: asyncio.run(_make(source.id)))
@@ -472,16 +617,43 @@ def _discard(gen: Generation) -> None:
         logger.warning("could not remove %s: %s", gen.id, exc)
 
 
+async def _lacks(pkg: ModelPackage, name: str) -> str | None:
+    """What this ComfyUI lacks to run `name` (an install from before it was added to
+    the package lacks its file), in words; None when it has it all."""
+    try:
+        info = await srv._object_info(srv._client())
+        lacking = workflow_mod.missing(pkg, name, info)
+    except Exception as exc:  # noqa: BLE001  (unknown: the run itself will tell)
+        logger.warning("could not check %s.%s: %s", PKG, name, exc)
+        return None
+    if not lacking:
+        return None
+    if lacking.get("node_types"):
+        return "this ComfyUI lacks the nodes " + ", ".join(lacking["node_types"])
+    files = sorted({str(v.get("value")) for v in lacking.get("values") or []})
+    return "the file " + ", ".join(files) + " is not installed (install the video package again)"
+
+
 async def _upscale(source_id: str, pkg: ModelPackage, source: Generation,
-                   made: list[Generation]) -> Generation:
-    """`source` with a larger picture: in pieces cut on whole frames where it is longer
-    than upscale takes at once (one seed for all), joined again."""
+                   made: list[Generation], look: str) -> tuple[Generation, str, str | None]:
+    """`source` with a larger picture, by the upscaler of `look` (SeedVR2 where the
+    anime one cannot run here): in pieces cut on whole frames where it is longer than
+    the upscaler takes at once (one seed for all), joined again. Also gives the look
+    it was made with, and a note when that is not the look asked."""
     cfg = srv.settings()
+    name = upscaler(pkg, look)
+    note = None
+    why = await _lacks(pkg, name) if name != UPSCALERS[REALISTIC] else None
+    if why:
+        note = f"made larger with SeedVR2, not the anime upscaler: {why}"
+        name = UPSCALERS[REALISTIC]
+    if name == UPSCALERS[REALISTIC]:
+        look = REALISTIC
     path = Path(source.images[0])
     w, h, fps, frames = await asyncio.to_thread(montage.info, path)
     fps = fps or 16.0
     scale = scale_of(w, h)
-    most = limit(pkg, "upscale")
+    most = limit(pkg, name)
     per = max(1, math.floor(most * fps)) if most else max(frames, 1)
     n = max(1, math.ceil(frames / per))
     pieces = [source]
@@ -497,18 +669,18 @@ async def _upscale(source_id: str, pkg: ModelPackage, source: Generation,
             piece = _register(out, source, PIECE)
             made.append(piece)
             pieces.append(piece)
-    seed = secrets.randbelow(2**31)
-    larger = [await _step(source_id, pkg, "upscale",
-                          {"video": p.id, "scale": scale, "seed": seed}, made)
+    # SeedVR2 takes a seed; the anime upscaler has none (an input it lacks is refused).
+    extra = {"seed": secrets.randbelow(2**31)} if name == UPSCALERS[REALISTIC] else {}
+    larger = [await _step(source_id, pkg, name, {"video": p.id, "scale": scale, **extra}, made)
               for p in pieces]
     if len(larger) == 1:
-        return larger[0]
+        return larger[0], look, note
     out = cfg.images_dir / f"{gen_mod.new_generation_id()}.mp4"
     await asyncio.to_thread(montage.join, [montage.Part(Path(g.images[0])) for g in larger],
                             out, fps=fps)
     up = _register(out, source, PIECE)
     made.append(up)
-    return up
+    return up, look, note
 
 
 async def _make(source_id: str) -> None:
@@ -518,7 +690,10 @@ async def _make(source_id: str) -> None:
     result: Generation | None = None
     error: str | None = None
     made: list[Generation] = []
-    want: dict[str, bool] = {}
+    want: dict[str, Any] = {}
+    made_look: str | None = None
+    made_for: str | None = None
+    note: str | None = None
     try:
         found = entry(source_id)
         if found.get("stopping"):
@@ -528,12 +703,15 @@ async def _make(source_id: str) -> None:
         pkg = tools()
         if source is None or not source.images or pkg is None:
             raise FinalError("the video or the video package is gone")
-        have = _made(source)
+        look = want.get("look") if want.get("look") in LOOKS else REALISTIC
+        have = _made(source, look)
         best = _best(source)
+        made_look, made_for = found.get("made_look"), found.get("made_for")
         if want.get("sharper") and not have.get("sharper"):
             # A larger picture is made from the video as generated; frames are added
             # after, as interpolating first would upscale twice the frames.
-            result = await _upscale(source_id, pkg, source, made)
+            result, made_look, note = await _upscale(source_id, pkg, source, made, look)
+            made_for = look
             if want.get("smoother"):
                 result = await _step(source_id, pkg, "interpolate", {"video": result.id}, made)
         else:
@@ -562,7 +740,10 @@ async def _make(source_id: str) -> None:
                                    "error": None if result or error == "stopped"
                                    else (error or "failed")}
         if result is not None:
-            changes.update(result_id=result.id, made={k: bool(want.get(k)) for k in QUALITIES})
+            changes.update(result_id=result.id, made={k: bool(want.get(k)) for k in QUALITIES},
+                           made_look=made_look if want.get("sharper") else None,
+                           made_for=made_for if want.get("sharper") else None,
+                           **({"note": note} if note else {}))
         _update(source_id, **changes)
     except OSError:
         logger.exception("could not note how %s was improved", source_id)
@@ -578,7 +759,8 @@ def _told(payload: dict[str, Any], *, error: bool = False) -> CallToolResult:
 
 @mcp.tool(structured_output=False)
 async def improve_video(video: str, sharper: bool = False, smoother: bool = False,
-                        stop: bool = False, user_confirmed: str | None = None,
+                        look: str | None = None, stop: bool = False,
+                        user_confirmed: str | None = None,
                         ctx: Context | None = None) -> CallToolResult:
     """Improve a finished video (a clip, a continued video, a scene's joined video),
     in the background: `sharper` makes the picture larger, `smoother` doubles the
@@ -586,7 +768,11 @@ async def improve_video(video: str, sharper: bool = False, smoother: bool = Fals
     With neither, it gives the `options` to offer (each with its size and time) and
     says how the video is improved and how it is going; `stop` stops it. It always
     waits for the user's yes: the option they pick from that list, or an answer to
-    `ask_user`, in their words in a later message, goes in `user_confirmed`."""
+    `ask_user`, in their words in a later message, goes in `user_confirmed`.
+    `look` (anime or realistic) picks how `sharper` redraws: leave it out and it
+    follows what the video was made from (anime for a video from an anime picture).
+    Give it only for an uploaded video, or when the user says the look is wrong: it
+    asks for `sharper` too, and a larger picture made for the other look is made again."""
     source = _gen(video)
     if stop:
         stopped = source is not None and stop_final(source.id)
@@ -598,11 +784,15 @@ async def improve_video(video: str, sharper: bool = False, smoother: bool = Fals
     if found in ("that is not a finished video", "that is not a video"):
         return _told({"status": "error", "error": found}, error=True)
     assert source is not None
+    if look is not None and look not in LOOKS:
+        return _told({"status": "error", "error": "look is anime or realistic"}, error=True)
+    # A look is how the larger picture is redrawn: giving one asks for it.
+    sharper = sharper or look is not None
     if entry(source.id).get("finalizing"):
         return _told(_with_next(source, state(source)))
     if not (sharper or smoother):
         return _told(await _offer(source, ctx))
-    want = wanted(source, sharper, smoother)
+    want = wanted(source, sharper, smoother, look)
     found = problem(source, want)
     if found:
         return _told({"status": "error", "error": found}, error=True)
@@ -613,7 +803,8 @@ async def improve_video(video: str, sharper: bool = False, smoother: bool = Fals
             # and their yes to installing it, in a later message, is the yes to this too.
             _note_question(source, want, ctx)
             short["next"] = (f"{short['next']} Once it is installed, call improve_video "
-                             "again with the same sharper/smoother and, in "
+                             "again with the same sharper/smoother (and `look`, "
+                             "if one was given) and, in "
                              "`user_confirmed`, the user's words that said yes to "
                              "installing: they cover this too.")
         return _told(short, error=True)
@@ -667,7 +858,8 @@ async def _offer(source: Generation, ctx: Context | None) -> dict[str, Any]:
     for choice in _CHOICES:
         want = wanted(source, **choice)
         key = (want["sharper"], want["smoother"])
-        if key in seen or problem(source, want) is not None or want == _made_want(source):
+        if key in seen or problem(source, want) is not None \
+                or {k: want[k] for k in QUALITIES} == _made_want(source):
             continue
         seen.add(key)
         to = ", ".join(names[k][1] for k in QUALITIES if choice[k])
@@ -707,7 +899,7 @@ def _question(source: Generation, want: dict[str, bool]) -> tuple[str, dict[str,
     """The question improving `source` to `want` asks: (its key, what it asks, what it
     makes, its minutes)."""
     what = (f"improve_video:{source.id}:{int(want['sharper'])}{int(want['smoother'])}:"
-            f"{entry(source.id).get('at', 0)}")
+            f"{want.get('look') or REALISTIC}:{entry(source.id).get('at', 0)}")
     minutes = max(1, round(cost(source, want) / 60))
     names = labels(source)
     to = " and ".join(names[k][1 if want.get(k) else 0] for k in QUALITIES)
@@ -761,13 +953,22 @@ def _asks(source: Generation, want: dict[str, bool], ctx: Context | None,
         asking.forget_unanswered(cfg.data_dir, request)
     asking.note_refusal(cfg.data_dir, request, asked)
     out = {"status": "needs_yes", "video": source.id,
-           "ask_user": f"Improve the video to {to}? It takes about {minutes} min.",
+           "ask_user": f"Improve the video to {to}{_as_look(source, want)}? "
+                       f"It takes about {minutes} min.",
            "next": srv._ASK_FIRST}
     if pages and request.message is None:
         out["next"] = ("Nothing ran. A yes in words cannot start it here: the user picks "
                        "the quality in the scene editor (beside its main button), for a "
                        "scene's video. Tell them, and do not call this again for it.")
     return out
+
+
+def _as_look(source: Generation, want: dict[str, Any]) -> str:
+    """How the question names the look, when a larger picture is made."""
+    look = want.get("look")
+    if not want.get("sharper") or _made(source, look).get("sharper") or look not in LOOKS:
+        return ""
+    return f", redrawn as {look}"
 
 
 def described(now: dict[str, Any]) -> str:

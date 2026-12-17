@@ -8,7 +8,10 @@
 # is cut into pieces that fit the card, so the pieces cross-fade instead of jumping.
 # Beside the chat's language model (about 20 GB of an A40) even one 5-second clip
 # at 2x is cut in two: 57 frames a piece, 41 at 1440x1440. `trim` and `join` need
-# no model.
+# no model. `upscale_anime` needs one 31 MB file (2x-AnimeSharpV4_RCAN, run by ComfyUI's
+# own upscale-model nodes): it doubles each frame on its own, then scales down to the
+# size asked. On anime it keeps the faces as drawn, where SeedVR2 redraws them (bigger
+# eyes, lost freckles); arthouse picks it for a video made from an anime picture.
 #
 # Measured on an A40 beside the chat (14/12/2026): upscale of 5 seconds from
 # 640x640 to 1280x1280 about 135 s, from 960x960 to 1440x1440 about 185 s, ComfyUI
@@ -34,7 +37,7 @@ requirements:
 # first. Cutting and joining never do.
 draft:
   seconds_params: []
-  final: [upscale, interpolate]
+  final: [upscale, upscale_anime, interpolate]
 
 operations:
   interpolate:
@@ -69,6 +72,21 @@ operations:
         max: 3.0
         help: How many times larger each side gets.
     output: {node: "15", type: video}
+  # Measured on an RTX 3070 (17/12/2026): 81 frames from 864x496 to 1296x744 in about
+  # 180 s, near 4 GB of the card. Frames are held in memory at twice the size, so a
+  # long video is still made in pieces.
+  upscale_anime:
+    workflow: upscale_anime.json
+    description: The same anime video with a larger, sharper picture, keeping the faces and lines as drawn. It keeps its length and its frames a second.
+    params:
+      video: {slot: "1.file", type: video, required: true, max_seconds: 15}
+      scale:
+        slot: "8.value"
+        default: 1.5
+        min: 1.0
+        max: 2.0
+        help: How many times larger each side gets.
+    output: {node: "9", type: video}
   trim:
     workflow: trim.json
     description: A piece of a video, from one moment for a number of seconds.

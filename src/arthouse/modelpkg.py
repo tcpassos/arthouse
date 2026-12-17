@@ -667,6 +667,9 @@ class ModelPackage(BaseModel):
     #: tools are served by the mcp-danbooru server, not by arthouse. Omit it for a model
     #: prompted in plain language only.
     vocabulary: str | None = None
+    #: `anime` for a model that draws anime: a video made from its pictures is
+    #: improved with the anime upscaler (arthouse.finishing). Omit it otherwise.
+    look: Literal["anime"] | None = None
     #: `generate` is a workflow; the other keys are operations on an earlier image.
     operations: dict[str, Operation | Edit | Expand | Instruct | Cutout]
     #: Values shared by the workflows `run_workflow` runs (the model files, the steps).

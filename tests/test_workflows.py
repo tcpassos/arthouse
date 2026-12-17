@@ -346,7 +346,13 @@ def test_video_finishing_as_shipped():
     assert list(workflow_mod.inputs_of(pkg, "interpolate")) == ["video", "multiplier", "model"]
     assert {name: list(workflow_mod.inputs_of(pkg, name)) for name in pkg.workflows()} == {
         "interpolate": ["video", "multiplier", "model"], "upscale": ["seed", "video", "scale"],
-        "trim": ["video", "start", "seconds"], "join": ["first", "second"]}
+        "trim": ["video", "start", "seconds"], "join": ["first", "second"],
+        "upscale_anime": ["video", "scale"]}
+    anime = workflow_mod.build(pkg, "upscale_anime", {"video": "v1", "scale": 1.5}, {"video": "v.mp4"})
+    # Twice as large by the upscaler, then down to the scale asked.
+    assert anime["8"]["inputs"]["value"] == 1.5 and anime["1"]["inputs"]["file"] == "v.mp4"
+    assert anime["5"]["inputs"]["expression"] == "a / 2"
+    assert anime["6"]["inputs"]["resize_type.multiplier"] == ["5", 0]
     up = workflow_mod.build(pkg, "upscale", {"video": "v1", "scale": 1.5, "seed": 9}, {"video": "v.mp4"})
     assert up["16"]["inputs"]["value"] == 1.5 and up["10"]["inputs"]["seed"] == 9
     assert up["3"]["inputs"]["resize_type.multiplier"] == ["16", 0]

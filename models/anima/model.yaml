@@ -12,6 +12,7 @@ description: Anime-style images from Danbooru tags, with LoRA support.
 status: tested          # tested | experimental
 negative: true
 vocabulary: danbooru    # tag tools come from the mcp-danbooru server
+look: anime             # a video from its pictures is upscaled as anime
 
 # What the pages of this model's files name as their base model: a LoRA whose page
 # names another one was made for another model (see src/arthouse/pages.py).

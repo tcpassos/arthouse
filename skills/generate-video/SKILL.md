@@ -22,6 +22,9 @@ told from still frames.
   video, a scene's joined video) and `sharper` (a larger picture) and/or `smoother`
   (twice the frames a second), either or both. With neither it gives the options to
   offer as a numbered list; the user's pick, in their next message, is their yes.
+  A video made from an anime picture is made larger by the anime upscaler, which
+  keeps the faces as drawn; any other by SeedVR2. Pass `look` only for an uploaded
+  video, or when the user says the result looks wrong.
 
 Who is in the video and where comes from its first image (or, with `text_to_video`,
 from the prompt). Do not look for a LoRA of a
