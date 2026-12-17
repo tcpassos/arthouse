@@ -2,8 +2,9 @@
 
 Anima is an anime illustration model trained on Danbooru tags, natural-language
 captions, and mixes of both. It rewards a prompt that uses **tags for what things
-are** and **plain sentences for what is happening**. This guide is the format that
-works; follow it exactly unless the user asks for something else.
+are** and **plain sentences for what is happening**. Write both in English, whatever
+language the user writes in: a sentence in another language loses its action. This
+guide is the format that works; follow it exactly unless the user asks for something else.
 
 The same format covers every rating, including explicit scenes between adult characters.
 
@@ -344,7 +345,7 @@ Change the green trench coat to a red trench coat.
   (none on the default model), the safety tag it was made with, and the count
   (`1girl, solo`, `2girls`, `no humans`). Never leave the safety tag out: without
   `safe` the model has put a suggestive character into a scene that had none. Add the trigger of a style LoRA the image was made with.
-- Block 2 is the change, as one order in plain words that names the thing by what it
+- Block 2 is the change, as one order in plain English words that names the thing by what it
   looks like: "Add a wide-brimmed straw hat on the woman's head.", "Replace the
   background with a sandy beach and the sea.", "Change the red sofa to a blue sofa."
   One change per call: for two changes, edit the result again.

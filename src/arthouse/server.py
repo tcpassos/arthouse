@@ -76,7 +76,9 @@ logger = logging.getLogger("arthouse.server")
 INSTRUCTIONS = """\
 Generates images with the user's own ComfyUI. Call `get_guide` first, once per
 conversation: it returns how to write a prompt for the image model and which sizes
-and params `render` accepts. When ComfyUI has more than one image model arthouse knows,
+and params `render` accepts. Write every prompt in English, whatever language the
+user writes in; names, tags and words meant to appear written in the picture stay as
+given. When ComfyUI has more than one image model arthouse knows,
 `get_guide` lists them instead: choose the one that suits the request (the one the
 user named, if they named one), call `get_guide` again with `package` set to it, and
 pass the same `package` to the image tools. For a model that uses tags, the tag tools
@@ -5285,7 +5287,7 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
             new thing goes where there was nothing, or replaces what was there.
         params: Overrides for the params the image was made with.
         instruction: For `instruct` only, and required there: the change, as one short
-            order that names the thing ("Change the car's paint to matte blue.",
+            order in English that names the thing ("Change the car's paint to matte blue.",
             "Remove the bowl of oranges from the table."). One change at a time.
         sides: For `expand` only, and required there: where the picture grows.
         area: For `inpaint` only: the part to repaint, named in one or two plain English

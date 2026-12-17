@@ -759,13 +759,13 @@ def take_upload(name: str, data: bytes) -> dict[str, Any]:
 # --- tools -----------------------------------------------------------------------------
 
 _BLOCKS_HELP = (
-    "Each block is {id, kind: 'gen', prompt, seconds, start?, end?, joined?, motion?, "
+    "Each block is {id, kind: 'gen', prompt (in English), seconds, start?, end?, joined?, motion?, "
     "end_match?, seed?, start_plan?, who?, picture?} (a clip to generate: `start`/`end` are "
     "generation_ids of images, never an element's portrait; `who` lists the element names in its start "
     "picture (\"Mira\", \"Mira:winter\"; a place given as {\"id\": \"Corner Cafe\", "
     "\"words\": true} goes by its words, not its picture's view: for a close-up or another "
     "angle) and `picture: 'elements'` makes that picture from the "
-    "block's prompt (or `start_plan`, what the picture shows, with the elements as @Name) and "
+    "block's prompt (or `start_plan`, what the picture shows in English, with the elements as @Name) and "
     "them, in place of `start` (scene_keyframe or the editor makes it); "
     "`motion` sets this block's pace when not the scene's; `end_match` 'similar' lets it "
     "end near its end image rather than on it; `seed` keeps it from changing when made "
@@ -796,14 +796,14 @@ Args:
     elements: The element names in the scene (`elements` list shows them), e.g. ["Mira"] or
         ["Mira:winter"]: they join the scene, and with no `start` the first picture is
         made with its characters.
-    start_plan: With `elements` and no `start`: what the first picture shows ("@Mira at the
+    start_plan: With `elements` and no `start`: what the first picture shows, in English ("@Mira at the
         window, evening, medium shot"); else the first beat.
     aspect: The pictures' shape with `elements`: "16:9" (default), "9:16", "1:1"...
     end: An image the shot must end on, if any.
-    beats: What happens, one short sentence per moment, in order.
+    beats: What happens, one short English sentence per moment, in order.
     blocks: The blocks in order, in place of seconds/start/end/beats. """ + _BLOCKS_HELP + """
     title: A short name for the scene, in the user's language.
-    style: Words added to every block's prompt (look, light, camera).
+    style: English words added to every block's prompt (look, light, camera).
     size: The package's size value (wan22: resolution 480 or 720). Omit for its default
         (480, a draft); 720 only when the user asks for it.
     motion: The pace of every block that sets none (wan22: "natural", the default, or
