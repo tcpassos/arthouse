@@ -91,6 +91,16 @@ Translate the sheet into a prompt by following the guide from step 1 exactly. Wh
 the guide tells you to verify tags and the tag tools apply to this model, do it in one
 `check_tags` call (from mcp-danbooru) before rendering, and fix what it reports.
 
+Write the prompt in English, whatever language the user writes in: the models
+here were trained on English captions and tags, and other languages lose details
+(an action, a colour) without saying so. Words that should appear written in the
+picture, such as the text on a sign, stay as the user gave them. The same goes for
+every other text a model reads: negative prompts, `edit` instructions, element
+`traits` and `look`, and a scene's `beats`, block prompts, `start_plan`, `style` and
+picture prompts. Keep names, @Name mentions and look names, tags and LoRA trigger
+words exactly as they are, and leave text the user typed in a page as they wrote it.
+The scene sheet, titles and labels, and what you tell the user, stay in their language.
+
 Do not show the prompt unless the user asks for it. They are talking about a picture,
 not about tags.
 

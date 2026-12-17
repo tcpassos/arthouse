@@ -326,8 +326,9 @@ Args:
     action: "list" (all, or one by `name`), "add", "update" or "remove".
     name: The entry. In "update", `new_name` renames it.
     kind: "character" (default), "place", "object" or "style".
-    traits: What never changes, in plain words: face, eyes, hair colour, marks, build.
-    look: What can change: clothes, hairstyle, what they carry.
+    traits: What never changes, in plain English words (they go into every prompt
+        with it): face, eyes, hair colour, marks, build.
+    look: What can change, in English: clothes, hairstyle, what they carry.
     tags: {"traits", "look"} in the image model's tags, when its guide uses tags.
     generation_id: An image of it. For a character: a square bust portrait on a
         plain background, which is what keeps them alike (make it with render first).
@@ -1169,7 +1170,7 @@ it has one). Its words, image and LoRAs come from each element the text names
 Args:
     scene_id: The scene.
     block: One block (its id or number). Omit for every pending block (up to 4).
-    prompt: What the picture shows, with the elements as @Name: replaces that block's
+    prompt: What the picture shows, in English, with the elements as @Name: replaces that block's
         start_plan. Omit to use the start_plan.
     package: The image model, when not the scene's or the elements's.
     aspect: The scene's shape: "16:9", "9:16", "1:1", "4:3" or "3:4". Kept for the

@@ -48,6 +48,9 @@ the video model goes on it as "Other files for the model" says.
    when no image model is installed.
 2. **One prompt per clip.** Say what happens in the next few seconds: what moves,
    how, and what the camera does. Do not describe what the image already shows.
+   Write it in English whatever language the user writes in, and so the `beats`,
+   block prompts, `start_plan` and `style` of a scene: the models read English. Keep
+   names and @Name mentions as they are.
    Do not write "slowly" or "slow" unless the user wants slow motion: in a test
    they cut the clip's motion about in half.
 3. **Run it** with `run_workflow`: the workflow's name, and everything it takes
