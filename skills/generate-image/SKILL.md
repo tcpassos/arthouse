@@ -226,7 +226,8 @@ Never describe an image as matching when it does not.
 - **"Different angle" / "a different moment":** new sheet, no seed; when the same
   character or place must stay, see "The same character or place again".
 - If you no longer have the earlier prompt in context, `get_generation` returns the
-  prompt, seed and scene sheet for any generation id.
+  prompt, seed and scene sheet for any generation id. When the user asks what the
+  model read, quote its `model_read` word for word (the image view also shows it).
 
 The cases above make a new image. To keep the image and change it, use `edit`, with
 the operations `get_guide` lists for the model:

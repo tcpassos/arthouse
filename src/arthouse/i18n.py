@@ -25,6 +25,22 @@ def tables() -> dict[str, dict[str, str]]:
     return out
 
 
+def words(key: str, **values: str) -> dict[str, str]:
+    """One text in every language that has it, by tag, with its `{placeholders}` filled:
+    for a page that is not arthouse's (the media page) and picks the user's language
+    itself. A table that leaves the key out is left out; English is always there."""
+    out = {}
+    for tag, table in tables().items():
+        if key in table:
+            text = table[key]
+            for name, value in values.items():
+                text = text.replace("{" + name + "}", value)
+            out[tag] = text
+    if "en" not in out:
+        raise KeyError(key)
+    return out
+
+
 @functools.cache
 def page(name: str, namespace: str) -> str:
     """The page `name` (a file of the package) with its texts in it."""
