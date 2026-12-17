@@ -32,6 +32,20 @@ screenshots are Open WebUI with a local LLM, on the
 
 The clips here are silent previews; `ltx25` makes its video with sound.
 
+**Views of a place (`angles`)**
+
+| The place's picture | From the left | From above, farther back |
+| --- | --- | --- |
+| <img src="docs/examples/angles-main.webp" alt="A cozy café with a long wooden counter, hanging plants and tall windows" width="260"> | <img src="docs/examples/angles-left.webp" alt="The same café seen from the left, along the counter toward the windows" width="260"> | <img src="docs/examples/angles-above.webp" alt="The same café seen from above and farther back" width="260"> |
+
+**A scene (`plan_scene`)**
+
+A character and a place made once in the chat and reused, then two blocks of a scene
+rendered with `wan22` and joined. The blocks use the place with free framing, so the room
+may change:
+
+<img src="docs/examples/scene-lia-cafe.webp" alt="A red-haired girl walks into a café, stops and talks" width="384">
+
 **In the chat**
 
 Draw, and the model follows (`sketch`):
@@ -41,6 +55,16 @@ Draw, and the model follows (`sketch`):
 | A video player with frame by frame and slow motion (`play_video`) | Seeds or versions side by side (`compare_images`) |
 | --- | --- |
 | <img src="docs/examples/chat-player.jpg" alt="A Wan clip of a mountain sunset in the player, with frame and speed controls" width="420"> | <img src="docs/examples/chat-compare.jpg" alt="Two renders of the blue bird compared with a slider" width="300"> |
+
+| The characters and places of your scenes (`elements_studio`) | A scene's blocks on a timeline (`plan_scene`) |
+| --- | --- |
+| <img src="docs/examples/chat-elements.jpg" alt="The Elements page with a café's description, its picture and the button to add a view" width="360"> | <img src="docs/examples/chat-timeline.jpg" alt="The scene editor with who appears, where, what happens, and two blocks on a timeline" width="360"> |
+
+Ask what the model read, and the chat shows the exact prompt of a render (`get_generation`):
+
+<img src="docs/examples/chat-model-read.jpg" alt="The chat answering with the exact prompt the model read for the second shot of a scene" width="620">
+
+The pages follow the chat's language; these screenshots are in Portuguese.
 
 The drawing and masking pages come from [mcp-canvas](https://github.com/tcpassos/mcp-canvas),
 the player and the comparison from [mcp-media](https://github.com/tcpassos/mcp-media).
