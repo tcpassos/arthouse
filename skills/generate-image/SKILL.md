@@ -22,10 +22,9 @@ Call `get_guide` once per conversation, before writing any prompt. It returns th
 prompt format for the image model and the sizes and params `render` accepts.
 
 When more than one image model is installed, `get_guide` returns the list of them
-instead. Choose by the request: the model the user named, else the one whose
-description fits what they asked for; ask only when neither tells. Call `get_guide`
-again with `package` set to it, and pass the same `package` to `render` and to every
-other arthouse tool for that image. Say which model you used. Each model has its own
+instead, with the order to choose by: follow it. Call `get_guide` again with `package`
+set to it, and pass the same `package` to `render` and to every other arthouse tool for
+that image. Say which model you used. Each model has its own
 guide: when a later request suits another model, read that model's guide first.
 Everything about tags, prompt structure and negative prompts comes from that guide,
 never from memory of other models.
@@ -69,8 +68,9 @@ Rules for the sheet:
 - **Decide left and right** whenever there is more than one character. Leaving it
   open is the most common cause of merged or swapped figures.
 - **Known characters keep their canon look.** Before writing the sheet, look the
-  characters up as the guide says (for a tag-based model, with the mcp-danbooru tools:
-  `get_character_appearance` and `get_character_outfit`). When that returns what the
+  characters up with the mcp-danbooru tools (`get_character_appearance` and
+  `get_character_outfit`) when they are available, whatever the model: the guide says
+  whether to write the tags or turn them into words. When that returns what the
   character looks like, take appearance and outfit from there. When it does not, or
   those tools are not available, use only traits you are certain of, and tell the user
   if you are unsure about a character.

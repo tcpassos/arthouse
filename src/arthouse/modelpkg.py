@@ -675,6 +675,19 @@ class Follow(BaseModel):
 DEFAULT_FOLLOWS = {"character": "character", "style": "style"}
 
 
+class Choose(BaseModel):
+    """What the chat reads to choose among image models when the user names none. Short
+    phrases, not categories, so a new model needs no code. Shown by `get_guide`."""
+    model_config = ConfigDict(extra="forbid")
+    #: What the model does best ("anime illustration, known anime characters").
+    good_at: str = Field(min_length=1)
+    #: What it does poorly; the chat avoids it there and says so when it has no other.
+    weak_at: str | None = None
+    #: Who it draws from their name alone ("anime, manga and game characters"). Absent:
+    #: nobody; a character is described in words or follows a picture.
+    knows_by_name: str | None = None
+
+
 class ModelPackage(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str
@@ -694,6 +707,8 @@ class ModelPackage(BaseModel):
     #: `anime` for a model that draws anime: a video made from its pictures is
     #: improved with the anime upscaler (arthouse.finishing). Omit it otherwise.
     look: Literal["anime"] | None = None
+    #: For an image model: how the chat chooses it among several (see `Choose`).
+    choose: Choose | None = None
     #: `generate` is a workflow; the other keys are operations on an earlier image.
     operations: dict[str, Operation | Edit | Expand | Instruct | Cutout]
     #: Values shared by the workflows `run_workflow` runs (the model files, the steps).

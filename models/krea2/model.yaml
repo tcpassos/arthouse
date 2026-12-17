@@ -8,6 +8,10 @@ title: Krea 2
 description: Photos, illustrations and designs from a plain description, with text in the image and style LoRAs.
 status: tested          # tested | experimental
 negative: false         # the workflow zeroes the negative conditioning
+# How the chat chooses this model among several image models (see modelpkg.Choose).
+choose:
+  good_at: photos, realistic and painted illustration, designs, readable text in the image
+  weak_at: anime and manga style; a known character comes out alike only from a description
 
 # What the pages of this model's files name as their base model: a LoRA whose page
 # names another one was made for another model (see src/arthouse/pages.py).
