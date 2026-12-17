@@ -60,11 +60,7 @@ Draw, and the model follows (`sketch`):
 | --- | --- |
 | <img src="docs/examples/chat-elements.jpg" alt="The Elements page with a café's description, its picture and the button to add a view" width="360"> | <img src="docs/examples/chat-timeline.jpg" alt="The scene editor with who appears, where, what happens, and two blocks on a timeline" width="360"> |
 
-Ask what the model read, and the chat shows the exact prompt of a render (`get_generation`):
-
-<img src="docs/examples/chat-model-read.jpg" alt="The chat answering with the exact prompt the model read for the second shot of a scene" width="620">
-
-The pages follow the chat's language; these screenshots are in Portuguese.
+Ask what the model read, and the chat shows the exact prompt of a render (`get_generation`).
 
 The drawing and masking pages come from [mcp-canvas](https://github.com/tcpassos/mcp-canvas),
 the player and the comparison from [mcp-media](https://github.com/tcpassos/mcp-media).
