@@ -20,7 +20,10 @@ told from still frames.
 - **Cut or join finished videos**: `video.trim` / `video.join`.
 - **Sharper or smoother**: `improve_video` with the video's id (a clip, a continued
   video, a scene's joined video) and `sharper` (a larger picture) and/or `smoother`
-  (twice the frames a second), either or both. It asks the user first.
+  (twice the frames a second), either or both. It asks the user first. A video
+  made from an anime picture is made larger by the anime upscaler, which keeps the
+  faces as drawn; any other by SeedVR2. Pass `look` only for an uploaded video, or
+  when the user says the result looks wrong.
 
 Who is in the video and where comes from its first image (or, with `text_to_video`,
 from the prompt). Do not look for a LoRA of a
