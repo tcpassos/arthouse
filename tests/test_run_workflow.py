@@ -448,3 +448,24 @@ async def test_a_yes_in_words_without_the_question_is_not_taken(paced):
     out, _ = await _call({"prompt": "the fox turns", "image": _media(), "quality": 720},
                          user_confirmed="yes")
     assert out["status"] == "needs_yes" and paced.graphs == []
+
+
+async def test_a_package_whose_workflows_give_images_is_an_image_tool(comfy, tmp_path):
+    root = tmp_path / "models" / "views"
+    root.mkdir(parents=True)
+    (root / "model.yaml").write_text(MANIFEST.replace("type: video}", "type: image}")
+                                     .replace("name: clips", "name: views"),
+                                     encoding="utf-8")
+    (root / "guide.md").write_text("# Views guide.", encoding="utf-8")
+    (root / "i2v.json").write_text(json.dumps(I2V), encoding="utf-8")
+    (root / "smooth.json").write_text(json.dumps(SMOOTH), encoding="utf-8")
+    listing = await server.get_guide()
+    video, tools = listing.split("## Video")[1].split("## Image tools")
+    assert "`clips`" in video and "`views`" not in video
+    assert "`views`" in tools and "`clips`" not in tools
+    assert "they make no video" in tools
+    assert (await server.get_guide(package="views")).startswith("# Tools: views")
+    assert (await server.get_guide(package="clips")).startswith("# Video: clips")
+    for name in ("Loader", "LoadVideo"):
+        del comfy.nodes[name]
+    assert "## Image tools" not in await server.get_guide()  # none ready, none to install

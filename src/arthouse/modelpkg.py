@@ -231,7 +231,7 @@ class Output(BaseModel):
     """What a workflow run by `run_workflow` produces, and the node that saves it."""
     model_config = ConfigDict(extra="forbid")
     node: str
-    type: Literal["video"]
+    type: Literal["video", "image"]
 
 
 class Operation(BaseModel):

@@ -30,6 +30,7 @@ import mcp_media
 from mcp.server.mcpserver import Context
 from mcp.types import CallToolResult, TextContent
 from PIL import Image as PILImage
+from pydantic import ValidationError
 
 from arthouse import elements as elements_mod
 from arthouse import elements_server, images, imports, modelpkg, profiles, scene_server, scenes
@@ -37,6 +38,7 @@ from arthouse import elements_work as work
 from arthouse import server as srv
 from arthouse.elements import ElementError, Entry
 from arthouse.render import generate as gen_mod
+from arthouse.render import workflow as workflow_mod
 from arthouse.scenes import Scene, SceneError
 
 logger = logging.getLogger(__name__)
@@ -150,7 +152,8 @@ def _entry_view(data_dir: Path, entry: Entry, all_scenes: list[Scene]) -> dict[s
         "photo_gen": entry.pictures[0].from_generation if entry.pictures else None,
         "variants": [{"key": k, "name": elements_mod.shown_name(k, v), "look": v.look,
                       "photo": _photo(data_dir, entry, v.pictures[0]) if v.pictures else None,
-                      "photo_gen": v.pictures[0].from_generation if v.pictures else None}
+                      "photo_gen": v.pictures[0].from_generation if v.pictures else None,
+                      **({"angle": _angle_view(entry, v)} if v.angle is not None else {})}
                      for k, v in entry.variants.items()],
         "scenes": used, "pictures": pictures,
         "updated_at": entry.updated_at,
@@ -162,6 +165,17 @@ def _entry_view(data_dir: Path, entry: Entry, all_scenes: list[Scene]) -> dict[s
                      for k in (None, *entry.variants)}} if entry.kind == "place" else {}),
         **_work_state(entry.id),
     }
+
+
+def _angle_view(entry: Entry, var: elements_mod.Variant) -> dict[str, Any]:
+    """A view made from the main picture: its choices, and whether its picture came
+    from a main picture the place has no more."""
+    angle = var.angle
+    assert angle is not None
+    return {"turn": angle.turn, "height": angle.height, "distance": angle.distance,
+            "part": angle.part, "made_here": bool(var.pictures and angle.made_from),
+            "stale": bool(var.pictures and angle.made_from and entry.pictures
+                          and entry.pictures[0].file != angle.made_from)}
 
 
 #: Candidates are small tiles: read every few seconds, they are kept small when sent as data.
@@ -255,6 +269,18 @@ async def elements_models() -> str:
             except (TypeError, ValueError):
                 listed = {}
             out["loras"][name] = listed.get("files", [])
+    angles = srv.packages().get(work.ANGLES)
+    if angles is not None:
+        # Whether a place's view can be made from its main picture here, and what
+        # installing that takes.
+        try:
+            info = await srv._object_info()
+            ready: bool | None = not workflow_mod.missing(angles, work.ANGLE, info)
+        except Exception:  # noqa: BLE001  ComfyUI not answering: the page asks again
+            ready = None
+        out["angles"] = {"ready": ready, "volume_gb": angles.requirements.volume_gb
+                         if angles.requirements else None,
+                         "seconds": work.seconds_of_angle()}
     if installed is not None:
         _models = (time.monotonic(), out)
     return json.dumps(out, ensure_ascii=False)
@@ -376,7 +402,8 @@ async def elements_page(action: str, id: str | None = None, seen: int | None = N
                         portraits: int = 0, variant: str | None = None,
                         text: str | None = None, draft: dict[str, Any] | None = None,
                         generation_id: str | None = None, try_id: int | None = None,
-                        keep: bool = False) -> CallToolResult:
+                        keep: bool = False,
+                        angle: dict[str, Any] | None = None) -> CallToolResult:
     """For the Elements page, not for the assistant. `save` creates (no `id`) or changes
     an entry: `fields` among name, kind, traits, look; `variants` by key, each
     {name?, look?, picture?} or null to delete it; `picture` {generation_id, rect?}
@@ -391,7 +418,10 @@ async def elements_page(action: str, id: str | None = None, seen: int | None = N
     `generation_id` (or the part of one: `picture` {generation_id, rect}) when given; `try` makes one picture of `text` with the entry;
     `cancel` stops the entry's pictures; `drop_try` takes `try_id` off the list (with
     `keep`, the picture becomes one of the user's images); `forget` deletes the
-    candidate portrait `generation_id`. A `save` with `portraits` asks for them too."""
+    candidate portrait `generation_id`. A `save` with `portraits` asks for them too.
+    `angle` makes two pictures of a place's view `variant` from its main picture: with
+    `angle` {turn, height, distance, part} it creates the view, named `text`, and with
+    none it makes the view again as it was made."""
     data_dir = _cfg().data_dir
     try:
         if action == "save":
@@ -422,14 +452,16 @@ async def elements_page(action: str, id: str | None = None, seen: int | None = N
             return _told(await _pictures(data_dir, action, elements_mod.safe_id(id), portraits,
                                          variant, text, draft or {},
                                          picture or generation_id, try_id, keep))
+        if action == "angle":
+            return _told(_angle(data_dir, elements_mod.safe_id(id), variant, text, angle))
         if action == "view":
             return _told(view())
         if action == "remove":
             return _told(_remove(data_dir, elements_mod.safe_id(id)))
         if action == "restore":
             return _told(_restore(data_dir, removed or "", scene_ids or []))
-        raise ElementError("action is view, save, remove, restore, portrait, try, cancel, "
-                       "drop_try or forget")
+        raise ElementError("action is view, save, remove, restore, portrait, angle, try, "
+                           "cancel, drop_try or forget")
     except work.WorkRefused as exc:
         return _told({"status": "error", "error": str(exc), "code": exc.code}, error=True)
     except _Refused as exc:
@@ -623,6 +655,13 @@ def _save(data_dir: Path, entry_id: str | None, seen: int | None, fields: dict[s
                 else:
                     var = entry.variants[key]
                     var.pictures = [pic, *var.pictures[1:]]
+                    if var.angle is not None:
+                        # From the main picture it was made from, if it was made here.
+                        var.angle.made_from = next(
+                            (c.get("made_from", "") for c in work.candidates(
+                                data_dir, entry.id).get("portraits", [])
+                             if c.get("generation_id") == gen.id and c.get("variant") == key),
+                            "")
             if entry_id:
                 elements_mod.touch(entry)
             elements_mod.save(data_dir, entry)
@@ -730,6 +769,76 @@ def _portraits(data_dir: Path, entry_id: str, variant: str | None, count: int,
     work.ask([work.Item(kind=work.PORTRAIT, entry_id=entry.id, variant=variant, draft=draft,
                         picture=picture, promote=True, made_from=made_from)
               for _ in range(count)])
+
+
+def _angle(data_dir: Path, entry_id: str, variant: str | None, name: str | None,
+           angle: dict[str, Any] | None) -> dict[str, Any]:
+    """Two pictures of a place's view from its main picture: a new view, made with the
+    choices in `angle`, or one made that way before, made again."""
+    if not variant:
+        raise ElementError("give the view's key in `variant`")
+    key = elements_mod.check_variant(variant)
+    if key.endswith("-"):  # a mention would never reach it
+        raise ElementError("a view's key ends with a letter or a digit")
+    with elements_mod.lock():
+        entry = elements_mod.load(data_dir, entry_id)
+        if entry.kind != "place":
+            raise ElementError("only a place has views made from its picture")
+        if not entry.pictures:
+            raise _Refused("the place needs its main picture first", "no_main_picture")
+        if angle is None:
+            var = entry.variants.get(key)
+            if var is None or var.angle is None:
+                raise ElementError(f"'{key}' is not a view made from the main picture")
+            made = var.angle
+        else:
+            if key in entry.variants:
+                raise _Refused(f"{entry.name} has the view '{key}' already", "variant_taken",
+                               variant=key)
+            if len(entry.variants) >= elements_mod.MAX_VARIANTS:
+                raise _Refused(f"a place has up to {elements_mod.MAX_VARIANTS} views",
+                               "too_many_variants")
+            if set(angle) - {"turn", "height", "distance", "part"}:
+                raise ElementError("angle is {turn?, height?, distance?, part?}")
+            try:
+                made = elements_mod.Angle.model_validate(
+                    {**angle, "part": " ".join(str(angle.get("part") or "").split())})
+            except ValidationError as exc:
+                raise ElementError(f"angle: {exc.errors()[0]['msg']}") from None
+            if not made.changes():
+                raise _Refused("change at least one thing: the same picture would come back",
+                               "angle_unchanged")
+            shown = " ".join(str(name or "").split())
+            if len(shown) > elements_mod.NAME_MAX:
+                raise ElementError(f"a view's name has up to {elements_mod.NAME_MAX} characters")
+            had = elements_mod.same_variant_names(entry)
+            entry.variants[key] = elements_mod.Variant(
+                name="" if shown in ("", key) else shown, look=made.part[:elements_mod.TEXT_MAX],
+                angle=made)
+            if elements_mod.same_variant_names(entry) - had:
+                raise _Refused(f"two views would be called "
+                               f"{elements_mod.shown_name(key, entry.variants[key])}",
+                               "variant_name_taken", variant=key)
+            elements_mod.touch(entry)
+            elements_mod.save(data_dir, entry)
+        main = entry.pictures[0].file
+    try:
+        work.ask([work.Item(kind=work.PORTRAIT, entry_id=entry.id, variant=key,
+                            angle=made.model_dump(exclude={"made_from"}), made_from=main)
+                  for _ in range(2)])
+    except work.WorkRefused:
+        if angle is not None:  # nothing will be made: the new view goes again
+            with elements_mod.lock():
+                entry = elements_mod.load(data_dir, entry.id)
+                var = entry.variants.get(key)
+                if var is not None and var.angle is not None and not var.pictures:
+                    del entry.variants[key]
+                    elements_mod.touch(entry)
+                    elements_mod.save(data_dir, entry)
+        raise
+    entry = elements_mod.load(data_dir, entry.id)
+    return {"status": "done", "id": entry.id, "variant": key,
+            "entry": _entry_view(data_dir, entry, scenes.recent(data_dir, limit=10_000))}
 
 
 def _image_model_or_refuse() -> None:

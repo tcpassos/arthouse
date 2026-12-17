@@ -514,6 +514,8 @@ def _change(data_dir: Path, entry: Entry, everyone: list[Entry], action: str,
             pic = elements_mod.copy_picture(data_dir, entry, gen.images[0], view=f"{key}-anchor",
                                         from_generation=gen.id)
             var.pictures = [pic, *var.pictures[1:]]
+            if var.angle is not None:  # not made from the main picture here
+                var.angle.made_from = ""
         elif not var.pictures and entry.pictures:
             said.append("no image of the variant: the entry's own is followed, which brings "
                         "back its hairstyle; give one when the hair changes")

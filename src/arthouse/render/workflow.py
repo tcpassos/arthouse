@@ -17,6 +17,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from PIL import Image
 from pydantic import ValidationError
 
 from arthouse import video
@@ -472,8 +473,9 @@ def build(pkg: ModelPackage, name: str, values: dict[str, Any],
 
 async def start(client: ComfyClient, pkg: ModelPackage, name: str, generations_dir: Path, *,
                 values: dict[str, Any], media: dict[str, Generation],
-                notes: list[str]) -> Generation:
-    """Upload the files the inputs name, submit the workflow and persist it as "running"."""
+                notes: list[str], operation: str | None = None) -> Generation:
+    """Upload the files the inputs name, submit the workflow and persist it as "running".
+    `operation` labels it, when arthouse makes it for itself (the workflow's name else)."""
     values = dict(values)
     op = pkg.workflows()[name]
     if "seed" in op.slots and "seed" not in values:
@@ -492,7 +494,7 @@ async def start(client: ComfyClient, pkg: ModelPackage, name: str, generations_d
     size = values.get("size", "")
     width, height = op.sizes.get(size, (0, 0))
     gen = Generation(
-        id=new_generation_id(), model=pkg.name, operation=name, workflow=name,
+        id=new_generation_id(), model=pkg.name, operation=operation or name, workflow=name,
         status="running", prompt_id=prompt_id, prompt=values.get("prompt", ""),
         negative_prompt=values.get("negative_prompt"), seed=values.get("seed", 0),
         size=size, width=width, height=height,
@@ -574,6 +576,12 @@ async def finish(client: ComfyClient, gen: Generation, generations_dir: Path, im
             sheet_file = images_dir / f"{gen.id}_sheet.jpg"
             sheet_file.write_bytes(sheet)
             gen.sheet = str(sheet_file)
+    else:
+        try:
+            with Image.open(target) as im:
+                gen.width, gen.height = im.size
+        except OSError as exc:  # the file is still the result
+            logger.warning("could not read the size of %s: %s", gen.id, exc)
     gen.status, gen.finished_at = "done", time.time()
     save_generation(generations_dir, gen)
     return gen

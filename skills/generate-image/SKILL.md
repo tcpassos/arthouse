@@ -224,7 +224,10 @@ Never describe an image as matching when it does not.
   of her" in a new pose or place is not this: see "The same character or place again".
 - Then show the result beside the earlier image (see "Comparing images").
 - **"Different angle" / "a different moment":** new sheet, no seed; when the same
-  character or place must stay, see "The same character or place again".
+  character or place must stay, see "The same character or place again". The same
+  place seen from another side, from above or below, or a part of it up close, from a
+  picture of it: when `get_guide`'s "Image tools" part lists a package for that, call
+  `get_guide` with that package and use its workflow instead.
 - If you no longer have the earlier prompt in context, `get_generation` returns the
   prompt, seed and scene sheet for any generation id. When the user asks what the
   model read, quote its `model_read` word for word (the image view also shows it).
