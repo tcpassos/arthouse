@@ -147,6 +147,21 @@ def check_variant(name: Any) -> str:
     return key
 
 
+def shown_name(key: str, var: Variant) -> str:
+    """How the page shows a variant: its name, or its key in words."""
+    return var.name or key.replace("-", " ").capitalize()
+
+
+def same_variant_names(entry: Entry) -> set[frozenset[str]]:
+    """Each pair of variants the page would show under one name (no case, no accents).
+    Checked once all of a save's changes are in, so two names may swap."""
+    groups: dict[str, list[str]] = {}
+    for key, var in entry.variants.items():
+        groups.setdefault(fold(shown_name(key, var)), []).append(key)
+    return {frozenset((a, b)) for keys in groups.values()
+            for i, a in enumerate(keys) for b in keys[i + 1:]}
+
+
 def mention(entry: Entry, variant: str | None = None) -> str:
     """How a prompt names the entry."""
     base = f"@{entry.name}" if re.fullmatch(r"[^\W\d_][\w-]*", entry.name) else f"@[{entry.name}]"
@@ -454,9 +469,12 @@ def resolve(text: str, among: list[Entry]) -> tuple[list[tuple[Entry, str | None
     for name, variant, _ in mentions(text):
         entry = find(Path("."), name, among=among)
         if entry is None:
+            near = close_names(name, among) if among else []
+            spaced = [n for n in near if " " in n and fold(n).startswith(fold(name))]
             problems.append(f"no one called @{name} in the elements"
-                            + (f" (there is {', '.join(close_names(name, among))})"
-                               if among else " (it is empty)"))
+                            + (f" (there is {', '.join(near)})" if among else " (it is empty)")
+                            + (f": a name with spaces is written @[{spaced[0]}]"
+                               if spaced else ""))
             continue
         if variant and variant not in entry.variants and not entry.variants:
             # "@Mira:10pm": no variants at all, so the colon was the text's own.
@@ -602,6 +620,7 @@ def summary(entry: Entry, *, long: bool = False) -> dict[str, Any]:
         if entry.loras:
             out["loras"] = [lo.model_dump() for lo in entry.loras]
         if entry.variants:
-            out["variants"] = {k: {"look": v.look, "pictures": len(v.pictures)}
+            out["variants"] = {k: {"look": v.look, "pictures": len(v.pictures),
+                                   **({"name": v.name} if v.name else {})}
                                for k, v in entry.variants.items()}
     return out

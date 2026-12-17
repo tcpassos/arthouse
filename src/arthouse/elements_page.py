@@ -31,7 +31,7 @@ from mcp.types import CallToolResult, TextContent
 from PIL import Image as PILImage
 
 from arthouse import elements as elements_mod
-from arthouse import elements_server, images, imports, scene_server, scenes
+from arthouse import elements_server, images, imports, modelpkg, scene_server, scenes
 from arthouse import elements_work as work
 from arthouse import server as srv
 from arthouse.elements import ElementError, Entry
@@ -147,7 +147,7 @@ def _entry_view(data_dir: Path, entry: Entry, all_scenes: list[Scene]) -> dict[s
         "traits": entry.traits, "look": entry.look,
         "photo": _photo(data_dir, entry, elements_mod.anchor(entry)),
         "photo_gen": entry.pictures[0].from_generation if entry.pictures else None,
-        "variants": [{"key": k, "name": v.name or k.replace("-", " ").capitalize(), "look": v.look,
+        "variants": [{"key": k, "name": elements_mod.shown_name(k, v), "look": v.look,
                       "photo": _photo(data_dir, entry, v.pictures[0]) if v.pictures else None,
                       "photo_gen": v.pictures[0].from_generation if v.pictures else None}
                      for k, v in entry.variants.items()],
@@ -156,6 +156,8 @@ def _entry_view(data_dir: Path, entry: Entry, all_scenes: list[Scene]) -> dict[s
         "portrait_model": entry.portrait_model, "made_with": entry.made_with,
         "loras": [lo.model_dump() for lo in entry.loras],
         "candidates": _candidates(data_dir, entry),
+        **({"fits": {k or "": elements_server.fits_aspects(entry, k)
+                     for k in (None, *entry.variants)}} if entry.kind == "place" else {}),
         **_work_state(entry.id),
     }
 
@@ -171,7 +173,8 @@ def _candidates(data_dir: Path, entry: Entry) -> list[dict[str, Any]]:
         url = srv._image_url(gen.images[0]) if gen and gen.images else None
         if url or (gen and gen.images):
             out.append({"generation_id": gen.id, "variant": c.get("variant"),
-                        "url": url or _data_thumb(Path(gen.images[0]), CANDIDATE_SIDE)})
+                        "url": url or _data_thumb(Path(gen.images[0]), CANDIDATE_SIDE
+                                                  * (2 if entry.kind == "place" else 1))})
     return out
 
 
@@ -241,6 +244,7 @@ async def elements_models() -> str:
             continue
         out["packages"].append({"name": name, "title": pkg.title or name,
                                 "follows": "character" in pkg.controls,
+                                "follows_place": "place" in modelpkg.follows(pkg),
                                 "seconds": work.seconds(name)})
         if "lora" in pkg.library:
             try:
@@ -354,8 +358,8 @@ async def elements_page(action: str, id: str | None = None, seen: int | None = N
             if portraits and not 1 <= portraits <= 2:
                 raise ElementError("portraits is 1 or 2")
             if portraits and (fields or {}).get("kind", None if id else "character") \
-                    not in (None, "character"):
-                raise ElementError("portraits are for characters")
+                    not in (None, "character", "place"):
+                raise ElementError("portraits are for characters and places")
             out = _save(data_dir, id, seen, fields or {}, variants or {}, picture,
                         set(keep_mine or []))
             if portraits:
@@ -483,6 +487,7 @@ def _save(data_dir: Path, entry_id: str | None, seen: int | None, fields: dict[s
             entry = Entry(id=elements_mod.new_id(name), name=name)
             seen = None
         old_name = entry.name
+        had = elements_mod.same_variant_names(entry)  # older clashes block nothing else
         conflicts: list[dict[str, Any]] = []
         wanted: dict[str, Any] = {}
         for field, value in fields.items():
@@ -544,6 +549,11 @@ def _save(data_dir: Path, entry_id: str | None, seen: int | None, fields: dict[s
             pic = _change_variant(entry, key, change, all_scenes, data_dir)
             if pic is not None:
                 pending.append((key, *_picture_in(pic)))
+        if new := elements_mod.same_variant_names(entry) - had:
+            key = max(next(iter(new)))
+            raise _Refused(f"two variants would be called "
+                           f"{elements_mod.shown_name(key, entry.variants[key])}",
+                           "variant_name_taken", variant=key)
         rewrites = [] if entry.name == old_name else [
             r for s in all_scenes
             if (r := _renamed_scene(scenes.load(data_dir, s.id), old_name, entry)) is not None]
@@ -604,8 +614,15 @@ def _loras_in(value: Any) -> list[elements_mod.Lora]:
 def _portraits(data_dir: Path, entry_id: str, variant: str | None, count: int,
                draft: dict[str, Any], picture: str | dict[str, Any] | None) -> None:
     entry = elements_mod.load(data_dir, entry_id)
-    if entry.kind != "character":
-        raise ElementError("portraits are for characters")
+    if entry.kind not in ("character", "place"):
+        raise ElementError("portraits are for characters and places")
+    if entry.kind == "place" and variant is not None:
+        # Words alone would draw another place: a view gets its picture from an image.
+        raise _Refused("a view of a place takes its picture from an image",
+                       "view_from_an_image")
+    asked = (draft or {}).get("traits")
+    if entry.kind == "place" and not (asked if isinstance(asked, str) else entry.traits).strip():
+        raise _Refused("say what the place is like to make its picture", "needs_words")
     if not 1 <= count <= 2:
         raise ElementError("portraits is 1 or 2")
     _image_model_or_refuse()
@@ -709,7 +726,7 @@ def _change_variant(entry: Entry, key: str, change: dict[str, Any] | None,
             if var.tags_look:
                 var.tags_look = ""
                 entry.tags_stale = True
-    if not var.look:
+    if not var.look and entry.kind != "place":
         raise _Refused("a variant needs its look", "variant_needs_look", variant=key)
     return change.get("picture")
 
