@@ -147,6 +147,21 @@ def check_variant(name: Any) -> str:
     return key
 
 
+def shown_name(key: str, var: Variant) -> str:
+    """How the page shows a variant: its name, or its key in words."""
+    return var.name or key.replace("-", " ").capitalize()
+
+
+def same_variant_names(entry: Entry) -> set[frozenset[str]]:
+    """Each pair of variants the page would show under one name (no case, no accents).
+    Checked once all of a save's changes are in, so two names may swap."""
+    groups: dict[str, list[str]] = {}
+    for key, var in entry.variants.items():
+        groups.setdefault(fold(shown_name(key, var)), []).append(key)
+    return {frozenset((a, b)) for keys in groups.values()
+            for i, a in enumerate(keys) for b in keys[i + 1:]}
+
+
 def mention(entry: Entry, variant: str | None = None) -> str:
     """How a prompt names the entry."""
     base = f"@{entry.name}" if re.fullmatch(r"[^\W\d_][\w-]*", entry.name) else f"@[{entry.name}]"

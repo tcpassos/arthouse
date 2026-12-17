@@ -457,6 +457,7 @@ def _change(data_dir: Path, entry: Entry, everyone: list[Entry], action: str,
             generation_id: str | None, variant: str | None, view: str | None, lora: Any,
             new_name: str | None) -> list[str]:
     said: list[str] = []
+    had = elements_mod.same_variant_names(entry)  # older clashes block nothing else
     gen = _picture_from(generation_id) if generation_id else None
     vocab = _vocabulary(entry.made_with)
     if variant is not None:
@@ -473,6 +474,12 @@ def _change(data_dir: Path, entry: Entry, everyone: list[Entry], action: str,
                                 "replace the entry's own")
             var = elements_mod.Variant()
             entry.variants[key] = var
+            # Before any file is written: a refused variant leaves nothing behind.
+            if clash := elements_mod.same_variant_names(entry) - had:
+                other = next(k for k in next(iter(clash)) if k != key)
+                raise ElementError(f"the variant '{key}' would show under the name of "
+                                   f"'{other}' ({elements_mod.shown_name(other, entry.variants[other])}): "
+                                   "pick another variant word, one name per variant")
             said.append(f"variant {key} added: {elements_mod.mention(entry, key)}")
         elif var is None:
             raise ElementError(f"{entry.name} has no variant '{key}' "

@@ -147,7 +147,7 @@ def _entry_view(data_dir: Path, entry: Entry, all_scenes: list[Scene]) -> dict[s
         "traits": entry.traits, "look": entry.look,
         "photo": _photo(data_dir, entry, elements_mod.anchor(entry)),
         "photo_gen": entry.pictures[0].from_generation if entry.pictures else None,
-        "variants": [{"key": k, "name": v.name or k.replace("-", " ").capitalize(), "look": v.look,
+        "variants": [{"key": k, "name": elements_mod.shown_name(k, v), "look": v.look,
                       "photo": _photo(data_dir, entry, v.pictures[0]) if v.pictures else None,
                       "photo_gen": v.pictures[0].from_generation if v.pictures else None}
                      for k, v in entry.variants.items()],
@@ -487,6 +487,7 @@ def _save(data_dir: Path, entry_id: str | None, seen: int | None, fields: dict[s
             entry = Entry(id=elements_mod.new_id(name), name=name)
             seen = None
         old_name = entry.name
+        had = elements_mod.same_variant_names(entry)  # older clashes block nothing else
         conflicts: list[dict[str, Any]] = []
         wanted: dict[str, Any] = {}
         for field, value in fields.items():
@@ -548,6 +549,11 @@ def _save(data_dir: Path, entry_id: str | None, seen: int | None, fields: dict[s
             pic = _change_variant(entry, key, change, all_scenes, data_dir)
             if pic is not None:
                 pending.append((key, *_picture_in(pic)))
+        if new := elements_mod.same_variant_names(entry) - had:
+            key = max(next(iter(new)))
+            raise _Refused(f"two variants would be called "
+                           f"{elements_mod.shown_name(key, entry.variants[key])}",
+                           "variant_name_taken", variant=key)
         rewrites = [] if entry.name == old_name else [
             r for s in all_scenes
             if (r := _renamed_scene(scenes.load(data_dir, s.id), old_name, entry)) is not None]

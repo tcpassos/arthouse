@@ -189,6 +189,30 @@ input.t:focus,textarea:focus{border-color:var(--ac);outline:none}
 .pic.wide.none{display:grid;place-items:center;font-size:13.5px;font-weight:400;padding:24px;text-align:center;color:var(--mu)}
 .vs.wide button{width:112px;height:63px}
 .solo.place .pills{margin-top:-4px}
+.pills{align-items:center}
+.pw{display:inline-flex;align-items:center;border-radius:99px;background:var(--b2)}
+.pw.on{background:var(--b3);box-shadow:inset 0 0 0 1.5px var(--ac)}
+.pw.unnamed{box-shadow:inset 0 0 0 1.5px var(--wa)}
+.pills .pw>button[data-vs]{background:none;box-shadow:none}
+.pills .pw .px{min-height:40px;padding:0 12px 0 2px;color:var(--mu);background:none}
+.pills .pw .px:hover{color:var(--tx)}
+.pe{display:flex;align-items:center;gap:8px;padding:0 14px 0 5px;min-height:40px}
+.pe i{width:30px;height:30px;border-radius:50%;background:var(--b3) center/cover;flex:none}
+.pe input{background:none;border:0;padding:0;margin:0;color:var(--tx);font:inherit;font-size:13.5px;width:auto;min-width:0;outline:none;box-shadow:none;border-radius:0}
+.pe input:focus,.pe input:focus-visible{outline:none;box-shadow:none;border:0;background:none}
+.pe input::placeholder{color:var(--mu)}
+.acts{display:inline-flex;align-items:center;background:var(--b2);border-radius:10px;padding:3px;max-width:100%;box-sizing:border-box}
+.acts button{white-space:nowrap;border:0;background:none;color:var(--tx);border-radius:8px;padding:0 12px;min-height:34px;font-size:13px;display:inline-flex;align-items:center;gap:7px}
+.acts button:hover:not(:disabled){background:var(--b3)}
+.acts button:disabled{color:#62626b;cursor:default}
+.acts button svg{color:var(--mu);flex:none}
+.acts .dv{width:1px;height:18px;background:var(--ln);flex:none}
+.acts.col{display:flex;flex-direction:column;align-items:stretch;width:100%}
+.acts.col button{justify-content:flex-start;padding:0 10px}
+.acts.col .dv{width:auto;height:1px;margin:2px 8px}
+.l2{display:block;font-size:12.5px;color:var(--mu);margin-top:18px}
+.l2+.try{margin-top:6px}
+@container (max-width:640px){.acts.col{display:inline-flex;flex-direction:row;align-items:center;width:auto}.acts.col .dv{width:1px;height:18px;margin:0}}
 </style>
 </head>
 <body>
@@ -229,7 +253,10 @@ const IC={
  plus:'<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2v10M2 7h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
  more:'<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><g fill="currentColor"><circle cx="4" cy="9" r="1.5"/><circle cx="9" cy="9" r="1.5"/><circle cx="14" cy="9" r="1.5"/></g></svg>',
  back:'<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M11 4L6 9l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
- down:'<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5L6 7.5l3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'};
+ down:'<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5L6 7.5l3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+ x:'<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+ redo:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>',
+ image:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-9 9"/></svg>'};
 
 /* state: SV is what the server says; a draft holds only what the user changed */
 let SV={entries:[],recent:[],can_upload:false},LOADED=false,LOADERR='';
@@ -248,7 +275,7 @@ function changed(e,d=DR[e.id]){
  if(!d)return false;
  if(Object.keys(d.f).some(k=>!same(d.f[k],e[k])))return true;
  if(d.pic||d.nv.length)return true;
- return Object.entries(d.v).some(([k,c])=>{if(c===null)return !!varOf(e,k);const x=varOf(e,k);return !x||c.pic||('look' in c&&c.look!==x.look)||('name' in c&&c.name!==x.name)});
+ return Object.entries(d.v).some(([k,c])=>{if(c===null)return !!varOf(e,k);const x=varOf(e,k);return !x||c.pic||('look' in c&&c.look!==x.look)||('name' in c&&shown(e,k)!==x.name)});
 }
 function sinceChat(e,field){const d=DR[e.id];return d&&(e.field_versions||{})[field]>d.seen&&!d.keep.includes(field)}
 /* a field the chat changed while the user was changing it too */
@@ -283,11 +310,11 @@ function sub(e){
  return `<span>${vis?(e.kind==='place'?tn('elements.n_views',vis+1):tn('elements.n_looks',vis+1))+', '+sc.toLowerCase():sc}</span>`}
 function avatar(e){const p=photoStyle(e,'base');return p?`<i class="av" style="${p.s}"></i>`:`<i class="av">${esc((e.name||'?')[0])}</i>`}
 function list(){
- const groups=[['character',T('elements.characters')],['style',T('elements.styles')],['place',T('elements.places_and_things')]];
+ const groups=[['character',T('elements.characters')],['place',T('elements.places')],['object',T('elements.objects')],['style',T('elements.styles')]];
  let h='';
  for(const [k,t] of groups){
   if(filter!=='all'&&filter!==k)continue;
-  const es=SV.entries.filter(e=>e.kind===k||(k==='place'&&e.kind==='object'));
+  const es=SV.entries.filter(e=>e.kind===k);
   if(!es.length)continue;
   if(filter==='all')h+=`<div class="gl">${t}</div>`;
   h+=es.map(e=>`<button class="it" data-id="${esc(e.id)}" aria-current="${sel===e.id}">${avatar(e)}<div><b>${esc(val(e,'name'))}${changed(e)?`<i class="dot" title="${T('elements.unsaved_changes')}"></i>`:''}</b>${sub(e)}</div></button>`).join('');
@@ -296,7 +323,7 @@ function list(){
  return h||`<p class="empty">${SV.entries.length?T('elements.nothing_here_yet'):T('elements.no_elements_yet_make_one_with')}</p>`;
 }
 function render(){
- const F=[['all',T('elements.all')],['character',T('elements.characters')],['style',T('elements.styles')],['place',T('elements.places_and_things')]];
+ const F=[['all',T('elements.all')],['character',T('elements.characters')],['place',T('elements.places')],['object',T('elements.objects')],['style',T('elements.styles')]];
  app.innerHTML=`<header class="hd"><button class="bk" data-a="back">${IC.back}${T('elements.elements')}</button><h2>${T('elements.elements')}</h2><div class="fl" role="group" aria-label="${T('elements.filter')}">${F.map(([k,t])=>`<button data-f="${k}" aria-pressed="${filter===k}">${t}</button>`).join('')}</div>${host.resources?'':`<button class="b2" data-a="refresh">${T('elements.refresh')}</button>`}<button class="b2" id="new">${IC.plus}${T('elements.new_2')}</button></header>
  <div class="body"><nav class="ls" aria-label="${T('elements.elements')}">${list()}</nav><section class="pn${BUSY?' busy':''}" id="pn">${sel==='new'?(PK?pickView():newForm()):PK?pickView():pane()}</section></div>${zoomView()}`;
 }
@@ -308,16 +335,20 @@ function saveBar(e){
  return `<div class="sp"></div><div class="bar">${msg}<button class="b2" data-a="discard" ${BUSY?'disabled':''}>${T('elements.discard')}</button><button class="b1" data-a="save" ${err||BUSY||open?'disabled':''}>${T('elements.save')}</button></div>`}
 function blockedBy(e){const d=DR[e.id];return !d||d.cf.length||['name','traits','look','kind'].some(k=>clash(e,k))}
 function canSave(e){return changed(e)&&!BUSY&&!blockedBy(e)&&!nameErr(val(e,'name'),e)&&!newVarErr(e)}
-function newVarErr(e){const d=DR[e.id];if(!d||e.kind==='place')return '';for(const k of liveVars(e)){if(!String(vval(e,k,'look')||'').trim())return T('elements.describe_the_clothes_and_hair_of')}return ''}
+function newVarErr(e){const d=DR[e.id];if(!d)return '';
+ /* only a name changed here blocks the save: an older clash is the chat's to fix */
+ for(const k of liveVars(e)){const mine=d.nv.includes(k)||(d.v[k]&&'name' in d.v[k]);if(mine&&dupName(e,k))return e.kind==='place'?T('elements.view_name_taken'):T('elements.look_name_taken');
+  if(e.kind!=='place'&&!String(vval(e,k,'look')||'').trim())return T('elements.describe_the_clothes_and_hair_of')}
+ return ''}
 function conflictBox(e,field){
  const c=clash(e,field);if(!c)return '';
  const gone=field.startsWith('variant:')&&c.now===null,now=Array.isArray(c.now)?c.now.map(l=>String(l.name||'').replace(/\.safetensors$/,'')).join(', '):field==='portrait_model'?((MODELS&&(MODELS.packages.find(p=>p.name===c.now)||{}).title)||c.now||T('elements.automatic')):typeof c.now==='object'&&c.now?(c.now.look||''):c.now;
  return `<div class="cf"><div>${gone?T('elements.the_chat_deleted_this_look'):`${T('elements.the_chat_changed_it_to')} <b>${esc(now||T('elements.empty'))}</b>`}</div><div class="row"><button class="b2" data-a="mine" data-field="${esc(field)}">${T('elements.keep_mine')}</button><button class="b2" data-a="theirs" data-field="${esc(field)}">${T('elements.use_the_chat_s')}</button></div></div>`}
-function head(e,items=''){
+function head(e){
  const inUse=e.scenes.length>0,name=String(val(e,'name')).trim();
  const rename=name&&name!==e.name&&inUse&&!nameErr(name,e)?`<span class="hint">${esc(T('elements.in_the_scenes_becomes',{old:mention(e.name),new:mention(name)}))}</span>`:'';
  return `<div class="hr"><div class="nm"><input class="name" id="f-name" value="${esc(val(e,'name'))}" aria-label="${T('elements.name')}" title="${T('elements.click_to_rename')}" autocomplete="off" maxlength="60">${rename}${conflictBox(e,'name')}</div>
- <div class="mw"><button class="ic" data-a="menu" aria-label="${T('elements.more_options')}" aria-expanded="${menu}">${IC.more}</button>${menu?`<div class="mn">${items}${written(e)?`<button class="dg" disabled>${DEL()[e.kind]}</button><small>${esc(T('elements.it_is_written_take_it_out',{where:written(e)}))}</small>`:`<button class="dg" data-a="remove">${inUse?T('elements.take_out_of_the_scenes_and'):DEL()[e.kind]}</button>`}</div>`:''}</div></div>`}
+ <div class="mw"><button class="ic" data-a="menu" aria-label="${T('elements.more_options')}" aria-expanded="${menu}">${IC.more}</button>${menu?`<div class="mn">${written(e)?`<button class="dg" disabled>${DEL()[e.kind]}</button><small>${esc(T('elements.it_is_written_take_it_out',{where:written(e)}))}</small>`:`<button class="dg" data-a="remove">${inUse?T('elements.take_out_of_the_scenes_and'):DEL()[e.kind]}</button>`}</div>`:''}</div></div>`}
 function written(e){const s=e.scenes.filter(x=>x.blocks&&x.blocks.length);if(!s.length)return '';
  return s.map(x=>T('elements.in_blocks_of_scene',{blocks:x.blocks.join(', '),title:x.title||T('elements.untitled')})).join(T('elements.and'))}
 function field(id,label,note,v,rows=2,ph=''){return `<label class="f"><span class="l">${label}${note?`<em>${note}</em>`:''}</span><textarea id="${id}" rows="${rows}" maxlength="600" placeholder="${esc(ph)}">${esc(v)}</textarea></label>`}
@@ -328,31 +359,21 @@ function styleExtras(e){
  return h}
 function pane(){
  const e=ent(sel);if(!e)return `<p class="empty">${LOADED?T('elements.pick_an_element_in_the_list'):''}</p>`;
- const d=draftOf(e);
+ draftOf(e);
  if(e.kind==='place')return placePane(e);
  if(e.kind!=='character'){
   const label=e.kind==='style'?T('elements.lines_colours_light'):'';
-  return `<div class="solo">${head(e,e.kind==='style'?`<button data-a="pick">${T('elements.example_picture')}</button>`:'')}${field('f-traits',T('elements.what_it_is_like'),label,val(e,'traits'),3)}${conflictBox(e,'traits')}${tryBox(e)}${e.kind==='style'?styleExtras(e):''}</div>${saveBar(e)}`}
+  return `<div class="solo">${head(e)}${field('f-traits',T('elements.what_it_is_like'),label,val(e,'traits'),3)}${conflictBox(e,'traits')}${tryBox(e)}${e.kind==='style'?styleExtras(e):''}</div>${saveBar(e)}`}
  const keys=liveVars(e);if(vsel!=='base'&&!keys.includes(vsel))vsel='base';
- const v=vsel!=='base'?vsel:null;
- let pic,un='';
- const p=photoStyle(e,v||'base');
- if(v){
-  const main=photoStyle(e,'base');
-  pic=p?`<div class="pic${p.pend?' pend':''}" style="${p.s}"></div>`:`<div class="pic ${main?'dim':'none'}" style="${main?main.s:''}">${main?`<span class="lb">${T('elements.uses_the_main_picture')}</span>`:esc((e.name||'?')[0])}</div>`;
-  un=portraits(e,v);
-  if(!p&&!un.includes('data-cand'))un+=`<span class="hint mu">${T('elements.worth_a_picture_of_its_own')}</span>`;
- }else{
-  pic=p?`<div class="pic${p.pend?' pend':''}" style="${p.s}"></div>`:`<div class="pic none">${esc((e.name||'?')[0])}</div>`;
-  un=portraits(e,null);
- }
- const vname=k=>{const n=vval(e,k,'name');return n||T('elements.no_name')};
- const pills=`<div class="pills" role="group" aria-label="${T('elements.looks')}"><button aria-pressed="${!v}" data-vs="base"><i style="${(photoStyle(e,'base')||{}).s||''}"></i>${T('elements.default')}</button>${keys.map(k=>`<button aria-pressed="${vsel===k}" data-vs="${esc(k)}"><i style="${(photoStyle(e,k)||photoStyle(e,'base')||{}).s||''}"></i>${esc(vname(k))}</button>`).join('')}${keys.length<12?`<button class="add" data-a="addvar" title="${T('elements.other_clothes_or_hair_same_face')}">${IC.plus}${T('elements.look')}</button>`:''}</div>`;
- const items=`<button data-a="pick">${v?T('elements.picture_of_the_look_from_an'):T('elements.picture_from_an_image')}</button>${v?`<button data-a="delvar">${esc(T('elements.delete_look',{look:vname(v)}))}</button>`:''}`;
+ const v=vsel!=='base'?vsel:null,p=photoStyle(e,v||'base'),main=photoStyle(e,'base');
+ const pic=p?`<div class="pic${p.pend?' pend':''}" style="${p.s}"></div>`:v&&main?`<div class="pic dim" style="${main.s}"><span class="lb">${T('elements.uses_the_main_picture')}</span></div>`:`<div class="pic none">${esc((e.name||'?')[0])}</div>`;
+ let un=photoActions(e,v,false);
+ if(v&&varOf(e,v)&&!p&&!e.job&&!(e.candidates||[]).some(c=>c.variant===v))un+=`<span class="hint mu">${T('elements.worth_a_picture_of_its_own')}</span>`;
  return `<div class="top"><div class="cl">${pic}<div class="un">${un}</div></div>
-  <div class="cr">${head(e,items)}<div class="fm">${pills}
+  <div class="cr">${head(e)}<div class="fm">
   ${field('f-traits',T('elements.face_and_body'),T('elements.never_changes'),val(e,'traits'))}${conflictBox(e,'traits')}
-  ${v?`<label class="f"><span class="l">${T('elements.name_of_the_look')}</span><input class="t" id="f-vname" value="${esc(vval(e,v,'name'))}" placeholder="${T('elements.e_g_summer')}" autocomplete="off" maxlength="60"></label>${field('f-vlook',T('elements.clothes_and_hair'),T('elements.this_look_only'),vval(e,v,'look'),2,T('elements.e_g_light_dress_hair_down'))}${conflictBox(e,'variant:'+v)}`
+  ${pills(e,false)}
+  ${v?`${field('f-vlook',esc(T('elements.clothes_and_hair_of',{look:shown(e,v)})),'',vval(e,v,'look'),2,T('elements.e_g_light_dress_hair_down'))}${conflictBox(e,'variant:'+v)}`
     :`${field('f-look',T('elements.clothes_and_hair'),keys.length?T('elements.of_the_default_look'):T('elements.can_change_per_look'),val(e,'look'))}${conflictBox(e,'look')}`}
   </div></div></div>${tryBox(e)}${charExtras(e)}${saveBar(e)}`}
 
@@ -361,60 +382,69 @@ function pane(){
 function placePane(e){
  const keys=liveVars(e);if(vsel!=='base'&&!keys.includes(vsel))vsel='base';
  const v=vsel!=='base'?vsel:null,p=photoStyle(e,v||'base');
- const vname=k=>{const n=vval(e,k,'name');return n||T('elements.no_name')};
  const pic=p?`<div class="pic wide${p.pend?' pend':''}" style="${p.s}"></div>`:`<div class="pic wide none">${v?T('elements.place_view_no_picture'):T('elements.place_no_picture')}</div>`;
- const pills=photoStyle(e,'base')||keys.length?`<div class="pills" role="group" aria-label="${T('elements.place_views')}"><button aria-pressed="${!v}" data-vs="base"><i style="${(photoStyle(e,'base')||{}).s||''}"></i>${T('elements.place_main_view')}</button>${keys.map(k=>`<button aria-pressed="${vsel===k}" data-vs="${esc(k)}"><i style="${(photoStyle(e,k)||{}).s||''}"></i>${esc(vname(k))}</button>`).join('')}${keys.length<6?`<button class="add" data-a="addvar" title="${T('elements.place_add_view_tip')}">${IC.plus}${T('elements.place_view')}</button>`:''}</div>`:'';
- const items=`<button data-a="pick">${v?T('elements.place_view_picture_from_an_image'):T('elements.picture_from_an_image')}</button>${v?`<button data-a="delvar">${esc(T('elements.place_delete_view',{view:vname(v)}))}</button>`:''}`;
  const fits=(e.fits||{})[v||''],saved=v?!!(varOf(e,v)||{}).photo:!!e.photo,pend=v?(DR[e.id]&&DR[e.id].v[v]&&DR[e.id].v[v].pic):(DR[e.id]&&DR[e.id].pic);
  const notWide=saved&&!pend&&fits&&!fits.includes('16:9');
  const noModel=MODELS&&(MODELS.packages||[]).length&&!(MODELS.packages||[]).some(x=>x.follows_place);
- return `<div class="solo place">${head(e,items)}${field('f-traits',T('elements.what_it_is_like'),'',val(e,'traits'),2,T('elements.e_g_small_wooden_cafe_large'))}${conflictBox(e,'traits')}
+ return `<div class="solo place">${head(e)}${field('f-traits',T('elements.what_it_is_like'),'',val(e,'traits'),2,T('elements.e_g_small_wooden_cafe_large'))}${conflictBox(e,'traits')}
   <span class="hint mu">${T('elements.place_words_tip')}</span>
-  ${pills}${v?`<label class="f"><span class="l">${T('elements.place_view_name')}</span><input class="t" id="f-vname" value="${esc(vval(e,v,'name'))}" placeholder="${T('elements.place_view_name_eg')}" autocomplete="off" maxlength="60"></label>${field('f-vlook',T('elements.place_view_shows'),T('elements.optional'),vval(e,v,'look'),2,T('elements.place_view_shows_eg'))}${conflictBox(e,'variant:'+v)}`:''}
-  ${pic}<div class="un">${v?placeViewActions(e,v):placeActions(e)}</div>
+  ${photoStyle(e,'base')||keys.length?pills(e,true):''}${v?`${field('f-vlook',T('elements.place_view_shows'),T('elements.optional'),vval(e,v,'look'),2,T('elements.place_view_shows_eg'))}${conflictBox(e,'variant:'+v)}`:''}
+  ${pic}<div class="un">${photoActions(e,v,true)}</div>
   ${notWide?`<span class="hint">${T('elements.place_not_wide')}</span>`:''}${noModel?`<span class="hint">${T('elements.place_no_model_follows')}</span>`:''}
   <span class="hint mu">${p?T('elements.place_frame'):T('elements.place_tip')}</span></div>${saveBar(e)}`}
-function placeActions(e){
- const d=DR[e.id],cands=(e.candidates||[]).filter(c=>!c.variant),job=e.job&&!e.job.variant?e.job:null;
- const cur=d&&d.pic?d.pic.generation_id:e.photo_gen,has=!!e.photo||!!(d&&d.pic),words=String(val(e,'traits')||'').trim();
- let h='';
- if(cands.length||job)h+=`<div class="vs wide">${cands.map(c=>`<button style="${bg(c.url)}" aria-pressed="${c.generation_id===cur}" data-cand="${esc(c.generation_id)}" aria-label="${T('elements.use_as_the_picture')}" title="${T('elements.use_as_the_picture')}"></button>`).join('')}${job?Array.from({length:Math.min(job.left,2)},()=>`<button class="wait" disabled aria-label="${T('elements.making')}"></button>`).join(''):''}</div>`;
- if(job)h+=`<div class="row"><span class="prog">${job.waiting_video?T('elements.waiting_for_the_scene_video_to'):T('elements.place_making_picture')}</span><button class="lk" data-a="cancel">${T('elements.cancel')}</button></div>`;
- else if(NOIMG())h+=`<span class="hint">${esc(NOIMG_SAY())}</span><div class="row"><button class="lk" data-a="pick">${has?T('elements.place_change_picture'):T('elements.use_a_picture')}</button></div>`;
- else{h+=`<div class="row"><button class="${has||cands.length?'b2':'b1'}" data-a="portrait" ${words?'':'disabled'}>${has||cands.length?T('elements.place_make_others'):T('elements.place_make_picture')}</button><button class="lk" data-a="pick">${has?T('elements.place_change_picture'):T('elements.use_a_picture')}</button></div>`;
-  if(!words)h+=`<span class="hint mu">${T('elements.place_describe_to_make')}</span>`}
- if(e.portrait_error&&!job&&!NOIMG())h+=`<span class="err">${esc(e.portrait_error_code==='no_image_model'?NOIMG_SAY():T('elements.place_picture_failed')+e.portrait_error)}</span>`;
- if(d&&d.pic)h+=`<span class="hint">${T('elements.new_picture_kept_when_you_save')}</span>`;
- return h}
-function placeViewActions(e,v){
- const d=DR[e.id],x=varOf(e,v),pend=d&&d.v[v]&&d.v[v].pic,has=!!pend||!!(x&&x.photo);
- return `<div class="row"><button class="${has?'b2':'b1'}" data-a="pick">${has?T('elements.place_change_picture'):T('elements.use_a_picture')}</button></div><span class="hint mu">${T('elements.place_view_how')}</span>${pend?`<span class="hint">${T('elements.new_picture_kept_when_you_save')}</span>`:''}`}
 
-/* portraits: the candidates made for the entry or one look, and the one being made */
-function portraits(e,v){
+/* looks (or a place's views) as pills: the chosen one shows × to delete it, and a click on
+   it edits its name in place; a look left with no name gets "Look 2" when saved */
+let PE=null;
+function autoNames(e){/* a name given once stays (d.v[k].auto): it is what the user saw */
+ const place=e.kind==='place',d=DR[e.id],keys=liveVars(e),used=new Set(),out={};let n=2;
+ for(const k of keys){const nm=String(vval(e,k,'name')||'').trim(),a=d&&d.v[k]&&d.v[k].auto;if(nm)used.add(fold(nm));else if(a){used.add(fold(a));out[k]=a}}
+ for(const k of keys){if(k in out||String(vval(e,k,'name')||'').trim())continue;let s;
+  do{s=place?T('elements.place_view_n',{n}):T('elements.look_n',{n});n++}while(used.has(fold(s)));used.add(fold(s));out[k]=s}
+ return out}
+function shown(e,k){return String(vval(e,k,'name')||'').trim()||autoNames(e)[k]||''}
+function dupName(e,k){/* the same name as another look, or as the default one */
+ const n=fold(shown(e,k));if(!n)return false;
+ if(n===fold(e.kind==='place'?T('elements.place_main_view'):T('elements.default')))return true;
+ return liveVars(e).some(o=>o!==k&&fold(shown(e,o))===n)}
+function pills(e,place){
+ const keys=liveVars(e),v=vsel!=='base'?vsel:null;
+ const label=place?T('elements.place_view_name'):T('elements.name_of_the_look');
+ const im=k=>(photoStyle(e,k)||(place?null:photoStyle(e,'base'))||{}).s||'';
+ const one=k=>{const on=vsel===k,bad=dupName(e,k),nm=shown(e,k);
+  if(on&&PE===k)return `<span class="pw on${bad?' unnamed':''}"><span class="pe"><i style="${im(k)}"></i><input id="f-vname" value="${esc(vval(e,k,'name'))}" placeholder="${esc(nm)}" autocomplete="off" maxlength="60" aria-label="${label}"></span></span>`;
+  const del=place?T('elements.place_delete_view',{view:nm}):T('elements.delete_look',{look:nm});
+  return `<span class="pw${on?' on':''}${bad?' unnamed':''}"><button aria-pressed="${on}" data-vs="${esc(k)}"${on?` title="${T('elements.click_to_rename')}"`:''}><i style="${im(k)}"></i>${esc(nm)}</button>${on?`<button class="px" data-a="delvar" aria-label="${esc(del)}" title="${esc(del)}">${IC.x}</button>`:''}</span>`};
+ return `<div class="pills" role="group" aria-label="${place?T('elements.place_views'):T('elements.looks')}"><span class="pw${v?'':' on'}"><button aria-pressed="${!v}" data-vs="base"><i style="${(photoStyle(e,'base')||{}).s||''}"></i>${place?T('elements.place_main_view'):T('elements.default')}</button></span>${keys.map(one).join('')}${keys.length<(place?6:12)?`<button class="add" data-a="addvar" title="${place?T('elements.place_add_view_tip'):T('elements.other_clothes_or_hair_same_face')}">${IC.plus}${place?T('elements.place_view'):T('elements.look')}</button>`:''}</div>`}
+/* the name being typed in a pill: as wide as its text, or its hint when empty */
+function fitName(){const n=$('f-vname');if(!n)return;const m=document.createElement('span'),cs=getComputedStyle(n);
+ m.style.cssText=`position:absolute;visibility:hidden;white-space:pre;font:${cs.font};letter-spacing:${cs.letterSpacing}`;m.textContent=n.value||n.placeholder;document.body.appendChild(m);
+ n.style.width=Math.ceil(m.getBoundingClientRect().width)+3+'px';m.remove()}
+
+/* under the picture: make one from the words, or use an image; the candidates made, and
+   the one being made. A place's view takes its picture from an image only. */
+function photoActions(e,v,place){
  const d=DR[e.id],x=v?varOf(e,v):null;
- if(v&&!x)return `<span class="hint mu">${T('elements.save_the_look_to_make_its')}</span>`;
  const cands=(e.candidates||[]).filter(c=>(c.variant||null)===(v||null));
  const job=e.job&&(e.job.variant||null)===(v||null)?e.job:null,other=e.job&&!job;
  const pend=v?(d&&d.v[v]&&d.v[v].pic):(d&&d.pic);
- const cur=pend?pend.generation_id:(v?x.photo_gen:e.photo_gen);
- const has=v?!!x.photo:!!e.photo;
+ const cur=pend?pend.generation_id:x?x.photo_gen:v?null:e.photo_gen;
+ const has=!!pend||(v?!!(x&&x.photo):!!e.photo),more=has||cands.length>0;
+ const said=String(val(e,'traits')||'').trim()||(v&&!place&&String(vval(e,v,'look')||'').trim());
+ const gen=!(place&&v)&&!NOIMG();
  let h='';
- if(cands.length||job){
-  h+=`<div class="vs">${cands.map(c=>`<button style="${bg(c.url)}" aria-pressed="${c.generation_id===cur}" data-cand="${esc(c.generation_id)}" aria-label="${T('elements.use_as_the_picture')}" title="${T('elements.use_as_the_picture')}"></button>`).join('')}${job?Array.from({length:Math.min(job.left,2)},()=>`<button class="wait" disabled aria-label="${T('elements.making')}"></button>`).join(''):other?'':`<button class="add ic" data-a="portrait" title="${v?T('elements.make_another_portrait_of_this_look'):T('elements.make_2_more_portraits_the_6')}" aria-label="${T('elements.make_more_portraits')}"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 10a6 6 0 1 1-1.8-4.3"/><path d="M16 3v3.5h-3.5"/></svg></button>`}</div>`;
+ if(cands.length||job)h+=`<div class="vs${place?' wide':''}">${cands.map(c=>`<button style="${bg(c.url)}" aria-pressed="${c.generation_id===cur}" data-cand="${esc(c.generation_id)}" aria-label="${T('elements.use_as_the_picture')}" title="${T('elements.use_as_the_picture')}"></button>`).join('')}${job?Array.from({length:Math.min(job.left,2)},()=>`<button class="wait" disabled aria-label="${T('elements.making')}"></button>`).join(''):''}</div>`;
+ if(job)h+=`<div class="row"><span class="prog">${job.waiting_video?T('elements.waiting_for_the_scene_video_to'):place?T('elements.place_making_picture'):T('elements.making_the_portrait')}</span><button class="lk" data-a="cancel">${T('elements.cancel')}</button></div>`;
+ else{
+  const why=!gen?'':other?T('elements.pictures_are_waiting_already_wait_for'):v&&!x?T('elements.save_the_look_to_make_its'):!said?(place?T('elements.place_describe_to_make'):T('elements.describe_to_make_a_portrait')):'';
+  const tip=why||(place||!more?'':v?T('elements.make_another_portrait_of_this_look'):T('elements.make_2_more_portraits_the_6'));
+  h+=`<div class="acts${place?'':' col'}">${gen?`<button data-a="portrait"${why?' disabled':''}${tip?` title="${esc(tip)}"`:''}>${IC.redo}${more?T('elements.make_others'):T('elements.make_photo')}</button><span class="dv"></span>`:''}<button data-a="pick">${IC.image}${has?T('elements.change_image'):T('elements.use_image')}</button></div>`;
+  if(why)h+=`<span class="hint mu">${esc(why)}</span>`;
+  if(NOIMG()&&!(place&&v))h+=`<span class="hint">${esc(NOIMG_SAY())}</span>`;
+  if(place&&v)h+=`<span class="hint mu">${T('elements.place_view_how')}</span>`;
+  if(!place&&!v&&!more)h+=`<span class="hint mu">${T('elements.without_a_picture_it_may_come')}</span>`;
  }
- if(job)h+=`<div class="row"><span class="prog">${job.waiting_video?T('elements.waiting_for_the_scene_video_to'):T('elements.making_the_portrait')}</span><button class="lk" data-a="cancel">${T('elements.cancel')}</button></div>`;
- else if(!cands.length&&!other&&NOIMG()){
-  h+=`<span class="hint">${esc(NOIMG_SAY())}</span>`;
-  if(!v&&!has)h+=`<button class="lk" data-a="pick">${T('elements.use_a_picture')}</button>`;
- }
- else if(!cands.length&&!other){
-  const said=String(val(e,'traits')||'').trim()||(v&&String(vval(e,v,'look')||'').trim());
-  h+=`<button class="${has?'b2':'b1'}" data-a="portrait" ${said?'':'disabled'}>${has?T('elements.make_a_new_portrait'):T('elements.make_a_portrait')}</button>`;
-  if(!said)h+=`<span class="hint mu">${T('elements.describe_to_make_a_portrait')}</span>`;
-  if(!v&&!has)h+=`<button class="lk" data-a="pick">${T('elements.use_a_picture')}</button><span class="hint mu">${T('elements.without_a_picture_it_may_come')}</span>`;
- }
- if(e.portrait_error&&!job&&!NOIMG())h+=`<span class="err">${esc(e.portrait_error_code==='no_image_model'?NOIMG_SAY():T('elements.the_portrait_failed')+e.portrait_error)}</span>`;
+ if(e.portrait_error&&!job&&!NOIMG())h+=`<span class="err">${esc(e.portrait_error_code==='no_image_model'?NOIMG_SAY():(place?T('elements.place_picture_failed'):T('elements.the_portrait_failed'))+e.portrait_error)}</span>`;
  if(pend)h+=`<span class="hint">${T('elements.new_picture_kept_when_you_save')}</span>`;
  return h}
 function words(e,v){const o={traits:val(e,'traits'),look:val(e,'look')};if(v)o.variant_look=vval(e,v,'look');return o}
@@ -424,7 +454,7 @@ function tryBox(e){
  const tries=e.tries||[],busy=tries.some(t=>t.status==='waiting');
  const ph=e.kind==='character'?T('elements.e_g_reading_in_a_cafe',{name:e.name}):e.kind==='style'?T('elements.e_g_a_train_station_at'):e.kind==='object'?T('elements.e_g_on_a_cafe_table',{name:e.name}):T('elements.e_g_at_dusk',{name:e.name});
  const tip=T('elements.makes_a_picture_with_what_is');
- let h=`${ERR&&!changed(e)?`<span class="err">${esc(ERR)}</span>`:''}<div class="try"><input class="t" id="f-try" autocomplete="off" maxlength="300" placeholder="${esc(ph)}" value="${esc(TRY)}" aria-label="${T('elements.try_it_in_a_scene')}" title="${esc(tip)}"><button class="b2" data-a="try" ${TRY.trim()&&!busy?'':'disabled'} title="${esc(tip)}">${T('elements.try')}</button></div>`;
+ let h=`${ERR&&!changed(e)?`<span class="err">${esc(ERR)}</span>`:''}<span class="l2">${T('elements.test_in_a_picture')}</span><div class="try"><input class="t" id="f-try" autocomplete="off" maxlength="300" placeholder="${esc(ph)}" value="${esc(TRY)}" aria-label="${T('elements.try_it_in_a_scene')}" title="${esc(tip)}"><button class="b2" data-a="try" ${TRY.trim()&&!busy?'':'disabled'} title="${esc(tip)}">${T('elements.try')}</button></div>`;
  if(tries.length)h+=`<div class="tries">${tries.map(t=>{const w=t.status==='waiting',f=t.status==='failed';
   const sl=w?`<div class="sl wait"></div>`:f?`<div class="sl fail">${T('elements.failed_2')}</div>`:`<button class="sl" data-zoom="${t.id}" style="${bg(t.url)}" aria-label="${T('elements.enlarge')}"></button>`;
   return `<figure>${sl}<figcaption title="${esc(f?t.error:t.text)}">${esc(t.text)}</figcaption>${w?'':`<button class="ix" data-a="untry" data-t="${t.id}" aria-label="${T('elements.remove')}"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>`}</figure>`}).join('')}</div>`;
@@ -457,7 +487,7 @@ function pickTitle(){
  if(sel==='new')return T('elements.picture');
  const e=ent(sel);if(!e)return '';
  if(e.kind==='style')return T('elements.example_picture');
- if(vsel!=='base')return e.kind==='place'?T('elements.place_picture_of_the_view',{view:vval(e,vsel,'name')||T('elements.no_name')}):T('elements.picture_of_the_look',{look:vval(e,vsel,'name')});
+ if(vsel!=='base')return e.kind==='place'?T('elements.place_picture_of_the_view',{view:shown(e,vsel)}):T('elements.picture_of_the_look',{look:shown(e,vsel)});
  return T('elements.new_picture_of',{name:e.name})}
 function pickView(){
  return `<div class="solo"><h3 class="ttl">${esc(pickTitle())}</h3>${pickBody()}<div class="row">${PK.stage==='crop'?`<button class="b1" data-a="usecrop">${T('elements.use_this_part')}</button>${!NOIMG()&&sel!=='new'&&ent(sel)&&ent(sel).kind==='character'&&(vsel==='base'||varOf(ent(sel),vsel))?`<button class="b2" data-a="redo" title="${T('elements.makes_a_bust_on_a_plain')}">${T('elements.redo_as_a_bust')}</button>`:''}<button class="lk" data-a="pickagain">${T('elements.another_picture')}</button>`:''}<button class="lk" data-a="nopick">${T('elements.cancel')}</button></div></div>`}
@@ -522,6 +552,7 @@ const CODES={no_image_model:()=>NOIMG_SAY(),name_taken:()=>T('elements.there_is_
  too_long:()=>T('elements.one_of_the_texts_is_longer'),
  too_many_variants:()=>T('elements.up_to_12_looks'),
  variant_taken:()=>T('elements.the_chat_just_made_a_look'),
+ variant_name_taken:()=>(ent(sel)||{}).kind==='place'?T('elements.view_name_taken'):T('elements.look_name_taken'),
  mentioned:j=>T('elements.it_is_still_written_in_take',{scenes:(j.scenes||[]).join(', ')}),
  cut_too_small:()=>T('elements.the_part_marked_is_too_small'),
  needs_words:()=>T('elements.place_describe_to_make'),
@@ -539,17 +570,16 @@ function payload(e){
  if(Object.keys(f).length)out.fields=f;
  const vs={},taken=new Set((e.variants||[]).map(x=>x.key).concat(Object.keys(d.v).filter(k=>!d.nv.includes(k))));
  for(const [k,c] of Object.entries(d.v)){if(c===null){if(varOf(e,k))vs[k]=null;continue}
-  const x=varOf(e,k),o={};
-  if('name' in c&&(!x||c.name!==x.name))o.name=c.name.trim();
+  const x=varOf(e,k),o={},nm=('name' in c||!x)?shown(e,k):null;
+  if(nm!==null&&(!x||nm!==x.name))o.name=nm;
   if('look' in c&&(!x||c.look!==x.look))o.look=c.look.trim();
   if(c.pic)o.pic=c.pic;
   if(Object.keys(o).length||!x){if(o.pic){o.picture={generation_id:o.pic.generation_id,rect:o.pic.rect};delete o.pic}
-   const isNew=d.nv.includes(k);if(isNew)o.new=true;vs[isNew?keyFor(e,k,taken):k]=o}}
+   const isNew=d.nv.includes(k);if(isNew)o.new=true;vs[isNew?keyFor(nm,taken):k]=o}}
  if(Object.keys(vs).length)out.variants=vs;
  if(d.pic)out.picture={generation_id:d.pic.generation_id,rect:d.pic.rect};
  return out}
-function keyFor(e,tmp,taken){/* a new look's key, what prompts write after the colon */
- const d=DR[e.id],name=(d.v[tmp]&&d.v[tmp].name)||'';
+function keyFor(name,taken){/* a new look's key, what prompts write after the colon */
  let k=slug(name)||'look';if(!/^[a-z0-9]/.test(k))k='look-'+k;k=k.slice(0,26);let key=k,i=2;while(taken.has(key))key=`${k}-${i++}`;taken.add(key);return key}
 async function save(e){
  const r=await call(payload(e));
@@ -612,12 +642,12 @@ function rerender(){
  const a=document.activeElement,id=a&&a.id,pos=a&&a.selectionStart,end=a&&a.selectionEnd;
  const t=app.querySelector('.toast');render();if(t)app.appendChild(t);
  if(id){const n=$(id);if(n&&n!==document.activeElement){n.focus({preventScroll:true});try{n.setSelectionRange(pos,end)}catch(_){}}}
- cropInit();dropInit()}
+ cropInit();dropInit();fitName()}
 function dropInit(){const z=$('drop');if(!z)return;
  z.ondragover=ev=>{ev.preventDefault();z.classList.add('on')};z.ondragleave=()=>z.classList.remove('on');
  z.ondrop=ev=>{ev.preventDefault();z.classList.remove('on');upload(ev.dataTransfer.files[0])};
  const f=$('file');if(f)f.onchange=()=>upload(f.files[0])}
-function go(id){TRY='';ZOOM=null;LM=false;clearTimeout(toastT);app.querySelector('.toast')?.remove();undo=null;sel=id;PK=null;vsel='base';adv=false;menu=false;ERR='';app.dataset.view='pane';
+function go(id){TRY='';PE=null;ZOOM=null;LM=false;clearTimeout(toastT);app.querySelector('.toast')?.remove();undo=null;sel=id;PK=null;vsel='base';adv=false;menu=false;ERR='';app.dataset.view='pane';
  if(id==='new'&&!NEW)NEW={kind:'character',name:'',traits:'',look:'',pic:null};
  if(id!=='new'){const e=ent(id);if(e&&DR[id]&&!changed(e))delete DR[id]}
  rerender()}
@@ -631,7 +661,7 @@ app.addEventListener('click',ev=>{
  if(b.id==='new'){go('new');return}
  if(b.dataset.k){NEW.kind=b.dataset.k;if(!['character','style','place'].includes(NEW.kind)||NEW.pic&&(NEW.kind==='character')!==!!NEW.pic.rect)NEW.pic=null;rerender();return}
  if(b.dataset.src){const r=(SV.recent||[])[+b.dataset.src];if(r)chosen(r);return}
- if(b.dataset.vs){vsel=b.dataset.vs;ERR='';rerender();return}
+ if(b.dataset.vs){const k=b.dataset.vs;PE=k===vsel&&k!=='base'?k:null;vsel=k;ERR='';rerender();if(PE)$('f-vname')?.focus();return}
  if(b.dataset.zoom){ZOOM={entry:sel,id:+b.dataset.zoom};rerender();return}
  if(b.dataset.cand||b.dataset.model||b.dataset.lora||b.dataset.unlora){const e=ent(sel);if(!e)return;const d=draftOf(e);
   if(b.dataset.cand){const g=b.dataset.cand,c=(e.candidates||[]).find(x=>x.generation_id===g),v=vsel!=='base'?vsel:null,saved=v?(varOf(e,v)||{}).photo_gen:e.photo_gen;
@@ -647,15 +677,15 @@ app.addEventListener('click',ev=>{
   case 'menu':menu=!menu;rerender();break;
   case 'adv':adv=!adv;if(adv&&!MODELS)loadModels();rerender();break;
   case 'undo':if(undo){const f=undo;undo=null;app.querySelector('.toast')?.remove();f()}break;
-  case 'discard':if(e){delete DR[e.id];ERR='';if(vsel!=='base'&&!varOf(e,vsel))vsel='base';rerender()}break;
+  case 'discard':if(e){delete DR[e.id];ERR='';PE=null;if(vsel!=='base'&&!varOf(e,vsel))vsel='base';rerender()}break;
   case 'save':if(e)save(e);break;
   case 'mine':if(e){const d=draftOf(e),f=b.dataset.field;if(!d.keep.includes(f))d.keep.push(f);d.cf=d.cf.filter(c=>c.field!==f);rerender()}break;
   case 'theirs':if(e){const d=draftOf(e),f=b.dataset.field;
    if(f.startsWith('variant:'))delete d.v[f.slice(8)];else delete d.f[f];
    d.cf=d.cf.filter(c=>c.field!==f);if(!changed(e))delete DR[e.id];rerender()}break;
-  case 'addvar':if(e){const d=draftOf(e),k='new-'+Date.now().toString(36);d.nv.push(k);d.v[k]={name:'',look:''};vsel=k;rerender();$('f-vname')?.focus()}break;
-  case 'delvar':if(e){const d=draftOf(e),k=vsel,was=d.v[k],isNew=d.nv.includes(k),nm=vval(e,k,'name')||T('elements.new');
-   if(isNew){d.nv=d.nv.filter(x=>x!==k);delete d.v[k]}else d.v[k]=null;vsel='base';menu=false;rerender();
+  case 'addvar':if(e){const d=draftOf(e),k='new-'+Date.now().toString(36);d.nv.push(k);d.v[k]={name:'',look:''};d.v[k].auto=autoNames(e)[k];vsel=k;PE=k;rerender();$('f-vname')?.focus()}break;
+  case 'delvar':if(e){const d=draftOf(e),k=vsel,was=d.v[k],isNew=d.nv.includes(k),nm=shown(e,k);
+   if(isNew){d.nv=d.nv.filter(x=>x!==k);delete d.v[k]}else d.v[k]=null;vsel='base';PE=null;menu=false;rerender();
    toast(T('elements.look_deleted_it_takes_effect_when',{nm}),()=>{if(isNew){d.nv.push(k);d.v[k]=was}else if(was===undefined)delete d.v[k];else d.v[k]=was;vsel=k;rerender()})}break;
   case 'pick':menu=false;ERR='';PK={stage:'pick',src:null,crop:null};rerender();break;
   case 'startpick':ERR='';PK={stage:'pick',src:null,crop:null};rerender();break;
@@ -679,6 +709,7 @@ app.addEventListener('click',ev=>{
 });
 document.addEventListener('click',ev=>{if(menu&&!ev.composedPath().includes(app)){menu=false;rerender()}});
 document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&(menu||ZOOM)){menu=false;ZOOM=null;rerender()}
+ if(ev.target&&ev.target.id==='f-vname'&&(ev.key==='Enter'||ev.key==='Escape')){ev.preventDefault();PE=null;clearTimeout(soft);rerender()}
  if(ev.target&&ev.target.id==='f-try'&&ev.key==='Enter'){ev.preventDefault();const e=sel&&sel!=='new'?ent(sel):null;if(e&&!BUSY)doTry(e)}
  if((ev.ctrlKey||ev.metaKey)&&ev.key==='s'){const e=sel&&sel!=='new'?ent(sel):null;if(e&&canSave(e)){ev.preventDefault();save(e)}}});
 app.addEventListener('input',ev=>{
@@ -691,11 +722,12 @@ app.addEventListener('input',ev=>{
  else if(id==='f-traits')d.f.traits=t.value;
  else if(id==='f-look')d.f.look=t.value;
  else if(id==='f-vlook')d.v[vsel]={...(d.v[vsel]||{}),look:t.value};
- else if(id==='f-vname')d.v[vsel]={...(d.v[vsel]||{}),name:t.value};
+ else if(id==='f-vname'){const c=d.v[vsel]={...(d.v[vsel]||{}),name:t.value};delete c.auto;if(!t.value.trim())c.auto=autoNames(e)[vsel];fitName()}
  rerenderSoft();
 });
 let soft=null;
 function rerenderSoft(){clearTimeout(soft);soft=setTimeout(rerender,250)}
+app.addEventListener('focusout',ev=>{if(ev.target.id==='f-vname')setTimeout(()=>{if(PE&&document.activeElement?.id!=='f-vname'){PE=null;rerender()}},120)});
 
 /* the host: MCP Apps over postMessage */
 const host=(()=>{
