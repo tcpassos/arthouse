@@ -14,6 +14,7 @@ OWN = "ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors"
 DEV = "LTX25dev-echoVid-070T30-DiT-comfy-int8.safetensors"
 GGUF = "LTX25-distilled-DiT-Q8_0.gguf"
 LORA = "ltx-2.5-22b-distilled-lora-450-bf16.safetensors"
+MOTION = "mvmt_ltx_25_500.safetensors"
 
 
 def _pkg():
@@ -40,7 +41,8 @@ def test_the_workflows_and_their_inputs():
     assert list(pkg.workflows()) == ["image_to_video", "text_to_video", "first_last", "loop",
                                      "extend"]
     assert list(workflow_mod.inputs_of(pkg, "text_to_video")) == [
-        "prompt", "seed", "model", "megapixels", "speed_lora", "aspect", "seconds"]
+        "prompt", "seed", "model", "megapixels", "speed_lora", "motion_lora", "aspect",
+        "seconds"]
     # extend keeps the video's size: megapixels is not one of its inputs
     assert "megapixels" not in workflow_mod.inputs_of(pkg, "extend")
     assert workflow_mod.inputs_of(pkg, "extend")["video"].fps == 24
@@ -57,7 +59,7 @@ def test_megapixels_reaches_the_picture_size(name):
                                   "extend"])
 def test_the_distilled_lora_is_out_of_the_graph_until_asked_for(name):
     off = _build(name)
-    assert "420" not in off
+    assert "420" not in off and "470" not in off
     assert _feeds(off, "388", "model") == _feeds(off, "391", "model") == ["384", 0]
     on = _build(name, speed_lora=1.0)
     assert on["420"]["inputs"] == {"model": ["384", 0], "lora_name": LORA, "strength_model": 1.0}
@@ -224,3 +226,34 @@ async def test_choosing_a_dev_file_turns_the_distilled_lora_on_even_when_its_pag
     assert out["status"] == "ok" and out["params"].get("speed_lora") == 1.0
     pkg, name = server._workflows()["ltx25.image_to_video"]
     assert workflow_mod.inputs_of(pkg, name)["speed_lora"].default == 1.0
+
+
+@pytest.mark.parametrize("name", ["image_to_video", "text_to_video", "first_last", "loop",
+                                  "extend"])
+def test_the_motion_lora_is_on_the_first_pass_only(name):
+    graph = _build(name, motion_lora=0.4)
+    assert graph["470"]["inputs"] == {"model": ["384", 0], "strength_model": 0.4,
+                                      "lora_name": MOTION}
+    assert _feeds(graph, "388", "model") == ["470", 0]
+    assert _feeds(graph, "391", "model") == ["384", 0]
+    # with the distilled LoRA and a user's LoRA: the stack on both passes, the motion
+    # LoRA after it on the first
+    graph = _build(name, motion_lora=0.4, speed_lora=1.0,
+                   loras=[{"name": "style.safetensors", "strength": 0.8}])
+    lora = _feeds(graph, "391", "model")[0]
+    assert graph[lora]["inputs"]["lora_name"] == "style.safetensors"
+    assert graph[lora]["inputs"]["model"] == ["420", 0]
+    assert _feeds(graph, "470", "model") == [lora, 0]
+    assert _feeds(graph, "388", "model") == ["470", 0]
+    # its file is asked for only when it is on
+    listing = {"LoraLoaderModelOnly": {"input": {"required": {
+        "lora_name": [["other.safetensors"], {}]}}}}
+    want = {"node": "LoraLoaderModelOnly", "input": "lora_name", "value": MOTION}
+    assert want in workflow_mod.missing(_pkg(), name, listing, {"motion_lora": 0.4})["values"]
+    assert want not in workflow_mod.missing(_pkg(), name, listing, {}).get("values", [])
+
+
+def test_the_motion_lora_file_is_an_optional_one_of_the_package():
+    config = json.loads((PROJECT_ROOT / "models" / "ltx25" / "comfyforge.json").read_text())
+    entry = [m for m in config["models"] if m.get("filename") == MOTION]
+    assert entry and entry[0]["optional"] and entry[0]["category"] == "loras"

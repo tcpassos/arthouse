@@ -22,8 +22,7 @@ Each makes up to 10 seconds, picture and sound together. Show the person each cl
 before going on. A result that comes back "running" is collected with
 `get_generation`, which is the usual case here. On a 48 GB card, with the
 package's own model, 5 seconds take 2 to 3 minutes and 10 seconds 3.5 to 5, the
-model's loading included; a LoRA adds about half a minute, and a GGUF or a dev
-file with its LoRA takes 3.5 to 4 minutes for 5 seconds.
+model's loading included; a LoRA adds about half a minute, a GGUF or dev file more.
 
 The clip keeps the first image's proportions; `megapixels` sets its size (0.9 by
 default, about 1280x720). `extend` keeps the video's size. `video.interpolate`
@@ -51,19 +50,20 @@ too. With `first_last`, say how the first picture becomes the second. With
 There is no negative prompt: say what you want, not what to avoid.
 
 ## LoRAs
-A LoRA made for LTX 2.5 (its page names "LTXV 2.5" or Lightricks/LTX-2.5) goes on
-the model with `loras`, as for the other packages. Others (LTX-2, LTX-2.3) do not
-fit this model.
+A LoRA made for LTX 2.5 (its page names "LTXV 2.5") goes on with `loras`;
+LTX-2 and LTX-2.3 ones do not fit.
+
+For fast body action (running, dancing, fighting) in `run_workflow`, set
+`motion_lora` 0.4: less smearing. Not in scenes or still or talking shots. If `mvmt_ltx_25_500.safetensors` is not in `loras`, install
+it with `install_package` (0.42 GB, Civitai); without a Civitai token tell the person
+and go on without it. Its author asks for credit.
 
 ## Another checkpoint
 `use_file` takes another LTX 2.5 transformer from `diffusion_models`: a distilled
 one (int8, fp8, bf16) runs as the package's own; a `.gguf` needs city96's
-ComfyUI-GGUF node. A "dev" (not distilled) file needs `speed_lora` 1, which puts
-Lightricks' distilled LoRA on it: if `ltx-2.5-22b-distilled-lora-450-bf16.safetensors`
-is not in `loras`, tell the person it is an 8.9 GB download and, if they agree,
-install it with `install_file` (kind `lora`) from
+ComfyUI-GGUF node. A "dev" file needs `speed_lora` 1 (Lightricks' distilled LoRA;
+`use_file` sets it when the name or page says dev): if
+`ltx-2.5-22b-distilled-lora-450-bf16.safetensors` is not in `loras`, tell the person
+it is 8.9 GB and, if they agree, install it with `install_file` (kind `lora`) from
 `https://huggingface.co/Lightricks/LTX-2.5/resolve/main/loras/ltx-2.5-22b-distilled-lora-450-bf16.safetensors`.
-`use_file` sets `speed_lora` 1 by itself when the file's name or page says dev;
-keep it at 1 while that file is in use. Without the LoRA a dev file comes out
-smeared. INT4 and W4A8 files
-(their own loaders) and files that hold the VAE and text encoder too do not fit.
+Without it a dev file comes out smeared. INT4, W4A8 and all-in-one files don't fit.

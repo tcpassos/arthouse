@@ -8,14 +8,16 @@
 # the distilled model makes video and sound at half size in 8 steps, a latent
 # upscaler doubles the picture, and 3 more steps finish it.
 #
-# The five files in comfyforge.json take 39.7 GB. Lightricks' repository is gated:
+# The five files in comfyforge.json take 39.7 GB, with a sixth, optional one (the
+# motion LoRA, 0.42 GB, from Civitai: CIVITAI_TOKEN). Lightricks' repository is gated:
 # the account of HF_TOKEN must have accepted its terms on huggingface.co.
 #
 # Licence: the files in comfyforge.json and the distilled LoRA come from Lightricks'
 # repository, under the LTX-2.x Community License Agreement
 # (https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x). The text encoder is
 # built on Gemma, whose own terms may apply too (not checked). Files from other
-# repositories (GGUF, Civitai) carry their own pages' terms.
+# repositories (GGUF, Civitai) carry their own pages' terms: the motion LoRA's page
+# (AdaptiveVision) allows selling the images made with it and asks for credit.
 #
 # Measured on an A40 48 GB (15/12/2026, every operation, each rendered and looked
 # at; times include loading the model): 5 seconds at 0.9 MP in 141-186 s, 10 seconds
@@ -70,6 +72,22 @@ params:
     max: 1.5
     bypass: {value: 0.0, input: model}
     help: "Strength of the distilled LoRA. 0 for a distilled checkpoint (the package's own); 1 for a dev checkpoint."
+  # AdaptiveVision's "Better Human Motion" LoRA for LTX 2.5 (Civitai model 2734359,
+  # version 3448611), on the first pass only (node 470, between the distilled LoRA and
+  # the first guider); its page asks for 0.4 to 0.8. Measured on an A40 (17/12/2026),
+  # one seed, a girl who jumps up and runs out of a cafe, with euler and the image at
+  # strength 1.0 (not the package's values): at 0.4 the arms and the bag stay clean
+  # where without it they smear, picked in a blind comparison; at 0.8 the smear comes
+  # back. Not measured: both passes, the package's own values, other scenes, its time.
+  # Off (and out of the graph) at 0, so the file is only needed when asked for. With
+  # it on, the two passes run differently patched models.
+  motion_lora:
+    slot: "470.strength_model"
+    default: 0.0
+    min: 0
+    max: 1.0
+    bypass: {value: 0.0, input: model}
+    help: "Strength of the motion LoRA on the first pass. 0.4 for fast body action (running, dancing, fighting); 0 otherwise."
 
 library:
   # A GGUF quantisation of the transformer (unsloth's, QuantStack's) loads through
@@ -84,8 +102,9 @@ library:
         class_type: UnetLoaderGGUF
         list: unet_gguf
         node: {url: "https://github.com/city96/ComfyUI-GGUF", ref: 6ea2651e7df66d7585f6ffee804b20e92fb38b8a}
-  # One model serves both passes, so a LoRA goes on both. 10 GB so the distilled
-  # LoRA (8.9 GB) can be installed as a LoRA.
+  # A LoRA goes on both passes: it is put before the second guider, and `shared`
+  # gives the first pass (through motion_lora's node 470) the same stack. 10 GB so the
+  # distilled LoRA (8.9 GB) can be installed as a LoRA.
   lora:
     folder: loras
     param: loras
@@ -95,7 +114,7 @@ library:
       name_input: lora_name
       strength_input: strength_model
       model_input: model
-      into: {class_type: LTXVDualCFGGuider, input: model, title: LTXV Dual CFG Guider first}
+      into: {class_type: LTXVDualCFGGuider, input: model, title: LTXV Dual CFG Guider second}
       shared: true
 
 # The scene editor (plan_scene). Each block is one call; its sound goes into the joined

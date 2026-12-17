@@ -21,6 +21,12 @@
     {
       "category": "latent_upscale_models",
       "url": "https://huggingface.co/Lightricks/LTX-2.5/resolve/main/latent_upscale_models/ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors"
+    },
+    {
+      "category": "loras",
+      "url": "https://civitai.com/api/download/models/3448611?fileId=3348139",
+      "filename": "mvmt_ltx_25_500.safetensors",
+      "optional": true
     }
   ],
   "workflows": []
