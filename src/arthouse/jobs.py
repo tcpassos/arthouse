@@ -72,6 +72,13 @@ def get(key: str) -> Job | None:
     return _jobs.get(key)
 
 
+def running(prefix: str, but: str | None = None) -> bool:
+    """Whether a job whose key starts with `prefix` (and not with `but`) is running."""
+    with _lock:
+        return any(k.startswith(prefix) and not (but and k.startswith(but))
+                   and j.status == "running" for k, j in _jobs.items())
+
+
 def reports() -> list[dict[str, Any]]:
     """Every running job, and those that ended within `KEEP`."""
     now = time.time()

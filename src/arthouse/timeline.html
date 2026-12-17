@@ -32,7 +32,7 @@ button{cursor:pointer}
 .scr .card b{color:#fff;font-size:12px;font-weight:600;background:rgba(255,255,255,.12);padding:2px 8px;border-radius:99px}
 .tc{display:flex;align-items:center;gap:8px}
 @media(max-width:600px){.top{grid-template-columns:160px minmax(0,1fr)}.ins{height:320px!important}}
-@media(max-width:470px){.ins{height:356px!important}.ins .h{flex-wrap:wrap;row-gap:8px}.ins .h .vers{order:3;width:100%}.wells .wb.has em{display:none}.wells .wb.has img{width:100%}#ov .card{font-size:0}#ov .card b{font-size:12px;margin:0}.blk .ticon{display:none}.top{grid-template-columns:minmax(0,1fr)}.mon{flex-direction:row;align-items:flex-end;gap:12px}.scr{width:132px;flex:none}}
+@media(max-width:470px){.ins{height:356px!important}.ins .h{flex-wrap:wrap;row-gap:8px}.ins .h .vers{order:3;width:100%}#ov .card{font-size:0}#ov .card b{font-size:12px;margin:0}.blk .ticon{display:none}.top{grid-template-columns:minmax(0,1fr)}.mon{flex-direction:row;align-items:flex-end;gap:12px}.scr{width:132px;flex:none}}
 .tc .tm{font-size:12px;color:var(--mu);font-variant-numeric:tabular-nums}
 .play svg{pointer-events:none}
 .play{border:0;width:36px;height:36px;border-radius:50%;background:var(--tx);color:var(--b1);display:grid;place-items:center}
@@ -50,19 +50,6 @@ button{cursor:pointer}
 .ph .pimg span{position:absolute;inset:auto 0 0 0;background:rgba(0,0,0,.65);font-size:10.5px;padding:2px 0;text-align:center;color:#fff;opacity:0;transition:opacity .15s}
 .ph .pimg:hover span,.ph .pimg:focus-visible span{opacity:1}
 .ph .tw{flex:1}
-.wells{display:flex;align-items:stretch;gap:8px}
-.well{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
-.well .lab{margin:0}
-.wb{position:relative;height:56px;border-radius:9px;border:1.5px dashed #4a4a56;background:none;color:var(--mu);font-size:12px;display:flex;align-items:center;justify-content:center;gap:6px;padding:0 8px;text-align:center;overflow:hidden;width:100%}
-.wb:hover,.wb.over{border-color:var(--ac);color:var(--tx)}
-.wb.has{border:0;padding:0;background:#000;justify-content:flex-start}
-.wb.has img{width:56px;height:56px;object-fit:cover;flex:none}
-.wb.has em{font-style:normal;font-size:12px;color:var(--tx);padding:0 10px;text-align:left;line-height:1.3}
-.wb.has em small{display:block;color:var(--mu);font-size:11px}
-.wb.info{border-style:solid;border-color:var(--ln);cursor:default}
-.wb.off{opacity:.5;cursor:not-allowed}
-.wx{position:absolute;right:4px;top:4px;width:22px;height:22px;border-radius:6px;border:0;background:rgba(0,0,0,.65);color:#fff;display:grid;place-items:center;padding:0}
-.wells .arr{align-self:center;color:var(--mu);margin-top:18px}
 .lk{border:0;background:none;color:var(--ac);font-size:12px;padding:0;text-align:left}
 .lk:hover{text-decoration:underline}
 .blk .endimg{position:absolute;right:16px;top:8px;width:30px;height:30px;border-radius:6px;object-fit:cover;border:1.5px solid #fff;box-shadow:0 1px 6px rgba(0,0,0,.6);pointer-events:none}
@@ -176,6 +163,105 @@ textarea:focus{border-color:var(--ac);outline:none}
 .seg button{border:0;background:transparent;color:var(--mu);border-radius:8px;min-height:40px;font-size:13px;font-weight:600;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15}
 .seg button small{font-size:11px;font-weight:500;opacity:.8}.seg button[aria-pressed=true]{background:var(--b3);color:var(--tx)}.seg button:disabled{opacity:.35;cursor:default}
 .specpop .go{min-height:40px;padding:8px 14px}.specpop .go:disabled{background:var(--b3);color:var(--mu)}
+/* the scene's cast, who is in a block, and how a block starts and ends */
+.cast{padding:2px 16px 12px}
+.cast[hidden]{display:none}
+.cast .ct{font-size:12px;color:var(--mu);margin:0 0 6px}
+.cast .rw{display:flex;align-items:flex-start;gap:12px;overflow-x:auto;scrollbar-width:none;padding:3px 3px 2px}
+.cast .sep{width:1px;align-self:stretch;background:var(--ln);margin:0 2px 18px auto;flex:none}
+.cc{border:0;background:none;padding:0;display:flex;flex-direction:column;align-items:center;gap:4px;width:64px;flex:none;color:var(--tx);font-size:12px}
+.cc .av{position:relative;width:52px;height:52px;border-radius:14px;background:var(--b3) center/cover;box-shadow:0 0 0 2px transparent;transition:box-shadow .15s}
+.cc .av.tx{display:grid;place-items:center;font-size:19px;font-weight:600;color:var(--mu);background:var(--b2);border:1.5px dashed #4a4a56}
+.cc .av.st{border-radius:50%}
+.cc .n{position:absolute;right:-5px;bottom:-5px;min-width:19px;height:19px;border-radius:7px;background:var(--b3);border:2px solid var(--b1);font-size:10.5px;font-weight:700;display:grid;place-items:center;padding:0 3px;color:var(--tx)}
+.cc span{max-width:64px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cc small{color:var(--mu);font-size:10.5px;margin-top:-4px}
+.cc:hover .av{box-shadow:0 0 0 2px var(--mu)}
+.cc[aria-expanded=true] .av{box-shadow:0 0 0 2px var(--ac)}
+.blk.dim{opacity:.25}
+.blk.lit{box-shadow:0 0 0 2px var(--ac) inset}
+.blk .who{position:absolute;right:8px;top:8px;display:flex;pointer-events:none}
+.blk .who i{width:20px;height:20px;border-radius:6px;background:var(--b3) center/cover;border:1.5px solid rgba(0,0,0,.6);margin-left:-6px;font-style:normal;font-size:10px;font-weight:700;display:grid;place-items:center;color:#ddd}
+.blk .sdot{position:absolute;left:30px;top:13px;width:10px;height:10px;border-radius:50%;background:var(--wa);box-shadow:0 0 0 2px rgba(0,0,0,.5)}
+.blk.drawing .film{animation:pul 1.1s ease-in-out infinite alternate}
+@keyframes pul{from{opacity:.25}to{opacity:.7}}
+.wh{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap}
+.wh .sep{width:1px;align-self:stretch;background:var(--ln);margin:2px 2px 16px;flex:none}
+.wa{border:0;background:none;padding:0;display:flex;flex-direction:column;align-items:center;gap:7px;font-size:11.5px;color:var(--mu);width:52px}
+.wa i{position:relative;width:40px;height:40px;border-radius:11px;background:var(--b3) center/cover;font-style:normal;font-size:15px;font-weight:600;display:grid;place-items:center;color:var(--mu);opacity:.35;filter:grayscale(1);transition:opacity .15s,filter .15s,box-shadow .15s}
+.wa i.tx{border:1.5px dashed #4a4a56;background:var(--b2)}
+.wa[aria-pressed=true]{color:var(--tx)}
+.wa[aria-pressed=true] i{opacity:1;filter:none;box-shadow:0 0 0 2px var(--ac)}
+.wa:hover i{opacity:.8}
+.wa i .lkb{position:absolute;left:50%;bottom:-6px;transform:translateX(-50%);font-size:9px;font-weight:700;background:var(--ac);color:#fff;border-radius:5px;padding:0 4px;white-space:nowrap;line-height:14px}
+#ov .kfl{position:absolute;left:8px;top:8px;font-size:11px;font-weight:600;color:#fff;background:rgba(0,0,0,.6);padding:2px 8px;border-radius:99px}
+#ov .band{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:8px;justify-content:space-between;padding:8px 10px;background:rgba(20,16,6,.85);color:var(--wa);font-size:12.5px;font-weight:600}
+#ov .band button{border:0;background:var(--wa);color:#1a1405;border-radius:7px;padding:4px 10px;font-size:12px;font-weight:700}
+#ov .band.dr{color:#fff;background:rgba(0,0,0,.6);justify-content:center}
+#ov .wt{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--mu);font-size:13px;text-align:center;padding:0 24px;border:1.5px dashed var(--ln);border-radius:8px;background:#000}
+#ov .wt button{border:0;background:var(--ac);color:#fff;border-radius:8px;padding:7px 16px;font-size:13px;font-weight:600}
+#ov .wt button:disabled{opacity:.4}
+#ov .wt small{font-size:11.5px;opacity:.7}
+#ov .wt .warn{max-width:360px}
+.pop.fi{width:280px}
+.fi .ph{display:flex;gap:12px;align-items:center}
+.fi .big{width:84px;height:84px;border-radius:14px;background:var(--b3) center/cover;flex:none;display:grid;place-items:center;font-size:28px;color:var(--mu);font-weight:600}
+.fi .big.st{border-radius:50%}
+.fi .chips{display:flex;gap:6px;flex-wrap:wrap}
+.fi .chip{border:1px solid var(--ln);background:var(--b3);border-radius:99px;padding:3px 10px 3px 3px;font-size:12.5px;display:flex;align-items:center;gap:6px}
+.fi .chip i{width:22px;height:22px;border-radius:50%;background:var(--b2) center/cover}
+.fi .w{color:var(--wa);font-size:12.5px;margin:0}
+.menu2{display:flex;flex-direction:column;gap:2px;width:230px!important;padding:6px!important}
+.menu2 button{border:0;background:none;border-radius:8px;padding:7px 9px;text-align:left;font-size:13.5px;display:flex;align-items:center;gap:8px;color:var(--tx)}
+.menu2 button:hover{background:var(--b3)}
+.menu2 button i{width:22px;height:22px;border-radius:6px;background:var(--b3) center/cover}
+.menu2 button[aria-checked=true]::after{content:"\2713";margin-left:auto;color:var(--ac)}
+.menu2 .out{color:var(--mu)}
+/* the panel takes the monitor column's height; start, end and their pictures go under the monitor */
+.top{align-items:stretch}
+.ins{height:0!important;min-height:100%}
+.ins.more{-webkit-mask-image:linear-gradient(#000 calc(100% - 36px),transparent);mask-image:linear-gradient(#000 calc(100% - 36px),transparent)}
+.ins>.grow{flex:1 1 auto;display:flex;flex-direction:column;min-height:90px}
+.ins>.grow textarea{flex:1;height:auto;min-height:64px}
+.ins .h .vers.pace .lab{display:none}
+.hint:empty{min-height:0;margin:0}
+.lane{height:100px}
+.mw{display:flex;flex-direction:column;gap:10px}
+.mw:empty{display:none}
+.se{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:start;gap:6px}
+.fb{border:0;background:none;padding:0;text-align:left;display:flex;flex-direction:column;gap:3px;color:var(--tx);border-radius:9px}
+.fb .lab{margin:0;font-size:11px}
+.fb .fc{position:relative;display:block;width:100%;aspect-ratio:16/10;border-radius:8px;overflow:hidden;background:var(--b0);border:1.5px solid var(--ln)}
+.fb .fc img{width:100%;height:100%;object-fit:cover;display:block}
+.fb .fc.dash{border-style:dashed;border-color:#4a4a56;display:grid;place-items:center;color:var(--mu)}
+.fb:hover .fc,.fb.over .fc{border-color:var(--ac)}
+.fb .tag{position:absolute;left:4px;top:4px;width:20px;height:20px;border-radius:6px;background:rgba(0,0,0,.7);display:grid;place-items:center;color:#fff}
+.fb .cap{font-size:11px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.arr2{color:var(--mu);margin-top:38px;font-size:13px}
+.vrow{display:flex;align-items:center;gap:8px}.vrow .lab{margin:0;font-size:11px}
+.vrow .vr{display:flex;gap:5px}
+.vrow .ver{width:40px;height:26px;border-radius:6px}
+.vrow .ver.nv{opacity:1;display:grid;place-items:center;border:1.5px dashed #4a4a56;color:var(--mu)}
+.vrow .ver.nv:hover{border-color:var(--ac);color:var(--tx)}
+.fb .pl{display:grid;place-items:center}
+.spin{display:block;flex:none;width:12px;height:12px;border-radius:50%;border:2px solid var(--mu);border-top-color:transparent;animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(1turn)}}
+.fm{width:280px!important;gap:4px!important;padding:8px!important}
+.fm .op{border:0;background:none;border-radius:9px;padding:6px;display:flex;align-items:center;gap:10px;text-align:left;color:var(--tx);width:100%}
+.fm button.op:hover{background:var(--b3)}
+.fm .op[aria-checked=true],.fm .op.on{background:rgba(91,140,255,.14);box-shadow:inset 0 0 0 1.5px var(--ac)}
+.fm .op .ic{position:relative;flex:none;width:56px;height:36px;border-radius:6px;overflow:hidden;background:var(--b0);display:flex;align-items:center;justify-content:center;color:var(--mu)}
+.fm .op .ic img{width:100%;height:100%;object-fit:cover}
+.fm .op .ic i{width:26px;height:26px;border-radius:7px;background:var(--b3) center/cover;margin-left:-6px;border:1.5px solid var(--b2)}
+.fm .op .ic.dash{border:1.5px dashed #4a4a56;background:none}
+.fm .op .tag{position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:5px;background:rgba(0,0,0,.7);display:grid;place-items:center;color:#fff}
+.fm .op span{display:flex;flex-direction:column;gap:1px}.fm .op b{font-weight:600;font-size:13.5px}
+.fm .lib{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;padding:0 6px}
+.fm .lib button{border:0;padding:0;border-radius:6px;overflow:hidden;aspect-ratio:16/10;background:#000}
+.fm .lib button:hover{outline:2px solid var(--ac)}
+.fm .lib img{width:100%;height:100%;object-fit:cover;display:block}
+.fm .lk{margin:2px 6px 0}
+.moved{position:absolute;inset:0;z-index:30;display:grid;place-items:center;background:rgba(15,15,18,.94);font-weight:600;color:var(--mu);font-size:13px;border-radius:14px;text-align:center;padding:20px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 
 body{margin:0;background:transparent;color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
@@ -189,9 +275,10 @@ body{margin:0;background:transparent;color:var(--ink);font:15px/1.55 system-ui,-
 <button class="ib" id="undo" type="button" aria-label="Undo" title="Undo (Ctrl+Z)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
 <button class="ib" id="redo" type="button" aria-label="Redo" title="Redo (Ctrl+Shift+Z)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></svg></button>
 </div>
+<div class="cast" id="cast" hidden></div>
 <div class="top">
 <div class="mon"><div class="scr" id="scr"><video id="mv" playsinline muted preload="auto"></video><div id="ov"></div></div>
-<div class="tc"><button class="play" id="play" type="button" aria-label="Play"></button><span class="tm" id="tm"></span></div></div>
+<div class="tc"><button class="play" id="play" type="button" aria-label="Play"></button><span class="tm" id="tm"></span></div><div class="mw" id="mw"></div></div>
 <div class="ins" id="ins"></div>
 </div>
 <div class="tl" id="tl">
@@ -203,6 +290,7 @@ body{margin:0;background:transparent;color:var(--ink);font:15px/1.55 system-ui,-
 <div class="pop" id="pop" hidden></div>
 <input type="file" id="file" accept="image/*,video/*" hidden>
 </section>
+<script type="application/json" id="i18n">{}</script>
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -215,8 +303,26 @@ let MODEL={label:'',size:'',fps:16,maxSecs:5,caps:{endFrame:true,loop:true,cont:
 let FPS=16,MAXG=5;const GAP=12;
 const COL={video:'var(--cv)',prompt:'var(--cp)',image:'var(--ci)'};
 /* words: Portuguese when the chat is in Portuguese, English otherwise */
-let LANG='en';const Lg=(pt,en)=>LANG==='pt'?pt:en;
-const NAME={get video(){return Lg('Vídeo','Video')},get prompt(){return 'Prompt'},get image(){return Lg('Imagem e prompt','Image and prompt')}};
+/* Texts: the server puts each language's table (src/arthouse/locales/*.json) in #i18n.
+   T(key, values) looks the key up in the chosen language, then in English; {name} in a
+   text is filled from `values`. tn(key, n, values) picks key.one or key.other by n, as
+   that language counts. See locales/README.md to add a language. */
+const I18N=(()=>{try{return JSON.parse(document.getElementById('i18n').textContent)||{}}catch(e){return {}}})();
+let LANG='en',PLURAL=null,NUM=null;
+function T(key,v){const s=((I18N[LANG]||{})[key])??((I18N.en||{})[key]);if(s===undefined)return key;
+ return v?s.replace(/\{(\w+)\}/g,(m,k)=>v[k]!==undefined?String(v[k]):m):s}
+function tn(key,n,v){let f=n===1?'one':'other';try{f=PLURAL.select(n)}catch(e){}
+ const k=((I18N[LANG]||{})[`${key}.${f}`]??(I18N.en||{})[`${key}.${f}`])!==undefined?`${key}.${f}`:`${key}.other`;return T(k,{n,...(v||{})})}
+/* The chat's locale ("pt-BR", "pt_PT", "es"): the same tag if there is a table for it,
+   else one of the same language, else English. */
+function pickLang(locale){const want=String(locale||'').replace(/_/g,'-').toLowerCase(),have=Object.keys(I18N);
+ return have.find(k=>k.toLowerCase()===want)||have.find(k=>k.toLowerCase()===want.split('-')[0])||have.find(k=>k.split('-')[0].toLowerCase()===want.split('-')[0])||'en'}
+function useLang(locale){const want=pickLang(locale);if(want===LANG&&document.documentElement.dataset.lang)return false;
+ LANG=want;document.documentElement.dataset.lang=want;document.documentElement.lang=want;
+ try{PLURAL=new Intl.PluralRules(want)}catch(e){PLURAL=null}
+ try{NUM=new Intl.NumberFormat(want,{maximumFractionDigits:1,useGrouping:false})}catch(e){NUM=null}
+ return true}
+const NAME={get video(){return T('timeline.video')},get prompt(){return 'Prompt'},get image(){return T('timeline.image_and_prompt')}};
 let MEDIA=Object.create(null);
 const thumb=id=>{const m=MEDIA[id];return !m?'':m.k==='img'?m.src:(m.img||'')};
 let uid=1;const newId=()=>'b'+Date.now().toString(36).slice(-4)+Math.random().toString(36).slice(2,6);window.__B=()=>B;
@@ -236,7 +342,8 @@ const total=()=>B.reduce((a,b)=>a+len(b),0);
 function plan(i,A=B){
  const b=A[i],p=A[i-1],n=A[i+1];
  if(b.type==='video')return null;
- const start=b.type==='image'?'img':(p&&!b.cut&&MODEL.caps.cont?'cont':'text');
+ // A block whose start picture is still to be made from its text starts on it, cut.
+ const start=b.type==='image'||b.pic==='elements'?'img':(p&&!b.cut&&MODEL.caps.cont?'cont':'text');
  const own=b.end&&MODEL.caps.endFrame;
  let end=own?'own':n&&!n.cut&&n.type!=='prompt'&&MODEL.caps.endFrame?(n.type==='image'?'img':'vid'):'free';
  if(start==='text'&&MODEL.caps.text)end='free';
@@ -244,33 +351,30 @@ function plan(i,A=B){
  return {start,end,op};
 }
 /* what kind of block the server makes (its `ops` key), to know what it takes */
-function kindOf(i){const b=B[i],pl=plan(i);if(!pl||!pl.op)return null;
+function kindOf(i,A=B){const b=A[i],pl=plan(i,A);if(!pl||!pl.op)return null;
  if(pl.op==='first_last')return pl.start==='img'&&pl.end==='own'&&b.end===b.m&&MODEL.caps.loop?'loop':'image_end';
  return pl.op==='continue'?'continue':pl.op}
-function endNear(i){const p=plan(i);return kindOf(i)==='image_end'&&MODEL.caps.endMatch&&p&&p.end==='own'}
+function endNear(i,A=B){const p=plan(i,A);return kindOf(i,A)==='image_end'&&MODEL.caps.endMatch&&p&&p.end==='own'}
+/* a block to start on a picture made from its text, with no text yet */
+const needsText=b=>b.type==='prompt'&&b.pic==='elements'&&!(b.text||'').trim();
 /* the pace and "ends near the image" of a block, where its kind takes them */
 function knobs(i){
  const b=B[i],k=kindOf(i),pl=plan(i),out=[];
  const ms=MODEL.caps.motions||[];
- if(k&&MODEL.caps.pace[k]&&ms.length>1){
-  const cur=b.pace||MODEL.motion||ms[0];
-  const name=m=>m==='natural'?Lg('Natural','Natural'):m==='fast'?Lg('Rápido','Fast'):m;
-  const tip=m=>m==='natural'?Lg('Movimento no ritmo real; leva cerca de 3 vezes mais para gerar','Moves at a real pace; takes about 3 times as long to make'):m==='fast'?Lg('Gera rápido; o movimento sai um pouco lento','Quick to make; the motion comes out a little slow'):'';
-  out.push(`<div class="vers" role="group" aria-label="${Lg('Ritmo','Pace')}"><span class="lab" style="margin:0 4px 0 0">${Lg('Ritmo','Pace')}</span>${ms.map(m=>`<button type="button" class="b2 sm" data-pace="${esc(m)}" aria-pressed="${m===cur}" title="${tip(m)}"${m===cur?' style="border-color:var(--ac);color:var(--ac)"':''}>${name(m)}</button>`).join('')}</div>`);
+ // The pace is the scene's (in the footer); a block keeps its own only when the chat
+ // gave it one, and can go back to the scene's.
+ if(k&&MODEL.caps.pace[k]&&b.pace){
+  out.push(`<p class="how" style="display:flex;gap:8px;align-items:center;margin:0">${T('timeline.this_block_s_own_pace',{pace:paceName(b.pace)})}<button type="button" class="b2 sm" id="pscene">${T('timeline.use_the_scene_pace')}</button></p>`);
  }
  if(endNear(i)){
-  out.push(`<label class="how" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="endm"${b.endm==='similar'?' checked':''}>${Lg('Terminar perto da imagem final, não exatamente nela','End near the end image, not exactly on it')}</label>`);
+  out.push(`<label class="how" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="endm"${b.endm==='similar'?' checked':''}>${T('timeline.end_near_the_end_image_not')}</label>`);
  }
  return out.join('');
 }
-function sentence(i){
- const pl=plan(i);
- if(!pl.op)return Lg('<b>Precisa de uma imagem inicial.</b> Solte uma em Início, ou peça ao assistente para gerar.','<b>Needs a start image.</b> Drop one on Start, or ask the assistant to make one.');
- const s=pl.start==='img'?Lg('Começa nesta imagem','Starts on this image'):pl.start==='cont'?Lg(`Continua o movimento do bloco ${i}`,`Continues the motion of block ${i}`):Lg('Começa só do prompt','Starts from the prompt alone');
- const e=pl.end==='own'?Lg('chega na imagem final','arrives at the end image'):pl.end==='img'?Lg(`chega na imagem do bloco ${i+2}`,`arrives at the image of block ${i+2}`):pl.end==='vid'?Lg(`chega no primeiro quadro do vídeo ${i+2}`,`arrives at the first frame of video ${i+2}`):Lg('termina livre','ends freely');
- const warn=pl.start==='cont'&&pl.end!=='free'?Lg(' Como também termina numa imagem, parte só do último quadro: o movimento não continua.',' As it also ends on an image, it starts from the last frame only: the motion does not carry on.'):'';
- return `<b>${s}</b> ${Lg('e','and')} ${e}.${warn}`;
-}
+const paceName=m=>m==='natural'?T('timeline.natural'):m==='fast'?T('timeline.fast'):m;
+const paceTip=m=>m==='natural'?T('timeline.moves_at_a_real_pace_takes'):m==='fast'?T('timeline.quick_to_make_the_motion_comes'):'';
+/* the scene's pace, chosen in the footer beside the quality, for every block */
+const paces=()=>{const ms=MODEL.caps.motions||[];return ms.length>1&&Object.values(MODEL.caps.pace||{}).some(Boolean)?ms:[]};
 /* server state: what was last saved, and what the page changed since */
 let SV=null,BASE=[],PK={},busy=false;
 const SCENE={id:null,version:0};
@@ -290,19 +394,21 @@ function state(i){
  const sv=SVB(b.id),ps=sv&&sv.plan?sv.plan.state:null;
  if(ps==='running')return 'run';if(ps==='queued')return 'wait';
  if(!plan(i).op)return 'invalid';
+ if(needsText(b))return 'invalid';
  if(CH[i]||!sv)return takesOf(b).length?'stale':'none';
- return {ready:'ok',stale:'stale',none:'none',failed:'fail',invalid:'invalid',needs_keyframe:'invalid'}[ps]||'none';
+ // A start picture still to make is made first when the block is generated.
+ return {ready:'ok',stale:'stale',none:'none',failed:'fail',invalid:'invalid',needs_keyframe:'none'}[ps]||'none';
 }
 const todo=()=>B.map((b,i)=>i).filter(i=>['none','stale','fail'].includes(state(i)));
 // What making a block takes: the server's seconds per second of video for its kind and pace.
 const cost=i=>{const k=kindOf(i),r=(MODEL.caps.rates||{})[k]||{},pace=B[i].pace||MODEL.motion||'';const v=r[pace]!=null?r[pace]:r['']!=null?r['']:Object.values(r)[0];return Math.round((v!=null?v:36)*B[i].secs)};
 const dirty=()=>JSON.stringify(B)!==JSON.stringify(BASE)||Object.keys(PK).length>0;
 const mins=t=>t<90?'1 min':Math.round(t/60)+' min';
-const fs=x=>{const t=(Math.round(x*10)/10).toString();return LANG==='pt'?t.replace('.',','):t};
+const fs=x=>{const r=Math.round(x*10)/10;return NUM?NUM.format(r||0):String(r||0)};
 const short=(t,n=70)=>{t=(t||'').replace(/\.$/,'');return t.length>n?t.slice(0,n-2)+'...':t};
 
 /* layout */
-function scale(){const w=$('lane').clientWidth||600;S.pps=Math.min(56,(w-(w<520?56:120))/Math.max(total(),10))}
+function scale(){const w=$('lane').clientWidth||600,gaps=B.filter((b,i)=>i&&b.cut).length*GAP;S.pps=Math.min(56,(w-(w<520?56:120)-gaps)/Math.max(total(),10))}
 function items(){ // order to draw, with the dragged block's slot or a drop ghost
  let list=B.map(b=>({b,w:len(b)}));
  if(S.drag&&S.drag.moved){const d=list.splice(S.drag.i,1)[0];list.splice(S.drag.to,0,{slot:true,w:d.w,b:d.b})}
@@ -315,26 +421,32 @@ function tOf(px){let x=0,a=0;for(let i=0;i<B.length;i++){const b=B[i];if(i>0&&b.
 function at(t){let a=0;for(let i=0;i<B.length;i++){const L=len(B[i]);if(t<a+L)return {i,off:t-a};a+=L}return {i:B.length-1,off:len(B[B.length-1]||{secs:0})}}
 
 function draw(full=true,seek=true){
+ // A block with a start image of its own begins a new shot: its seam is a cut.
+ B.forEach((b,i)=>{if(i&&b.type!=='video'&&(b.type==='image'||b.pic))b.cut=true});
  CH=changedList();
  $('meta').innerHTML=[MODEL.label,MODEL.size,fs(total())+' s'].filter(Boolean).map(x=>`<span>${esc(x)}</span>`).join('');
  $('undo').disabled=!hist.length;$('redo').disabled=!fut.length;
- lane();if(full)inspector();monitor(seek);foot();
+ lane();if(full)inspector();monitor(seek);foot();castStrip();
 }
 function blockHTML(b,x,px,extra){
   const i=B.indexOf(b),st=state(i);
   const v=b.type==='video'?null:shownTake(b),shown=b.type==='video'||(v&&['ok','stale','run','wait','fail'].includes(st));
   const pr=(SVB(b.id)||{}).progress,pct=pr&&pr.percent!=null?Math.round(Number(pr.percent))||0:0;
   const film=b.type==='video'?MEDIA[b.m].img:shown?v.thumb:b.type==='image'?MEDIA[b.m].src:'';
-  const title=b.type==='video'?MEDIA[b.m].name:(b.text?short(b.text,60):(b.type==='image'?Lg('Imagem sem prompt','Image without a prompt'):Lg('Prompt vazio','Empty prompt')));
-  const sub=b.type==='video'?`${Lg('Vídeo','Video')}, ${fs(len(b))} s${b.in>0||b.out<MEDIA[b.m].len?Lg(', cortado',', trimmed'):''}`:
-   st==='run'?`${Lg('Gerando','Generating')}, ${pct}%`:st==='wait'?Lg('Na fila','Queued'):st==='fail'?Lg('Falhou; gerar de novo','Failed; generate again'):st==='invalid'?Lg('Precisa de imagem inicial','Needs a start image'):st==='none'?`${b.secs} s, ${Lg('ainda sem vídeo','no video yet')}`:st==='stale'?Lg('Mudou, gerar de novo','Changed; generate again'):`${b.secs} s`;
-  return `<div class="blk ${b.type}${shown?'':' raw'}${st==='stale'?' stale':''}${S.sel===b.id?' sel':''}${S.drag?'':' anim'}${extra}" style="left:${x}px;width:${px-3}px" data-b="${esc(b.id)}" tabindex="0" role="button" aria-pressed="${S.sel===b.id}" aria-label="${Lg('Bloco','Block')} ${i+1}, ${NAME[b.type]}: ${esc(title)}">
+  const dr=b.type!=='video'&&drawingOf(b),wait=b.type==='prompt'&&b.pic;
+  const title=b.type==='video'?MEDIA[b.m].name:(b.text?short(b.text,60):b.pic?T('timeline.no_text'):(b.type==='image'?T('timeline.image_without_a_prompt'):T('timeline.empty_prompt')));
+  const who=(b.who||[]).map(w=>{const c=entryOf(w.id);if(!c)return '';const im=castPic(c,w.variant);return im?`<i style="background-image:url(&quot;${esc(CU(im))}&quot;)"></i>`:`<i>${esc(c.name[0])}</i>`}).join('');
+  const lit=CF?((b.who||[]).some(w=>w.id===CF)?' lit':' dim'):'',stale=!dr&&b.pic&&b.type==='image'&&!NOPIC()&&!!staleSay(b);
+  const sub=b.type==='video'?`${T('timeline.video')}, ${fs(len(b))} s${b.in>0||b.out<MEDIA[b.m].len?T('timeline.trimmed'):''}`:
+   dr?T('timeline.drawing'):wait?T('timeline.no_image'):st==='run'?`${T('timeline.generating')}, ${pct}%`:st==='wait'?T('timeline.queued'):st==='fail'?T('timeline.failed_generate_again'):st==='invalid'?T('timeline.needs_a_start_image'):st==='none'?`${b.secs} s, ${T('timeline.no_video_yet_2')}`:st==='stale'?T('timeline.changed_generate_again'):`${b.secs} s`;
+  return `<div class="blk ${b.type}${shown?'':' raw'}${st==='stale'?' stale':''}${S.sel===b.id?' sel':''}${S.drag?'':' anim'}${dr?' drawing':''}${lit}${extra}" style="left:${x}px;width:${px-3}px" data-b="${esc(b.id)}" tabindex="0" role="button" aria-pressed="${S.sel===b.id}" aria-label="${T('timeline.block')} ${i+1}, ${NAME[b.type]}: ${esc(title)}">
    <div class="film" style="${film?`background-image:url(&quot;${esc(CU(film))}&quot;)`:''}"></div><div class="shade"></div><div class="bar"></div>
    ${st==='run'?`<div class="fill" style="width:${pct}%"></div>`:''}
    ${b.type==='image'&&shown?`<img class="badge" src="${U(MEDIA[b.m].src)}" alt="">`:''}
    <span class="num">${i+1}</span>${b.type==='prompt'&&!shown&&!b.end?'<svg class="ticon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>':''}
-   ${b.type!=='video'&&b.end&&MODEL.caps.endFrame&&MEDIA[b.end]?(px<90?`<i class="enddot" title="${Lg('Termina numa imagem','Ends on an image')}"></i>`:`${px>170&&!shown?`<span class="endtag">${Lg('termina em','ends on')}</span>`:''}<img class="endimg" src="${U(MEDIA[b.end].src)}" alt="">`):''}
-   ${S.target&&S.target.id===b.id?`<div class="tg"><span class="${S.target.w==='start'?'on':''}">${Lg('Início','Start')}</span><span class="${S.target.w==='end'?'on':''}">${MODEL.caps.endFrame?Lg('Fim','End'):Lg('Sem fim','No end')}</span></div>`:''}
+   ${b.type!=='video'&&b.end&&MODEL.caps.endFrame&&MEDIA[b.end]?(px<90?`<i class="enddot" title="${T('timeline.ends_on_an_image')}"></i>`:`${px>170&&!shown?`<span class="endtag">${T('timeline.ends_on')}</span>`:''}<img class="endimg" src="${U(MEDIA[b.end].src)}" alt="">`):''}
+   ${S.target&&S.target.id===b.id?`<div class="tg"><span class="${S.target.w==='start'?'on':''}">${T('timeline.start')}</span><span class="${S.target.w==='end'?'on':''}">${MODEL.caps.endFrame?T('timeline.end'):T('timeline.no_end')}</span></div>`:''}
+   ${who?`<div class="who">${who}</div>`:''}${stale?`<i class="sdot" title="${esc(staleSay(b))}"></i>`:''}
    <div class="lb"><b>${esc(title)}</b><span>${sub}</span></div>
    ${b.type==='video'?'<div class="eg l" data-e="l"></div>':''}<div class="eg r" data-e="r"></div></div>`;
 }
@@ -353,39 +465,26 @@ function lane(){
  if(!S.drag&&!S.ghost)B.forEach((b,i)=>{if(i===0)return;const it=list.find(o=>o.b===b);const x=it.x-(b.cut?GAP/2:1.5);
   const vv=b.type==='video'&&B[i-1].type==='video';if(vv)return;
   if(b.cut&&!vv)h+=`<span class="cutln" style="left:${x}px"></span>`;
-  h+=`<button type="button" class="sj${b.cut&&!vv?' cut':''}" style="left:${x}px" data-seam="${i}" aria-label="${b.cut?Lg(`Emenda entre os blocos ${i} e ${i+1}: cortada. Clique para juntar`,`Seam between blocks ${i} and ${i+1}: cut. Click to join`):Lg(`Emenda entre os blocos ${i} e ${i+1}: plano contínuo. Clique para cortar`,`Seam between blocks ${i} and ${i+1}: one continuous shot. Click to cut`)}" data-tip="${b.cut?Lg(`Corte: o bloco ${i+1} começa um plano novo. Clique para juntar.`,`Cut: block ${i+1} starts a new shot. Click to join.`):Lg(`Contínuo: o bloco ${i+1} continua do ${i}. Clique para cortar.`,`Continuous: block ${i+1} carries on from ${i}. Click to cut.`)}">${vv?'<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>':b.cut?'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/></svg>':'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>'}</button>`});
+  h+=`<button type="button" class="sj${b.cut&&!vv?' cut':''}" style="left:${x}px" data-seam="${i}" aria-label="${b.cut?T('timeline.seam_between_blocks_and_cut_click',{a:i,b:i+1}):T('timeline.seam_between_blocks_and_one_continuous',{a:i,b:i+1})}" data-tip="${b.cut?T('timeline.cut_click_to_join'):T('timeline.joined_click_to_cut')}">${vv?'<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>':b.cut?'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/></svg>':'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>'}</button>`});
  if(!S.drag&&!S.ghost&&B.length)B.forEach((b,i)=>{const it=list.find(o=>o.b===b);const x=i===0?Math.max(14,it.x):it.x-(b.cut?GAP/2:1.5);
-  h+=`<button type="button" class="sp" style="left:${x}px" data-add="${i}" data-sp="${i}" aria-label="${i===0?Lg('Adicionar antes do bloco 1','Add before block 1'):Lg(`Adicionar entre os blocos ${i} e ${i+1}`,`Add between blocks ${i} and ${i+1}`)}" title="${Lg('Adicionar aqui','Add here')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>`});
+  h+=`<button type="button" class="sp" style="left:${x}px" data-add="${i}" data-sp="${i}" aria-label="${i===0?T('timeline.add_before_block_1'):T('timeline.add_between_blocks_and',{a:i,b:i+1})}" title="${T('timeline.add_here')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>`});
  const narrow=W<520,tw=B.length?(narrow?44:Math.min(Math.max(110,W-end-4),190)):W;
- h+=`<button type="button" class="tail" style="left:${end+(B.length?6:0)}px;width:${tw}px" data-add="${B.length}" aria-label="${Lg('Adicionar no fim','Add at the end')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>${narrow&&B.length?'':B.length?Lg('Adicionar ou soltar aqui','Add or drop here'):Lg('Arraste uma imagem ou um vídeo, ou clique','Drag an image or a video here, or click')}</button>`;
+ h+=`<button type="button" class="tail" style="left:${end+(B.length?6:0)}px;width:${tw}px" data-add="${B.length}" aria-label="${T('timeline.add_at_the_end')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>${narrow&&B.length?'':B.length?T('timeline.add_or_drop_here'):T('timeline.drag_an_image_or_a_video_2')}</button>`;
  h+=`<div class="phd" id="phd" style="height:${84+28+6}px;top:-28px"></div>`;
  const fb=document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#lane [data-b],#lane [data-seam],#lane [data-add]');const fk=fb?(fb.dataset.b?`[data-b="${CSS.escape(fb.dataset.b)}"]`:fb.dataset.seam?`[data-seam="${fb.dataset.seam}"]`:`[data-add="${fb.dataset.add}"]`):null;
  // Only when it changes: a poll that rewrites the same lane would drop a click on it.
  if(h!==L._h){L.innerHTML=L._h=h}
  if(fk){const n=L.querySelector(fk);n&&n.focus()}
  placeHead();
- if(!$('hint').dataset.busy)$('hint').textContent=B.length?Lg('Arraste para mudar a ordem, puxe a borda para mudar o tempo. O + embaixo da emenda adiciona; o elo em cima corta.','Drag to reorder, pull an edge to change the length. The + below a seam adds; the link above it cuts.'):'';
+ if(!$('hint').dataset.busy)$('hint').textContent='';
 }
 function placeHead(){const p=$('phd');if(p)p.style.left=xOf(S.t)+'px'}
 
 /* inspector */
 const PLUS='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
 const XI='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
-function wells(i){
- const b=B[i],pl=plan(i),n=B[i+1];
- let st;
- if(b.type==='image')st=`<button type="button" class="wb has" data-w="start" aria-label="${Lg('Trocar a imagem inicial','Change the start image')}"><img src="${U(MEDIA[b.m].src)}" alt=""><em>${esc(MEDIA[b.m].name||Lg('Imagem','Image'))}<small>${Lg('clique para trocar','click to change')}</small></em><span role="button" tabindex="0" class="wx" data-x="start" aria-label="${Lg('Tirar a imagem inicial','Remove the start image')}">${XI}</span></button>`;
- else if(pl.start==='cont')st=`<button type="button" class="wb" data-w="start" aria-label="${Lg('Pôr uma imagem inicial','Add a start image')}"><em style="font-style:normal">${Lg('Continua do bloco','Continues from block')} ${i}<br><small style="color:var(--mu)">${Lg('ou clique para pôr uma imagem','or click to add an image')}</small></em></button>`;
- else st=`<button type="button" class="wb" data-w="start">${PLUS}${Lg('Imagem inicial','Start image')}</button>`;
- let en;
- if(!MODEL.caps.endFrame)en=`<button type="button" class="wb off" data-w="end" aria-disabled="true">${Lg(`${esc(MODEL.label)} não aceita imagem final`,`${esc(MODEL.label)} takes no end image`)}</button>`;
- else if(pl.end==='own')en=`<button type="button" class="wb has" data-w="end" aria-label="${Lg('Trocar a imagem final','Change the end image')}"><img src="${U(MEDIA[b.end].src)}" alt=""><em>${esc(MEDIA[b.end].name||Lg('Imagem','Image'))}<small>${Lg('clique para trocar','click to change')}</small></em><span role="button" tabindex="0" class="wx" data-x="end" aria-label="${Lg('Tirar a imagem final','Remove the end image')}">${XI}</span></button>`;
- else if(pl.end==='img'||pl.end==='vid')en=`<div class="wb has info" data-w="end"><img src="${U(thumb(n.m))}" alt=""><em>${pl.end==='img'?Lg(`Imagem do bloco ${i+2}`,`Image of block ${i+2}`):Lg(`1º quadro do bloco ${i+2}`,`First frame of block ${i+2}`)}<small>${Lg('emenda contínua','continuous seam')}</small></em></div>`;
- else en=`<button type="button" class="wb" data-w="end">${PLUS}${Lg('Imagem final','End image')}</button>`;
- return `<div class="wells"><div class="well"><span class="lab">${Lg('Início','Start')}</span>${st}</div><span class="arr" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span><div class="well"><span class="lab">${Lg('Fim','End')}</span>${en}</div></div>${pl.end==='own'?`<button type="button" class="lk" id="ownblk">${Lg('Transformar a imagem final em bloco próprio','Turn the end image into a block of its own')}</button>`:''}`;
-}
 // What the inspector shows of the selected block, less the progress that moves on every read.
-function selKey(){const i=B.findIndex(b=>b.id===S.sel),x=SVB(S.sel);return JSON.stringify([x&&{...x,progress:null},MODEL.caps,MODEL.label,i>=0?CH[i]:null,LANG])}
+function selKey(){const i=B.findIndex(b=>b.id===S.sel),x=SVB(S.sel);return JSON.stringify([x&&{...x,progress:null},MODEL.caps,MODEL.label,i>=0?CH[i]:null,LANG,CASTE(),SV&&SV.picture_with])}
 let insKey='';
 /* a read skipped while the prompt had focus: catch up once it leaves, after any click lands */
 let ptrDown=false;
@@ -395,58 +494,55 @@ document.addEventListener('pointerup',()=>{ptrDown=false;setTimeout(catchUp,0)},
 function inspector(){
  insKey=selKey();
  const el=$('ins');const i=B.findIndex(b=>b.id===S.sel);
- if(i<0){el.innerHTML=`<div class="empty"><b>${B.length?Lg('Nada selecionado','Nothing selected'):Lg('Linha do tempo vazia','The timeline is empty')}</b><ul><li>${Lg('Arraste imagens e vídeos da conversa para a trilha.','Drag images and videos from the chat onto the track.')}</li><li>${Lg('Passe o mouse entre dois blocos e clique no + para pôr um prompt.','Hover between two blocks and click the + to add a prompt.')}</li><li>${Lg('Espaço toca e pausa. Delete remove o bloco selecionado.','Space plays and pauses. Delete removes the selected block.')}</li></ul></div>`;return}
+ if(i<0){el.innerHTML=`<div class="empty"><b>${B.length?T('timeline.nothing_selected'):T('timeline.the_timeline_is_empty')}</b><ul><li>${T('timeline.drag_images_and_videos_from_the')}</li><li>${T('timeline.hover_between_two_blocks_and_click')}</li><li>${T('timeline.space_plays_and_pauses_delete_removes')}</li></ul></div>`;$('mw').innerHTML='';return}
  const b=B[i],st=state(i);
- const head=`<div class="h"><h3><i style="background:${COL[b.type]}"></i>${NAME[b.type]}</h3><button class="ib" id="del" type="button" aria-label="${Lg('Remover bloco','Remove block')}" title="${Lg('Remover (Delete)','Remove (Delete)')}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button></div>`;
+ const head=`<div class="h"><h3><i style="background:${COL[b.type]}"></i>${NAME[b.type]}</h3><button class="ib" id="del" type="button" aria-label="${T('timeline.remove_block')}" title="${T('timeline.remove_delete')}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button></div>`;
  if(b.type==='video'){
   const m=MEDIA[b.m];
-  el.innerHTML=`${head}<p class="how"><b>${esc(m.name)}</b>: ${Lg(`usando de ${fs(b.in)} s a ${fs(b.out)} s, de ${fs(m.len)} s. Puxe as bordas do bloco para cortar.`,`using ${fs(b.in)} s to ${fs(b.out)} s of ${fs(m.len)} s. Pull the block's edges to trim.`)}</p>
-   ${B[i+1]&&!B[i+1].cut&&B[i+1].type==='prompt'?`<p class="how">${Lg('O bloco seguinte continua o movimento do fim deste vídeo.','The next block carries on the motion from the end of this video.')}</p>`:''}
-   ${B[i-1]&&!b.cut&&B[i-1].type!=='video'?`<p class="how">${Lg('O bloco anterior termina no primeiro quadro deste vídeo.','The block before ends on the first frame of this video.')}</p>`:''}`;
+  el.innerHTML=`${head}<p class="how"><b>${esc(m.name)}</b>: ${T('timeline.using_s_to_s_of_s',{start:fs(b.in),end:fs(b.out),length:fs(m.len)})}</p>
+   ${B[i+1]&&!B[i+1].cut&&B[i+1].type==='prompt'?`<p class="how">${T('timeline.the_next_block_carries_on_the')}</p>`:''}
+   ${B[i-1]&&!b.cut&&B[i-1].type!=='video'?`<p class="how">${T('timeline.the_block_before_ends_on_the')}</p>`:''}`;
  } else {
   const tk=takesOf(b),cur=shownTake(b);
-  const vh=tk.length?`<div class="vers" role="group" aria-label="${Lg('Versões','Versions')}">${tk.length<2?'':`<span class="lab" style="margin:0 2px 0 0">${Lg('Versões','Versions')}</span>`+tk.map((x,j)=>`<button type="button" class="ver" data-v="${j}" aria-pressed="${x===cur}" aria-label="${Lg('Versão','Version')} ${j+1}" title="${Lg('Versão','Version')} ${j+1}${x.current?'':Lg(' (feita antes de mudanças)',' (made before changes)')}"><img src="${U(x.thumb)}" alt=""></button>`).join('')}${st==='ok'?'<button type="button" class="b2 sm" id="again" title="'+Lg('Gera de novo com as mesmas configurações; a atual fica guardada','Generates again with the same settings; the current one is kept')+'"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-1px;margin-right:4px"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>'+Lg('Gerar outra versão','Generate another version')+'</button>':''}</div>`:'';
-  el.innerHTML=`${head.replace('<button class="ib" id="del"',()=>vh+'<button class="ib" id="del"')}
-   ${wells(i)}
-   <div><label class="lab" for="tx">${Lg('O que acontece','What happens')}</label><textarea id="tx">${esc(b.text)}</textarea></div>
-   <p class="how">${sentence(i)} ${b.secs} s.</p>${knobs(i)}
-   ${st==='stale'?`<p class="warn">${Lg('Mudou desde a última geração. O vídeo no monitor é o antigo.','Changed since the last generation. The video in the monitor is the old one.')}</p>`:''}${(SVB(b.id)||{}).error&&st==='fail'?`<p class="warn">${Lg('Falhou','Failed')}: ${esc(SVB(b.id).error)}</p>`:''}${((SVB(b.id)||{}).plan||{}).warnings&&!CH[i]?SVB(b.id).plan.warnings.map(w=>`<p class="warn">${esc(w)}</p>`).join(''):''}
+  const vh=tk.length?`<div class="vers" role="group" aria-label="${T('timeline.versions')}">${tk.length<2?'':`<span class="lab" style="margin:0 2px 0 0">${T('timeline.versions')}</span>`+tk.map((x,j)=>`<button type="button" class="ver" data-v="${j}" aria-pressed="${x===cur}" aria-label="${T('timeline.version')} ${j+1}" title="${T('timeline.version')} ${j+1}${x.current?'':T('timeline.made_before_changes')}"><img src="${U(x.thumb)}" alt=""></button>`).join('')}${st==='ok'?'<button type="button" class="b2 sm" id="again" title="'+T('timeline.generates_again_with_the_same_settings')+'"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-1px;margin-right:4px"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>'+T('timeline.generate_another_version')+'</button>':''}</div>`:'';
+  const h3=`<h3><i style="background:${COL[b.type]}"></i>${T('timeline.block')} ${i+1}<span style="color:var(--mu);font-weight:400">${b.secs} s</span></h3>`;
+  el.innerHTML=`${head.replace(/<h3>.*<\/h3>/,()=>h3).replace('<button class="ib" id="del"',()=>vh+'<button class="ib" id="del"')}
+   <div class="grow"><label class="lab" for="tx">${T('timeline.what_happens')}</label><textarea id="tx" placeholder="${T('timeline.e_g_she_lifts_the_mug')}">${esc(b.text)}</textarea></div>
+   ${knobs(i)}
+   ${st==='stale'?`<p class="warn">${T('timeline.changed_since_the_last_generation_the')}</p>`:''}${(SVB(b.id)||{}).error&&st==='fail'?`<p class="warn">${T('timeline.failed_2')}: ${esc(SVB(b.id).error)}</p>`:''}${((SVB(b.id)||{}).plan||{}).warnings&&!CH[i]?SVB(b.id).plan.warnings.map(w=>`<p class="warn">${esc(w)}</p>`).join(''):''}
 `;
-  const tx=$('tx');let first=true;tx.addEventListener('blur',()=>{if(!ptrDown)setTimeout(catchUp,0)});tx.addEventListener('input',()=>{if(first){save();first=false;$('undo').disabled=false}b.text=tx.value;lane();foot()});
-  el.querySelectorAll('[data-v]').forEach(x=>x.onclick=()=>{const t=tk[+x.dataset.v];if(t&&!t.current&&!CH[B.indexOf(b)]){flash(Lg('Essa versão foi feita antes de o bloco mudar. Desfaça a mudança ou gere de novo.','That version was made before the block changed. Undo the change or generate again.'));return}PK[b.id]=+x.dataset.v;draw()});
+  const tx=$('tx');let first=true;tx.addEventListener('blur',()=>{if(!ptrDown)setTimeout(catchUp,0)});tx.addEventListener('input',()=>{if(first){save();first=false;$('undo').disabled=false}b.text=tx.value;lane();foot();const g=$('kgo');if(g)g.disabled=needsText(b)});
+  el.querySelectorAll('[data-v]').forEach(x=>x.onclick=()=>{const t=tk[+x.dataset.v];if(t&&!t.current&&!CH[B.indexOf(b)]){flash(T('timeline.that_version_was_made_before_the'));return}PK[b.id]=+x.dataset.v;draw()});
   const ag=$('again');if(ag)ag.onclick=()=>act({render:[b.id]});
-  el.querySelectorAll('[data-pace]').forEach(x=>x.onclick=()=>{save();const v=x.dataset.pace;if(v===MODEL.motion)delete b.pace;else b.pace=v;draw()});
+  const ps=$('pscene');if(ps)ps.onclick=()=>{save();delete b.pace;draw()};
   const em=$('endm');if(em)em.onchange=()=>{save();if(em.checked)b.endm='similar';else delete b.endm;draw()};
-  el.querySelectorAll('[data-w]').forEach(w=>{
-   w.onclick=e=>{if(e.target.closest('.wx'))return;if(w.classList.contains('info')||w.classList.contains('off'))return;openPop(w,{well:w.dataset.w,id:b.id})};
-   w.addEventListener('dragover',e=>{if(w.classList.contains('off')||w.classList.contains('info'))return;e.preventDefault();w.classList.add('over')});
-   w.addEventListener('dragleave',()=>w.classList.remove('over'));
-   w.addEventListener('drop',e=>{e.preventDefault();w.classList.remove('over');const ctx={well:w.dataset.w,id:b.id};getDrop(e,id=>useMedia(id,ctx))});
-  });
-  el.querySelectorAll('.wx').forEach(x=>x.onclick=()=>{save();if(x.dataset.x==='start'){b.type='prompt';delete b.m}else delete b.end;draw()});
-  const own=$('ownblk');if(own)own.onclick=()=>{save();const k=B.indexOf(b),nb={id:newId(),type:'image',m:b.end,text:'',secs:4};delete b.end;B.splice(k+1,0,nb);S.sel=nb.id;scale();draw();flash(Lg(`A imagem virou o bloco ${k+2}, com duração própria.`,`The image became block ${k+2}, with a length of its own.`))};
+  // The pace sits in the header; who is in it goes above the text.
+  const pg=el.querySelector('[data-pace]');if(pg){const g=pg.closest('.vers');g.classList.add('pace');el.querySelector('.h').insertBefore(g,$('del'))}
+  const row=whoRow(b);if(row)el.querySelector('.grow').before(row);
  }
+ startEnd(b.type==='video'?null:b);
  $('del').onclick=()=>remove(b.id);
+ fade();
 }
 function remove(id){const i=B.findIndex(b=>b.id===id);if(i<0)return;const gone=B[i],pv=B[i-1],wasEnd=pv&&pv.type!=='video'&&!pv.end&&!gone.cut&&gone.type==='image'&&MODEL.caps.endFrame;
  save();B.splice(i,1);if(B[i]&&i===0)B[i].cut=false;S.sel=(B[i]||B[i-1]||{}).id||null;fix();scale();draw();
- if(wasEnd)flashAct(Lg(`O bloco ${i} terminava nessa imagem e agora termina livre.`,`Block ${i} ended on that image and now ends freely.`),Lg('Manter como imagem final','Keep it as the end image'),()=>{save();pv.end=gone.m;const n=B[B.indexOf(pv)+1];if(n&&!n.cut&&n.type!=='prompt')n.cut=true;S.sel=pv.id;draw()});
+ if(wasEnd)flashAct(T('timeline.block_ended_on_that_image_and',{i}),T('timeline.keep_it_as_the_end_image'),()=>{save();pv.end=gone.m;const n=B[B.indexOf(pv)+1];if(n&&!n.cut&&n.type!=='prompt')n.cut=true;S.sel=pv.id;draw()});
 }
 
 /* monitor */
 let lastShown='';
 function monitor(force){
  const v=$('mv'),ov=$('ov');
- $('tm').textContent=`${fs(S.t)} s ${Lg('de','of')} ${fs(total())} s`;
+ $('tm').textContent=`${fs(S.t)} s ${T('timeline.of')} ${fs(total())} s`;
  // Only when it changes: rewriting the button on every frame drops the click under the pointer.
  if($('play').dataset.on!==String(S.playing)){$('play').dataset.on=String(S.playing);
   $('play').innerHTML=S.playing?'<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>':'<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
-  $('play').setAttribute('aria-label',S.playing?Lg('Pausar','Pause'):Lg('Tocar','Play'));}
- if(!B.length){v.style.visibility='hidden';ov.innerHTML=`<div class="card">${Lg('Nada na linha do tempo','Nothing on the timeline')}</div>`;lastShown='';return}
+  $('play').setAttribute('aria-label',S.playing?T('timeline.pause'):T('timeline.play'));}
+ if(!B.length){v.style.visibility='hidden';ov.innerHTML=`<div class="card">${T('timeline.nothing_on_the_timeline')}</div>`;lastShown='';return}
  const {i,off}=at(S.t),b=B[i],st=state(i);
  let src=null,from=0;
  if(b.type==='video'){src=MEDIA[b.m].src;from=b.in}else{const vv=shownTake(b);if(vv)src=vv.url}
- src=okUrl(src)||null;const key=b.id+'|'+(src||'none')+'|'+st;
+ src=okUrl(src)||null;const key=b.id+'|'+(src||'none')+'|'+st+(b.pic&&!src?'|'+[b.type,b.m,drawingOf(b),staleSay(b),LANG,needsText(b),(SVB(b.id)||{}).picture_error||'',JSON.stringify(SV&&SV.picture_with||null)].join('|'):'');
  if(src){
   if(v.getAttribute('src')!==src)v.setAttribute('src',src);
   const want=Math.min(from+off,Math.max(0,(isFinite(v.duration)?v.duration:from+off+.05)-.05));
@@ -455,7 +551,7 @@ function monitor(force){
   if(S.playing&&v.paused&&!v.ended)v.play().catch(()=>{});if(!S.playing&&!v.paused)v.pause();
  } else {
   v.pause();v.style.visibility='hidden';
-  if(key!==lastShown)ov.innerHTML=b.type==='image'?`<img class="still" src="${U(MEDIA[b.m].src)}" alt=""><div class="card on"><b>${st==='run'?Lg('Gerando','Generating'):Lg('Ainda sem vídeo','No video yet')}</b>${esc(short(b.text,90))}</div>`:`<div class="card"><b>${st==='run'?Lg('Gerando','Generating'):Lg('Ainda sem vídeo','No video yet')}</b>${esc(short(b.text,90))}</div>`;
+  if(key!==lastShown&&!pictureOnMonitor(b,ov))ov.innerHTML=b.type==='image'?`<img class="still" src="${U(MEDIA[b.m].src)}" alt=""><div class="card on"><b>${st==='run'?T('timeline.generating'):T('timeline.no_video_yet')}</b>${esc(short(b.text,90))}</div>`:`<div class="card"><b>${st==='run'?T('timeline.generating'):T('timeline.no_video_yet')}</b>${esc(short(b.text,90))}</div>`;
  }
  lastShown=key;placeHead();
 }
@@ -467,36 +563,36 @@ function seek(t){S.t=t;monitor(true)}
 
 /* footer */
 /* a host that cannot read the scene gets no updates by itself: a button asks */
-const RF=()=>host.resources?'':' <button type="button" class="b2 sm" id="rf">'+Lg('Atualizar','Refresh')+'</button>';
+const RF=()=>host.resources?'':' <button type="button" class="b2 sm" id="rf">'+T('timeline.refresh')+'</button>';
 const bindRF=()=>{const r=$('rf');if(r)r.onclick=()=>act({})};
 function foot(){
  CH=changedList();
  const st=$('st'),c=$('cta'),n=todo();
  c.className='b1';c.disabled=busy;$('fin').innerHTML='';
- if(!SCENE.id){st.innerHTML=Lg('Abrindo a cena...','Opening the scene...');c.textContent=Lg('Gerar','Generate');c.disabled=true;return}
+ if(!SCENE.id){st.innerHTML=T('timeline.opening_the_scene');c.textContent=T('timeline.generate');c.disabled=true;return}
  const run=B.findIndex((b,i)=>state(i)==='run'),waiting=B.filter((b,i)=>state(i)==='wait').length;
  if(SV&&SV.generating){
   const pr=run>=0?(SVB(B[run].id)||{}).progress:null,pct=pr&&pr.percent!=null?Math.round(Number(pr.percent))||0:0;
-  st.innerHTML=(SV.stopping?Lg('<b>Parando.</b>','<b>Stopping.</b>'):run>=0?Lg(`<b>Gerando o bloco ${run+1}</b>${waiting?`, depois mais ${waiting}`:''}. Pode seguir a conversa.`,`<b>Generating block ${run+1}</b>${waiting?`, then ${waiting} more`:''}. You can carry on chatting.`):Lg('<b>Na fila do ComfyUI.</b>','<b>Queued in ComfyUI.</b>'))+RF()+`<div class="pg"><i style="width:${pct}%"></i></div>`;bindRF();
-  c.textContent=Lg('Parar','Stop');c.className='b1 ghostb';c.disabled=busy||SV.stopping;c.onclick=()=>act({action:'stop'});return}
+  st.innerHTML=(SV.stopping?T('timeline.stopping'):run>=0?(waiting?tn('timeline.generating_block',waiting,{block:run+1}):T('timeline.generating_block_alone',{block:run+1})):T('timeline.queued_in_comfyui'))+RF()+`<div class="pg"><i style="width:${pct}%"></i></div>`;bindRF();
+  c.textContent=T('timeline.stop');c.className='b1 ghostb';c.disabled=busy||SV.stopping;c.onclick=()=>act({action:'stop'});return}
  if(SV&&SV.improving){improvingFoot(st,c);return}
- if(SV&&SV.joining){st.innerHTML=Lg('<b>Juntando os blocos</b> num vídeo só.','<b>Joining the blocks</b> into one video.')+RF()+'<div class="pg"><i style="width:60%"></i></div>';bindRF();c.textContent=Lg('Juntando...','Joining...');c.disabled=true;return}
- if(!B.length){st.innerHTML=Lg('Linha do tempo vazia','The timeline is empty');c.textContent=Lg('Gerar','Generate');c.disabled=true;return}
+ if(SV&&SV.joining){st.innerHTML=T('timeline.joining_the_blocks_into_one_video')+RF()+'<div class="pg"><i style="width:60%"></i></div>';bindRF();c.textContent=T('timeline.joining');c.disabled=true;return}
+ if(!B.length){st.innerHTML=T('timeline.the_timeline_is_empty');c.textContent=T('timeline.generate');c.disabled=true;return}
  const bad=B.map((b,i)=>i).filter(i=>state(i)==='invalid');
- if(bad.length){st.innerHTML=Lg(`<b>Bloco ${bad[0]+1}</b> precisa de uma imagem inicial.`,`<b>Block ${bad[0]+1}</b> needs a start image.`);c.textContent=Lg('Gerar','Generate');c.disabled=true;return}
+ if(bad.length){st.innerHTML=needsText(B[bad[0]])?T('timeline.block_write_what_happens',{block:bad[0]+1}):T('timeline.block_needs_a_start_image',{block:bad[0]+1});c.textContent=T('timeline.generate');c.disabled=true;return}
  if(n.length){spec(false);const t=n.reduce((a,i)=>a+cost(i),0)+qCost();
-  st.innerHTML=Lg(`<b>${n.length} ${n.length===1?'bloco':'blocos'}</b> sem vídeo ou com mudança`,`<b>${n.length} ${n.length===1?'block needs':'blocks need'}</b> generating`);
-  c.textContent=n.length===1?Lg(`Gerar o bloco ${n[0]+1}, uns ${mins(t)}`,`Generate block ${n[0]+1}, about ${mins(t)}`):Lg(`Gerar ${n.length} blocos, uns ${mins(t)}`,`Generate ${n.length} blocks, about ${mins(t)}`);
+  st.innerHTML=tn('timeline.blocks_to_generate',n.length);
+  c.textContent=T('timeline.generate_video_about',{time:mins(t)});
   c.onclick=()=>act({render:[],quality:{...qWanted()}});return}
  // One block is already the whole video: open it instead of joining it with nothing.
  const one=B.length===1?B[0]:null,oneUrl=one?(one.type==='video'?(one.in>0||one.out<MEDIA[one.m].len?'':MEDIA[one.m].src):(shownTake(one)||{}).url):'';
- if(oneUrl&&!(SV&&SV.result&&SV.result.current&&!dirty())){st.innerHTML=Lg('<b>Bloco pronto.</b> Ponha mais blocos para montar uma cena.','<b>Block ready.</b> Add more blocks to build a scene.');c.textContent=Lg('Abrir o vídeo','Open the video');c.className='b1 ghostb';c.onclick=()=>{openLink(oneUrl);if(dirty())act({})};if(!dirty())readyFoot(st,c,oneUrl);return}
- if(dirty()&&!(SV&&SV.result&&SV.result.current)){st.innerHTML=Lg('<b>Todos os blocos gerados.</b> Ainda dá para mexer; o que mudar volta a pedir geração.','<b>All blocks generated.</b> You can still edit; anything you change will need generating again.');c.textContent=`${Lg('Juntar em um vídeo','Join into one video')} (${fs(total())} s)`;c.onclick=()=>act({action:'join'});return}
- if(SV&&SV.result&&SV.result.current&&!dirty()){st.innerHTML=`${Lg('<b>Vídeo da cena pronto</b>','<b>Scene video ready</b>')}, ${fs(total())} s.`;c.textContent=Lg('Abrir o vídeo','Open the video');c.className='b1 ghostb';c.onclick=()=>openLink(SV.result.url);readyFoot(st,c,SV.result.url);return}
- st.innerHTML=Lg('<b>Todos os blocos gerados.</b> Ainda dá para mexer; o que mudar volta a pedir geração.','<b>All blocks generated.</b> You can still edit; anything you change will need generating again.');c.textContent=`${Lg('Juntar em um vídeo','Join into one video')} (${fs(total())} s)`;c.onclick=()=>act({action:'join'});
+ if(oneUrl&&!(SV&&SV.result&&SV.result.current&&!dirty())){st.innerHTML=T('timeline.block_ready_add_more_blocks_to');c.textContent=T('timeline.open_the_video');c.className='b1 ghostb';c.onclick=()=>{openLink(oneUrl);if(dirty())act({})};if(!dirty())readyFoot(st,c,oneUrl);return}
+ if(dirty()&&!(SV&&SV.result&&SV.result.current)){st.innerHTML=T('timeline.all_blocks_generated_you_can_still');c.textContent=`${T('timeline.join_into_one_video')} (${fs(total())} s)`;c.onclick=()=>act({action:'join'});return}
+ if(SV&&SV.result&&SV.result.current&&!dirty()){st.innerHTML=`${T('timeline.scene_video_ready')}, ${fs(total())} s.`;c.textContent=T('timeline.open_the_video');c.className='b1 ghostb';c.onclick=()=>openLink(SV.result.url);readyFoot(st,c,SV.result.url);return}
+ st.innerHTML=T('timeline.all_blocks_generated_you_can_still');c.textContent=`${T('timeline.join_into_one_video')} (${fs(total())} s)`;c.onclick=()=>act({action:'join'});
 }
 
-// The scene video's quality, as a video editor shows it beside Export: "480p · 16 fps".
+// The scene video's quality, as a video editor shows it beside Export: "480p, 16 fps".
 // Raising either runs on the finished video (upscale, interpolate), never on the blocks:
 // chosen before generating, it runs once the scene is one video (Generate is the yes);
 // on a finished video, Apply is.
@@ -509,25 +605,30 @@ const qLabels=()=>qSrc().labels,qRates=()=>qSrc().rates,qMade=()=>qSrc().made;
 const qKeys=()=>QK.filter(k=>qLabels()[k]);
 const qWanted=()=>(SV&&SV.quality_wanted)||{};
 const qCost=()=>{QREADY=false;return qKeys().filter(k=>qWanted()[k]).reduce((a,k)=>a+(qRates()[k]||0),0)};
-const fpsWord=t=>t.replace(/ fps$/,Lg(' qps',' fps'));
-const specOf=o=>qKeys().map(k=>fpsWord(qLabels()[k][o[k]?1:0])).join(' · ');
+const fpsWord=t=>t.replace(/ fps$/,T('timeline.fps'));
+const specOf=o=>qKeys().map(k=>fpsWord(qLabels()[k][o[k]?1:0])).join(', ');
 let SPEC=null; // the open popover: what is chosen in it
 const CARET='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 function spec(ready){
- QREADY=ready;const f=$('fin'),keys=qKeys();if(!keys.length){f.innerHTML='';return}
+ QREADY=ready;const f=$('fin'),keys=qKeys(),pc=ready?[]:paces();if(!keys.length&&!pc.length){f.innerHTML='';return}
  const made=qMade(),r=qRates(),shown=ready?made:qWanted();
+ const pace=MODEL.motion||pc[0];
  // Only what can still be made costs time; what cannot be raised any more stays down.
  const can=k=>made[k]||r[k]!=null;
- let h=`<button type="button" class="spec" id="spec" aria-expanded="${!!SPEC}" title="${Lg('Qualidade do vídeo','Video quality')}">${esc(specOf(shown))} ${CARET}</button>`;
+ let h=`<button type="button" class="spec" id="spec" aria-expanded="${!!SPEC}" title="${T('timeline.video_quality_and_pace')}">${esc([keys.length?specOf(shown):'',pc.length?paceName(pace):''].filter(Boolean).join(', '))} ${CARET}</button>`;
  if(SPEC){
   const extra=keys.filter(k=>SPEC[k]&&!made[k]).reduce((a,k)=>a+(r[k]||0),0);
-  h+=`<div class="specpop" role="dialog" aria-label="${Lg('Qualidade do vídeo','Video quality')}">`+keys.map(k=>{const [lo,hi]=qLabels()[k];
+  h+=`<div class="specpop" role="dialog" aria-label="${T('timeline.video_quality')}">`+keys.map(k=>{const [lo,hi]=qLabels()[k];
    return `<div class="seg">${[[0,lo],[1,hi]].map(([v,l])=>`<button type="button" data-k="${k}" data-v="${v}" aria-pressed="${!!SPEC[k]===!!v}"${busy||(ready&&made[k]&&!v)||(v&&!can(k))?' disabled':''}>${esc(fpsWord(l))}${v&&!made[k]&&r[k]!=null?`<small>+${mins(r[k])}</small>`:''}</button>`).join('')}</div>`}).join('')+
-   (ready?`<button type="button" class="b1 go" id="specgo"${extra&&!busy?'':' disabled'}>${extra?Lg(`Aplicar · ${mins(extra)}`,`Apply · ${mins(extra)}`):Lg('Já está assim','Already so')}</button>`:'')+`</div>`}
+   (pc.length?`<div class="seg">${pc.map(m=>`<button type="button" data-pace="${esc(m)}" aria-pressed="${m===pace}" title="${paceTip(m)}"${busy?' disabled':''}>${esc(paceName(m))}</button>`).join('')}</div>`:'')+
+   (ready?`<button type="button" class="b1 go" id="specgo"${extra&&!busy?'':' disabled'}>${extra?T('timeline.apply',{time:mins(extra)}):T('timeline.already_so')}</button>`:'')+`</div>`}
  f.innerHTML=h;
  $('spec').onclick=e=>{e.stopPropagation();SPEC=SPEC?null:{...(ready?made:qWanted())};foot()};
  f.querySelectorAll('.seg button').forEach(b=>b.onclick=e=>{e.stopPropagation();SPEC={...SPEC,[b.dataset.k]:b.dataset.v==='1'};
   if(ready)foot();else{const q={...qWanted(),[b.dataset.k]:b.dataset.v==='1'};SV.quality_wanted=q;foot();act({quality:q})}});
+ f.querySelectorAll('[data-pace]').forEach(b=>b.onclick=e=>{e.stopPropagation();const m=b.dataset.pace;if(m===MODEL.motion)return;MODEL.motion=m;foot();lane();
+  // What the server keeps is the pace shown (an error or an outdated scene leaves it).
+  act({motion:m}).then(()=>{const kept=(SV&&SV.pace_default)||null;if(kept!==MODEL.motion){MODEL.motion=kept;foot();lane()}})});
  const go=$('specgo');if(go)go.onclick=e=>{e.stopPropagation();const want={...SPEC};SPEC=null;act({quality:want,action:'improve'})};
 }
 document.addEventListener('click',e=>{if(SPEC&&!e.target.closest('#fin')){SPEC=null;foot()}});
@@ -535,63 +636,98 @@ document.addEventListener('click',e=>{if(SPEC&&!e.target.closest('#fin')){SPEC=n
 function readyFoot(st,c,url){
  // Only a video the server can improve has the control (not, say, one imported clip).
  if(SV&&SV.quality)spec(true);const F=SV&&SV.improved;
- st.innerHTML=`${Lg('<b>Pronto</b>','<b>Ready</b>')} · ${fs(total())} s`;
- if(SV&&SV.improve_error)st.innerHTML+=' · '+Lg('a melhoria falhou','the improvement failed');
- c.className='b1';c.textContent=Lg('Abrir','Open');c.onclick=()=>openLink(F&&F.url||url);
+ st.innerHTML=`${T('timeline.ready')}, ${fs(total())} s`;
+ if(SV&&SV.improve_error)st.innerHTML+=', '+T('timeline.the_improvement_failed');
+ c.className='b1';c.textContent=T('timeline.open');c.onclick=()=>openLink(F&&F.url||url);
 }
 // While it is improved, the footer says to what and can stop it, edited or not.
 function improvingFoot(st,c){
  QREADY=true;const to=specOf({...qMade(),...Object.fromEntries(Object.entries(SV.improving_to||{}).filter(([,v])=>v))});
- st.innerHTML=(SV.improve_stopping?Lg('<b>Parando.</b>','<b>Stopping.</b>'):qKeys().length?Lg(`<b>Melhorando para ${esc(to)}</b>`,`<b>Improving to ${esc(to)}</b>`):Lg('<b>Melhorando o vídeo.</b>','<b>Improving the video.</b>'))+RF();bindRF();
- c.textContent=Lg('Parar','Stop');c.className='b1 ghostb';c.disabled=busy||!!SV.improve_stopping;c.onclick=()=>act({action:'stop'});
+ st.innerHTML=(SV.improve_stopping?T('timeline.stopping'):qKeys().length?T('timeline.improving_to',{quality:esc(to)}):T('timeline.improving_the_video'))+RF();bindRF();
+ c.textContent=T('timeline.stop');c.className='b1 ghostb';c.disabled=busy||!!SV.improve_stopping;c.onclick=()=>act({action:'stop'});
 }
 
 /* talking to the server */
 function toMedia(x){return {k:x.kind==='image'?'img':'vid',src:x.url||'',img:x.thumb||'',len:Number(x.seconds)||5,name:x.name||''}}
-function fromServer(v){return v.blocks.map(x=>x.kind==='video'?{id:x.id,type:'video',m:x.media,in:Number(x.cut_in)||0,out:x.cut_out!=null?Number(x.cut_out):((MEDIA[x.media]||{}).len||5),cut:!x.joined}:
+function fromServer(v){return linked(v.blocks.map(x=>x.kind==='video'?{id:x.id,type:'video',m:x.media,in:Number(x.cut_in)||0,out:x.cut_out!=null?Number(x.cut_out):((MEDIA[x.media]||{}).len||5),cut:!x.joined}:
  {id:x.id,type:x.start?'image':'prompt',...(x.start?{m:x.start}:{}),...(x.end?{end:x.end}:{}),text:x.prompt||'',secs:Number(x.seconds)||1,cut:!x.joined,
-  ...(x.motion?{pace:x.motion}:{}),...(x.end_match&&x.end_match!=='exact'?{endm:x.end_match}:{}),...(x.seed!=null?{seed:x.seed}:{})})}
-function toServer(){return B.map((b,i)=>b.type==='video'?{id:b.id,kind:'video',media:b.m,cut_in:b.in,cut_out:Math.abs(b.out-((MEDIA[b.m]||{}).len||0))<0.01?null:b.out,joined:!b.cut||i===0}:
- {id:b.id,kind:'gen',start:b.type==='image'?b.m:null,end:b.end||null,prompt:b.text||'',seconds:b.secs,joined:!b.cut||i===0,
+  ...(x.motion?{pace:x.motion}:{}),...(x.end_match&&x.end_match!=='exact'?{endm:x.end_match}:{}),...(x.seed!=null?{seed:x.seed}:{}),
+  who:(x.who||[]).map(w=>({id:w.id,variant:w.variant||null})),...(x.picture?{pic:x.picture}:{})}))}
+/* A seam the chat joined onto a block that starts on an image (the block before ends
+   there) shows as a cut with that image as the end: a link here means only "carries on".
+   It goes back as it came while the person leaves that seam and that end alone. */
+function linked(A){A.forEach((R,i)=>{const L=A[i-1];if(i<1||R.type!=='image'||R.cut)return;
+ if(L.type!=='video'&&!L.end){R.cut=true;L.end=R.m;L.lk=R.m}
+ // After a video, or a block that ends on its own image: shown cut, sent back joined.
+ else{R.cut=true;R.lj=1}});return A}
+function toServer(A=B){return A.map((b,i)=>{const R=A[i+1],L=A[i-1];
+ const asCame=x=>!!(x&&x.lk&&x.end===x.lk);const keep=asCame(b)&&R&&R.cut&&R.type==='image'&&R.m===b.lk,kept=asCame(L)&&b.cut&&b.type==='image'&&b.m===L.lk;
+ return b.type==='video'?{id:b.id,kind:'video',media:b.m,cut_in:b.in,cut_out:Math.abs(b.out-((MEDIA[b.m]||{}).len||0))<0.01?null:b.out,joined:!b.cut||i===0}:
+ {id:b.id,kind:'gen',start:b.type==='image'?b.m:null,end:keep?null:b.end||null,prompt:b.text||'',seconds:b.secs,joined:!b.cut||i===0||kept||!!b.lj,
   // A pace or a near end only where this kind of block takes it (it may have changed kind).
-  motion:b.pace&&MODEL.caps.pace[kindOf(i)]?b.pace:null,end_match:b.endm&&endNear(i)?b.endm:'exact',seed:b.seed!=null?b.seed:null})}
+  motion:b.pace&&MODEL.caps.pace[kindOf(i,A)]?b.pace:null,end_match:b.endm&&endNear(i,A)?b.endm:'exact',seed:b.seed!=null?b.seed:null,
+  who:b.who||[],picture:b.pic||null}})}
+/* What the page sends: every block by id (the order and which blocks there are), with
+   only the fields it changed since it last read the scene. The server keeps the rest,
+   so a start picture that came meanwhile is not sent back empty. */
+function changes(){const old=Object.fromEntries(toServer(BASE).map(x=>[x.id,x]));
+ return toServer(B).map(x=>{const o=old[x.id];if(!o||o.kind!==x.kind)return x;
+  const out={id:x.id,kind:x.kind};for(const k in x)if(JSON.stringify(x[k])!==JSON.stringify(o[k]))out[k]=x[k];return out})}
 function apply(v,replace){
  const wasDirty=dirty();
- if(!replace&&wasDirty&&SV&&v.version!==SCENE.version&&!SCENE.told){SCENE.told=true;flash(Lg('A cena também mudou pela conversa. Ao salvar, a versão da conversa vai valer.','The scene also changed in the chat. On saving, the chat version wins.'))}
- if(v.join_error&&(!SV||SV.join_error!==v.join_error))setTimeout(()=>flash(Lg('Não deu para juntar: ','Could not join: ')+v.join_error),0);
+ if(!replace&&wasDirty&&SV&&v.version!==SCENE.version&&!SCENE.told){SCENE.told=true;flash(T('timeline.the_scene_also_changed_in_the'))}
+ if(v.join_error&&(!SV||SV.join_error!==v.join_error))setTimeout(()=>flash(T('timeline.could_not_join')+v.join_error),0);
  SV=v;if(replace||!wasDirty){SCENE.version=v.version;SCENE.told=false}
+ if(v.tell)setTimeout(()=>tellDone(v),0);
  const c=v.caps||{};MODEL={label:c.label||v.model,size:c.size_param&&v.size?`${c.size_param==='resolution'?v.size+'p':v.size}`:'',fps:c.fps||16,maxSecs:c.max_seconds||5,
   caps:{endFrame:!!c.end_frame,loop:!!c.loop,cont:!!c.continue,text:!!c.text_start,pace:c.pace||{},motions:c.motions||[],endMatch:!!c.end_match,rates:c.rates||{}},
   motion:v.pace_default||null};
  FPS=MODEL.fps;MAXG=MODEL.maxSecs;
  for(const [id,m] of Object.entries(v.media||{}))MEDIA[id]=toMedia(m);
  RECENT=v.recent||[];
- $('ttl').textContent=v.title||Lg('Cena','Scene');
+ $('ttl').textContent=v.title||T('timeline.scene');
  for(const x of v.blocks)for(const [id,k] of [[x.media,'vid'],[x.start,'img'],[x.end,'img']])
-  if(id&&!MEDIA[id])MEDIA[id]={k,src:'',img:'',len:Number(x.cut_out)||5,name:Lg('Mídia que não existe mais','Media that no longer exists')};
+  if(id&&!MEDIA[id])MEDIA[id]={k,src:'',img:'',len:Number(x.cut_out)||5,name:T('timeline.media_that_no_longer_exists')};
  const fresh=fromServer(v);
  let replaced=false;
  if(replace||!wasDirty){if(JSON.stringify(fresh)!==JSON.stringify(B)){B=JSON.parse(JSON.stringify(fresh));replaced=true}if(replace)PK={}}
+ else takePictures(fresh);
  BASE=fresh;
  B.forEach(b=>{const n=parseInt(String(b.id).replace(/\D/g,''),10);if(n>=uid)uid=n+1});
  fix();scale();
  // Keep the prompt being typed: rebuild the inspector only when its block was replaced.
  // A read that changed nothing on screen keeps the inspector (a click on it is not lost) and the playhead.
  if(!S.drag){const typing=document.activeElement&&document.activeElement.id==='tx';CH=changedList();draw(replaced||(!typing&&(replace||selKey()!==insKey)),false)}
+ if(retired())return;
  schedule();
 }
+/* A start picture the server made while the page has edits of its own: it goes on the
+   block when the page did not change how that block starts. */
+function takePictures(fresh){fresh.forEach(f=>{const o=BASE.find(x=>x.id===f.id),c=B.find(x=>x.id===f.id);
+ if(!o||!c||f.type==='video'||c.type==='video')return;
+ // A seed the server let go of (a new version was asked for) is not sent back.
+ if(f.seed!==o.seed&&c.seed===o.seed){if(f.seed!=null)c.seed=f.seed;else delete c.seed}
+ if(f.m===o.m||c.m!==o.m||c.type!==o.type||c.pic!==o.pic)return;
+ c.type=f.type;if(f.m)c.m=f.m;else delete c.m})}
 let RECENT=[];
 function parse(r){try{const t=(r&&r.content||[]).find(x=>x.type==='text');return t?JSON.parse(t.text):{}}catch(e){return {}}}
+/* Polling must not die: a read the host never answers times out, a read with no text is
+   tried again (after three in a row, once a minute), and a watchdog restarts a loop
+   that stalled. */
+let MISSES=0,LASTREAD=0,READING=false,AGAIN=false;
 async function refresh(force){
- if(!SCENE.id)return;
- try{const text=await host.readResource(`arthouse://scenes/${SCENE.id}`);
-  if(text===undefined){POLL=false;clearTimeout(timer);return}
-  const v=JSON.parse(text);if(v.error){flash(v.error);return}
+ if(!SCENE.id)return;if(READING){if(force)AGAIN=true;return}READING=true;LASTREAD=Date.now();
+ const id=SCENE.id;
+ try{const text=await host.readResource(`arthouse://scenes/${id}`,20000);
+  if(id!==SCENE.id){AGAIN=true;return}  // another scene was opened meanwhile
+  if(text===undefined){MISSES++;return}
+  MISSES=0;const v=JSON.parse(text);if(v.error){flash(v.error);return}
   apply(v,!!force)}catch(e){}
- finally{schedule()}
+ finally{READING=false;if(AGAIN){AGAIN=false;refresh(true)}else schedule()}
 }
 let timer=0,POLL=true;
-function schedule(){clearTimeout(timer);if(!POLL||!SCENE.id||!host.resources)return;const fast=SV&&(SV.generating||SV.joining||SV.improving);timer=setTimeout(()=>refresh(false),fast?2500:15000)}
+function schedule(){clearTimeout(timer);if(!POLL||!SCENE.id||!host.resources||retired())return;const fast=SV&&(SV.generating||SV.joining||SV.improving||SV.drawing);timer=setTimeout(()=>refresh(false),MISSES>=3?60000:fast?2500:15000)}
+setInterval(()=>{if(POLL&&SCENE.id&&host.resources&&!READING&&Date.now()-LASTREAD>(MISSES>=3?90000:45000)&&!retired())refresh(false)},20000);
 async function reload(){
  if(host.resources){await refresh(true);return}
  try{const d=parse(await host.callTool('scene_edit',{scene_id:SCENE.id}));if(!d.error)apply(d,true)}catch(e){}
@@ -599,14 +735,14 @@ async function reload(){
 async function act(extra){
  if(busy||!SCENE.id)return;busy=true;foot();
  try{// Blocks go only when the page changed them, and never before it has the scene.
-  const args=SV&&JSON.stringify(B)!==JSON.stringify(BASE)?{scene_id:SCENE.id,version:SCENE.version,blocks:toServer(),...extra}:{scene_id:SCENE.id,...(SV?extra:{})};
+  const args=SV&&JSON.stringify(B)!==JSON.stringify(BASE)?{scene_id:SCENE.id,version:SCENE.version,blocks:changes(),...extra}:{scene_id:SCENE.id,...(SV?extra:{})};
   if(SV&&Object.keys(PK).length)args.picks=PK;
   const r=await host.callTool('scene_edit',args),data=parse(r);
   if(r&&r.isError||data.error){
-   if(data.outdated){await reload();flash(Lg('A cena mudou pela conversa; mostrei a versão nova.','The scene changed in the chat; showing the new version.'))}
-   else flash(data.error||Lg('Não deu certo.','That did not work.'))}
-  else {apply(data,true);if(extra.action==='join')flash(Lg('Juntando os blocos; o vídeo aparece aqui quando ficar pronto.','Joining the blocks; the video shows up here when it is ready.'))}
- }catch(e){flash(Lg('Não consegui falar com o arthouse: ','Could not reach arthouse: ')+(e.message||e))}
+   if(data.outdated){await reload();flash(T('timeline.the_scene_changed_in_the_chat'))}
+   else flash(data.error||T('timeline.that_did_not_work'))}
+  else {apply(data,true);if(extra.action==='join')flash(T('timeline.joining_the_blocks_the_video_shows'))}
+ }catch(e){flash(T('timeline.could_not_reach_arthouse')+(e.message||e))}
  busy=false;foot();
 }
 function openLink(url){url=okUrl(url);if(!/^https?:/i.test(url))return;host.request('ui/open-link',{url}).catch(()=>window.open(url,'_blank','noopener'))}
@@ -635,14 +771,14 @@ lane$.addEventListener('pointermove',e=>{
   const cx=e.clientX-r.left;let acc=0,c=0,to=0;
   B.forEach((o,j)=>{if(j===d.i)return;const w=len(o)*S.pps;if(cx>acc+w/2)to=c+1;acc+=w;c++});
   d.to=to;d.curX=e.clientX-r.left-d.ox;lane();
-  $('hint').textContent=Lg('Solte para colocar aqui.','Drop to place it here.');
+  $('hint').textContent=T('timeline.drop_to_place_it_here');
  } else {
   const b=d.b;
   if(b.type==='video'){const Lm=MEDIA[b.m].len,ds=Math.round(dx/S.pps*4)/4;
    if(d.mode==='r')b.out=Math.min(Lm,Math.max(d.orig.in+.5,d.orig.out+ds));else b.in=Math.max(0,Math.min(d.orig.out-.5,d.orig.in+ds));
-   $('hint').textContent=Lg(`Usando de ${fs(b.in)} s a ${fs(b.out)} s do vídeo.`,`Using ${fs(b.in)} s to ${fs(b.out)} s of the video.`)}
+   $('hint').textContent=T('timeline.using_s_to_s_of_the',{start:fs(b.in),end:fs(b.out)})}
   else{const want=Math.round(d.orig.secs+dx/S.pps);d.over=want>MAXG;b.secs=Math.min(MAXG,Math.max(1,want));
-   $('hint').textContent=d.over?Lg(`${MODEL.label} gera até ${MAXG} s por bloco. Para mais, ponha outro bloco depois.`,`${MODEL.label} makes up to ${MAXG} s per block. For more, add another block after it.`):`${b.secs} s`}
+   $('hint').textContent=d.over?T('timeline.makes_up_to_s_per_block',{label:MODEL.label,MAXG}):`${b.secs} s`}
   lane();foot();
  }
 });
@@ -665,13 +801,13 @@ $('ruler').addEventListener('pointerdown',e=>{const r=$('ruler').getBoundingClie
 /* add: popover at a seam or at the end; also swaps an image */
 let popCtx=null;
 function openPop(anchor,ctx){
- opener=anchor;popCtx=ctx;if(anchor.classList&&anchor.classList.contains('sp'))anchor.setAttribute('aria-expanded','true');const p=$('pop'),ed=$('ed').getBoundingClientRect(),a=anchor.getBoundingClientRect();
+ closeCast();opener=anchor;popCtx=ctx;if(anchor.classList&&anchor.classList.contains('sp'))anchor.setAttribute('aria-expanded','true');const p=$('pop');p.className='pop';const ed=$('ed').getBoundingClientRect(),a=anchor.getBoundingClientRect();
  const order=[...RECENT,...Object.keys(MEDIA).filter(k=>!RECENT.includes(k))];const imgs=order.filter(k=>MEDIA[k]&&MEDIA[k].k==='img').slice(0,12).map(k=>[k,MEDIA[k]]),vids=order.filter(k=>MEDIA[k]&&MEDIA[k].k==='vid').slice(0,8).map(k=>[k,MEDIA[k]]);
- p.innerHTML=(ctx.swap||ctx.well)?`<span class="t">${ctx.well==='start'?Lg('Imagem inicial','Start image'):ctx.well==='end'?Lg('Imagem final','End image'):Lg('Trocar a imagem','Change the image')}</span><div class="row">${imgs.map(([k,m])=>`<button type="button" data-pm="${esc(k)}" aria-label="${esc(m.name)}"><img src="${U(m.src)}" alt=""></button>`).join('')}</div><button class="file" type="button" data-pf>${Lg('Escolher do computador','Choose from your computer')}</button>`:
-  `<button class="pr" type="button" data-pp><i></i>${Lg('Prompt sem imagem','Prompt without an image')}</button>
-   <span class="t">${Lg('Imagem da conversa, com prompt','Image from the chat, with a prompt')}</span><div class="row">${imgs.map(([k,m])=>`<button type="button" data-pm="${esc(k)}" aria-label="${esc(m.name)}"><img src="${U(m.src)}" alt=""></button>`).join('')}</div>
-   <span class="t">${Lg('Vídeo da conversa','Video from the chat')}</span><div class="row">${vids.map(([k,m])=>`<button type="button" data-pm="${esc(k)}" aria-label="${esc(m.name)}"><img src="${U(m.img)}" alt=""><small>${fs(m.len)} s</small></button>`).join('')}</div>
-   <button class="file" type="button" data-pf>${Lg('Escolher do computador','Choose from your computer')}</button>`;
+ p.innerHTML=(ctx.swap||ctx.well)?`<span class="t">${ctx.well==='start'?T('timeline.start_image'):ctx.well==='end'?T('timeline.end_image'):T('timeline.change_the_image')}</span><div class="row">${imgs.map(([k,m])=>`<button type="button" data-pm="${esc(k)}" aria-label="${esc(m.name)}"><img src="${U(m.src)}" alt=""></button>`).join('')}</div><button class="file" type="button" data-pf>${T('timeline.choose_from_your_computer')}</button>`:
+  `<button class="pr" type="button" data-pp><i></i>${T('timeline.prompt_without_an_image')}</button>
+   <span class="t">${T('timeline.image_from_the_chat_with_a')}</span><div class="row">${imgs.map(([k,m])=>`<button type="button" data-pm="${esc(k)}" aria-label="${esc(m.name)}"><img src="${U(m.src)}" alt=""></button>`).join('')}</div>
+   <span class="t">${T('timeline.video_from_the_chat')}</span><div class="row">${vids.map(([k,m])=>`<button type="button" data-pm="${esc(k)}" aria-label="${esc(m.name)}"><img src="${U(m.img)}" alt=""><small>${fs(m.len)} s</small></button>`).join('')}</div>
+   <button class="file" type="button" data-pf>${T('timeline.choose_from_your_computer')}</button>`;
  p.hidden=false;
  const left=Math.min(Math.max(8,a.left-ed.left+a.width/2-150),ed.width-308);
  const top=a.top-ed.top-p.offsetHeight-8;
@@ -679,12 +815,20 @@ function openPop(anchor,ctx){
  const f=p.querySelector('button');f&&f.focus();
 }
 let opener=null;
-function closePop(){$('pop').hidden=true;popCtx=null;document.querySelectorAll('[aria-expanded=true]').forEach(x=>x.setAttribute('aria-expanded','false'));if(opener&&document.contains(opener))opener.focus();opener=null}
+function closePop(){$('pop').hidden=true;popCtx=null;if(POPC||CF){POPC=null;CF=null;castStrip();lane()}document.querySelectorAll('[aria-expanded=true]').forEach(x=>x.setAttribute('aria-expanded','false'));if(opener&&document.contains(opener))opener.focus();opener=null}
+/* the link on a seam means one thing: the block after carries on from the one before.
+   Joining takes the after block's own start image away (kept here, to come back on a
+   cut); cutting leaves the end of the block before free. */
+const KEPT={};
+function joinSeam(i){const L=B[i-1],R=B[i];delete R.lj;
+ if(R.type!=='video'&&(R.type==='image'||R.pic)){KEPT[R.id]={type:R.type,m:R.m,pic:R.pic};R.type='prompt';delete R.m;delete R.pic}
+ if(L.type!=='video'&&L.end)delete L.end;
+ R.cut=false}
+function cutSeam(i){const R=B[i],k=KEPT[R.id];R.cut=true;
+ if(k&&R.type==='prompt'){R.type=k.type;if(k.m)R.m=k.m;if(k.pic)R.pic=k.pic;delete KEPT[R.id]}}
 function toggleSeam(i){
- save();const L=B[i-1],Rb=B[i],cut=!Rb.cut;Rb.cut=cut;let msg;
- if(cut){msg=Lg(`Cortado: o bloco ${i+1} começa um plano novo.`,`Cut: block ${i+1} starts a new shot.`);if(L.type!=='video'&&!L.end&&Rb.type==='image'&&MODEL.caps.endFrame){L.end=Rb.m;msg+=Lg(` O bloco ${i} continua terminando na mesma imagem; tire no painel se quiser fim livre.`,` Block ${i} still ends on the same image; remove it in the panel for a free end.`)}}
- else{msg=Lg(`Juntado: o bloco ${i+1} continua do bloco ${i}.`,`Joined: block ${i+1} carries on from block ${i}.`);if(L.type!=='video'&&L.end&&Rb.type!=='prompt'){delete L.end;msg=Lg(`Juntado: o bloco ${i} agora termina na imagem do bloco ${i+1}.`,`Joined: block ${i} now ends on the image of block ${i+1}.`)}}
- scale();draw();flash(msg);
+ save();const R=B[i];if(R.cut)joinSeam(i);else cutSeam(i);
+ scale();draw();flash(R.cut?T('timeline.cut_between_and',{a:i,b:i+1}):T('timeline.and_joined',{a:i,b:i+1}));
  const n=lane$.querySelector(`[data-seam="${i}"]`);n&&n.focus();
 }
 $('pop').addEventListener('click',e=>{
@@ -696,17 +840,18 @@ $('pop').addEventListener('click',e=>{
 });
 function useMedia(mid,ctx){
  const md=MEDIA[mid];if(!md)return;
- if(ctx.well){if(md.k!=='img'){flash(Lg('Aqui só cabe imagem.','Only an image fits here.'));return}setFrame(ctx.id,ctx.well,mid);return}
+ if(ctx.well){if(md.k!=='img'){flash(T('timeline.only_an_image_fits_here'));return}setFrame(ctx.id,ctx.well,mid);return}
  if(ctx.swap){if(md.k!=='img')return;const b=B.find(x=>x.id===ctx.swap);if(!b)return;save();b.m=mid;draw();return}
  if(md.k==='img')addAt(ctx.at,{type:'image',m:mid,text:'',secs:4});
  else addAt(ctx.at,{type:'video',m:mid,in:0,out:md.len});
 }
 function setFrame(id,w,mid){
  const b=B.find(x=>x.id===id);if(!b||b.type==='video')return;const i=B.indexOf(b);save();
- if(w==='start'){b.type='image';b.m=mid;draw();return}
+ // An image of the person's own: the block starts on it, cut, not on a generated one.
+ if(w==='start'){b.type='image';b.m=mid;delete b.pic;if(i>0)b.cut=true;draw();return}
  if(!MODEL.caps.endFrame)return;
- b.end=mid;const n=B[i+1];let msg=Lg(`O bloco ${i+1} agora termina nesta imagem.`,`Block ${i+1} now ends on this image.`);
- if(n&&!n.cut&&n.type!=='prompt'){n.cut=true;msg+=Lg(` Cortei a emenda com o bloco ${i+2}, que começa um plano novo.`,` The seam with block ${i+2} is now a cut; it starts a new shot.`)}
+ b.end=mid;const n=B[i+1];let msg=T('timeline.block_now_ends_on_this_image',{block:i+1});
+ if(n&&!n.cut&&n.type!=='prompt'){n.cut=true;msg+=T('timeline.the_seam_with_block_is_now',{block:i+2})}
  S.sel=b.id;scale();draw();flash(msg);
 }
 function addAt(at,o){
@@ -715,9 +860,9 @@ function addAt(at,o){
  const pv=B[at-1],nx=B[at+1];
  if(b.type==='image'&&pv&&pv.type!=='video'&&!pv.end&&MODEL.caps.endFrame&&(!nx||nx.cut)){
   const tot=fs(total()-b.secs);
-  flashAct(Lg(`Quer que esta imagem seja só o fim do bloco ${at}?`,`Should this image just be the end of block ${at}?`),Lg(`Usar como fim (${tot} s no total)`,`Use it as the end (${tot} s in all)`),()=>{save();const k=B.indexOf(b);B.splice(k,1);pv.end=b.m;S.sel=pv.id;fix();scale();draw();flash(Lg(`O bloco ${at} agora vai até esta imagem.`,`Block ${at} now runs up to this image.`))});
+  flashAct(T('timeline.should_this_image_just_be_the',{at}),T('timeline.use_it_as_the_end_s',{tot}),()=>{save();const k=B.indexOf(b);B.splice(k,1);pv.end=b.m;S.sel=pv.id;fix();scale();draw();flash(T('timeline.block_now_runs_up_to_this',{at}))});
  }
- if(b.type!=='video')setTimeout(()=>{const t=$('tx');if(t){t.focus();if(!b.text)t.placeholder=b.type==='image'?Lg('O que acontece a partir desta imagem?','What happens from this image on?'):Lg('O que acontece neste trecho?','What happens in this part?')}},30);
+ if(b.type!=='video')setTimeout(()=>{const t=$('tx');if(t){t.focus();if(!b.text)t.placeholder=b.type==='image'?T('timeline.what_happens_from_this_image_on'):T('timeline.what_happens_in_this_part')}},30);
 }
 document.addEventListener('pointerdown',e=>{if(!$('pop').hidden&&!e.target.closest('#pop')&&!e.target.closest('[data-add]')&&!e.target.closest('[data-seam]')&&!e.target.closest('[data-w]')&&!e.target.closest('[data-gm]')){opener=null;closePop()}});
 document.addEventListener('keydown',e=>{
@@ -737,16 +882,16 @@ $('undo').onclick=undo;$('redo').onclick=redo;
 
 /* files from the computer, and media dragged from the chat */
 async function fileToMedia(f,cb){
- if(!/^(image|video)\//.test(f.type)){flash(Lg('Isso não é uma imagem nem um vídeo.','That is not an image or a video.'));return}
- if(f.size>64*2**20){flash(Lg('Arquivo grande demais (até 64 MB).','The file is too large (max 64 MB).'));return}
- if(!SCENE.id||!host.resources){flash(Lg('Aqui não dá para enviar arquivos. Mande pela conversa.','Files cannot be sent from here. Send it in the chat.'));return}
- flash(Lg('Enviando ','Uploading ')+f.name+'...');
+ if(!/^(image|video)\//.test(f.type)){flash(T('timeline.that_is_not_an_image_or'));return}
+ if(f.size>64*2**20){flash(T('timeline.the_file_is_too_large_max'));return}
+ if(!SCENE.id||!host.resources){flash(T('timeline.files_cannot_be_sent_from_here'));return}
+ flash(T('timeline.uploading')+f.name+'...');
  try{const t=JSON.parse(await host.readResource(`arthouse://scenes/${SCENE.id}/upload`)||'{}');
-  if(!t.url)throw new Error(t.error||Lg('sem endereço','no address'));
+  if(!t.url)throw new Error(t.error||T('timeline.no_address'));
   const r=await fetch(t.url,{method:'POST',body:f}),j=await r.json().catch(()=>({}));
   if(!r.ok||!j.generation_id)throw new Error(j.error||('HTTP '+r.status));
-  MEDIA[j.generation_id]={...toMedia(j.media),name:f.name};RECENT.unshift(j.generation_id);flash(Lg('Enviado.','Uploaded.'));cb(j.generation_id)}
- catch(e){flash(Lg('Não consegui enviar: ','Could not upload: ')+(e.message||e))}
+  MEDIA[j.generation_id]={...toMedia(j.media),name:f.name};RECENT.unshift(j.generation_id);flash(T('timeline.uploaded'));cb(j.generation_id)}
+ catch(e){flash(T('timeline.could_not_upload')+(e.message||e))}
 }
 $('file').onchange=e=>{const f=e.target.files[0];if(!f)return;const ctx=JSON.parse(e.target.dataset.ctx||'{}');fileToMedia(f,id=>useMedia(id,ctx));e.target.value=''};
 const tl=$('tl');
@@ -756,7 +901,7 @@ function getDrop(e,cb,bad){
  const f=[...dt.files].find(x=>/^(image|video)\//.test(x.type));
  if(f){fileToMedia(f,cb);return}
  const u=(dt.getData('text/uri-list')||'').split('\n').find(x=>/^https?:/.test(x.trim()));
- if(u){const m=u.trim().match(/\/images\/([0-9a-z-]+?)(?:_\w+)?\.\w+(?:\?|$)/i);if(m&&MEDIA[m[1]]){cb(m[1]);return}flash(Lg('Arraste uma imagem ou vídeo desta conversa, ou um arquivo do computador.','Drag an image or a video from this chat, or a file from the computer.'));lane();return}
+ if(u){const m=u.trim().match(/\/images\/([0-9a-z-]+?)(?:_\w+)?\.\w+(?:\?|$)/i);if(m&&MEDIA[m[1]]){cb(m[1]);return}flash(T('timeline.drag_an_image_or_a_video'));lane();return}
  bad&&bad();
 }
 function dropIndex(clientX){const r=lane$.getBoundingClientRect(),cx=clientX-r.left;let acc=0,to=0;B.forEach((o,j)=>{const w=len(o)*S.pps;if(cx>acc+w/2)to=j+1;acc+=w});return to}
@@ -769,14 +914,14 @@ function targetAt(clientX){ // over the middle of a generated block: start/end t
  return null}
 tl.addEventListener('dragover',e=>{if(!okDrag(e.dataTransfer))return;e.preventDefault();e.dataTransfer.dropEffect='copy';tl.classList.add('dropping');
  const tg=dragIsImage(e.dataTransfer)?targetAt(e.clientX):null;
- if(tg){if(tg.w==='end'&&!MODEL.caps.endFrame)e.dataTransfer.dropEffect='none';const ch=!S.target||S.target.id!==tg.id||S.target.w!==tg.w||S.ghost;S.target=tg;S.ghost=null;if(ch)lane();const k=B.findIndex(b=>b.id===tg.id)+1;$('hint').dataset.busy=1;$('hint').textContent=tg.w==='start'?Lg(`Solte para o bloco ${k} começar nesta imagem.`,`Drop to start block ${k} on this image.`):MODEL.caps.endFrame?Lg(`Solte para o bloco ${k} terminar nesta imagem.`,`Drop to end block ${k} on this image.`):Lg(`${MODEL.label} não aceita imagem final.`,`${MODEL.label} takes no end image.`);return}
- const at=dropIndex(e.clientX);if(S.target||!S.ghost||S.ghost.at!==at){S.target=null;const m=window.__drag&&MEDIA[window.__drag];S.ghost={at,w:m&&m.k==='vid'?m.len:4};lane()}$('hint').dataset.busy=1;$('hint').textContent=Lg('Solte para pôr um bloco novo aqui.','Drop to add a new block here.')});
+ if(tg){if(tg.w==='end'&&!MODEL.caps.endFrame)e.dataTransfer.dropEffect='none';const ch=!S.target||S.target.id!==tg.id||S.target.w!==tg.w||S.ghost;S.target=tg;S.ghost=null;if(ch)lane();const k=B.findIndex(b=>b.id===tg.id)+1;$('hint').dataset.busy=1;$('hint').textContent=tg.w==='start'?T('timeline.drop_to_start_block_on_this',{k}):MODEL.caps.endFrame?T('timeline.drop_to_end_block_on_this',{k}):T('timeline.takes_no_end_image',{label:MODEL.label});return}
+ const at=dropIndex(e.clientX);if(S.target||!S.ghost||S.ghost.at!==at){S.target=null;const m=window.__drag&&MEDIA[window.__drag];S.ghost={at,w:m&&m.k==='vid'?m.len:4};lane()}$('hint').dataset.busy=1;$('hint').textContent=T('timeline.drop_to_add_a_new_block')});
 tl.addEventListener('dragleave',e=>{if(!tl.contains(e.relatedTarget)){tl.classList.remove('dropping');S.ghost=null;S.target=null;delete $('hint').dataset.busy;lane()}});
 tl.addEventListener('drop',e=>{
  e.preventDefault();tl.classList.remove('dropping');const at=S.ghost?S.ghost.at:B.length,tg=S.target;S.ghost=null;S.target=null;delete $('hint').dataset.busy;window.__drag=null;
  const ctx=tg?(tg.w==='end'&&!MODEL.caps.endFrame?null:{well:tg.w,id:tg.id}):{at};
  if(!ctx){lane();return}
- getDrop(e,id=>useMedia(id,ctx),()=>{lane();flash(Lg('Isso não é uma imagem nem um vídeo.','That is not an image or a video.'))});
+ getDrop(e,id=>useMedia(id,ctx),()=>{lane();flash(T('timeline.that_is_not_an_image_or'))});
 });
 
 let tt;function flash(m){const h=$('hint');h.dataset.busy=1;h.textContent=m;clearTimeout(tt);tt=setTimeout(()=>{delete h.dataset.busy;lane()},3200)}
@@ -784,18 +929,194 @@ function flashAct(m,label,fn){const h=$('hint');h.dataset.busy=1;h.textContent=m
 const toast=flash;
 new ResizeObserver(()=>{scale();if(!S.drag)lane()}).observe($('ed'));
 
+/* the scene's cast: who can be in a block (read only here; the chat makes and changes
+   them), who is in each block, and the picture a block starts on */
+const CASTE=()=>(SV&&SV.element_entries)||[];
+const entryOf=id=>CASTE().find(c=>c.id===id);
+const people=()=>CASTE().filter(c=>c.kind!=='style');
+/* the scene's own cast; the rest of the cast can be put in a block too (it then joins) */
+const ofScene=c=>c.in_scene!==false;
+const lookName=v=>v?v.charAt(0).toUpperCase()+v.slice(1).replace(/-/g,' '):T('timeline.usual');
+function castPic(c,variant){const l=variant&&c.looks.find(x=>x.id===variant);const p=(l&&l.image)||c.image;return p?(p.thumb||p.url):''}
+const picsOf=b=>(SVB(b.id)||{}).pictures||[];
+const drawingOf=b=>!!(SVB(b.id)||{}).drawing;
+const inBlocks=id=>B.map((b,i)=>(b.who||[]).some(w=>w.id===id)?i+1:0).filter(Boolean);
+const andList=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+T('timeline.and')+a[a.length-1];
+let CF=null,POPC=null;
+function castStrip(){
+ const el=$('cast'),all=CASTE().filter(ofScene);el.hidden=!all.length;if(!all.length){el.innerHTML='';return}
+ const card=c=>{const im=castPic(c,null),st=c.kind==='style',n=c.looks.length;
+  const badge=im&&n?`<b class="n">${n+1}</b>`:'';
+  return `<button type="button" class="cc" data-c="${esc(c.id)}" aria-expanded="${POPC===c.id}">${im?`<div class="av${st?' st':''}" style="background-image:url(&quot;${esc(CU(im))}&quot;)">${badge}</div>`:`<div class="av tx${st?' st':''}">${esc(c.name[0])}</div>`}<span>${esc(st?c.name:c.name)}</span>${im||st?'':`<small>${T('timeline.no_photo')}</small>`}</button>`};
+ const ps=all.filter(c=>c.kind!=='style'),ss=all.filter(c=>c.kind==='style');
+ el.innerHTML=`<p class="ct">${T('timeline.elements')}</p><div class="rw">${ps.map(card).join('')}${ss.length?`<span class="sep"></span>${ss.map(card).join('')}`:''}</div>`;
+ el.querySelectorAll('[data-c]').forEach(x=>x.onclick=e=>{e.stopPropagation();if(POPC===x.dataset.c){closeCast();return}sheet(x.dataset.c,x)});
+}
+function placePop(p,anchor){const ed=$('ed').getBoundingClientRect(),a=anchor.getBoundingClientRect();p.hidden=false;
+ p.style.left=Math.max(8,Math.min(a.left-ed.left,ed.width-p.offsetWidth-8))+'px';
+ const below=a.bottom-ed.top+6;p.style.top=(below+p.offsetHeight>ed.height-8&&a.top-ed.top-p.offsetHeight-6>8?a.top-ed.top-p.offsetHeight-6:below)+'px'}
+function closeCast(){const was=POPC||CF;POPC=null;CF=null;const p=$('pop');if(p.classList.contains('fi')||p.classList.contains('fm')||p.classList.contains('menu2')){p.hidden=true;p.className='pop'}if(was){castStrip();lane()}}
+/* a card opens its sheet (read only); while it is open, the blocks it is in light up */
+function sheet(id,anchor){
+ const c=entryOf(id);if(!c)return;closePop();const p=$('pop');POPC=id;CF=c.kind==='style'?null:id;p.className='pop fi';
+ const im=castPic(c,null),nb=inBlocks(id);
+ if(c.kind==='style')p.innerHTML=`<div class="ph"><div class="big st" style="${im?`background-image:url(&quot;${esc(CU(im))}&quot;)`:''}">${im?'':esc(c.name[0])}</div><div><b>${esc(c.name)}</b><p class="how" style="margin:4px 0 0">${T('timeline.the_scene_style_to_change_it')}</p></div></div>`;
+ else p.innerHTML=`<div class="ph"><div class="big" style="${im?`background-image:url(&quot;${esc(CU(im))}&quot;)`:''}">${im?'':esc(c.name[0])}</div><div style="flex:1;display:flex;flex-direction:column;gap:6px"><b style="font-size:15px">${esc(c.name)}</b><span class="how">${nb.length?(nb.length===1?T('timeline.in_block',{block:nb[0]}):T('timeline.in_blocks',{blocks:andList(nb)})):T('timeline.in_no_block')}</span></div></div>
+  ${im?(c.looks.length?`<span class="t">${T('timeline.looks')}</span><div class="chips"><span class="chip"><i style="background-image:url(&quot;${esc(CU(im))}&quot;)"></i>${T('timeline.usual')}</span>${c.looks.map(l=>`<span class="chip"><i style="${castPic(c,l.id)?`background-image:url(&quot;${esc(CU(castPic(c,l.id)))}&quot;)`:''}"></i>${esc(lookName(l.id))}</span>`).join('')}</div>`:'')
+   :`<p class="w">${T('timeline.without_a_photo_the_face_may')}</p>`}
+  <p class="how" style="margin:0">${T('timeline.to_add_or_change_an_element')}</p>`;
+ placePop(p,anchor);castStrip();lane();
+}
+/* who is in the selected block: a tap puts them in or takes them out; someone with
+   looks gets a menu */
+function whoRow(b){
+ const ps=people();if(!ps.length)return null;const who=b.who||[];
+ const row=document.createElement('div');
+ const sep=ps.findIndex(c=>!ofScene(c));
+ row.innerHTML=`<span class="lab">${T('timeline.who_is_in_it')}</span><div class="wh">`+ps.map((c,k)=>{const w=who.find(x=>x.id===c.id),im=castPic(c,w&&w.variant);
+  return `${k===sep&&k>0?'<span class="sep" aria-hidden="true"></span>':''}<button type="button" class="wa" data-wa="${esc(c.id)}" aria-pressed="${!!w}" title="${w?T('timeline.take_out_of_the_block'):T('timeline.put_in_the_block')}"><i class="${im?'':'tx'}" style="${im?`background-image:url(&quot;${esc(CU(im))}&quot;)`:''}">${im?'':esc(c.name[0])}${w&&w.variant?`<b class="lkb">${esc(lookName(w.variant))}</b>`:''}</i>${esc(c.name)}</button>`}).join('')+`</div>`;
+ row.querySelectorAll('[data-wa]').forEach(x=>x.onclick=e=>{e.stopPropagation();const c=entryOf(x.dataset.wa);if(!c)return;
+  if(c.looks.length){lookMenu(c,b,x);return}
+  setWho(b,c.id,(b.who||[]).some(w=>w.id===c.id)?undefined:null)});
+ return row;
+}
+/* variant: a look id or null to put them in; undefined to take them out */
+function setWho(b,id,variant){save();const who=(b.who||[]).filter(w=>w.id!==id);if(variant!==undefined)who.push({id,variant});b.who=who;
+ // Someone in a block that starts on nothing of its own: it starts on a picture made
+ // from its text (the old image is kept to choose again).
+ if(variant!==undefined&&b.type!=='video'&&!b.pic&&b.type!=='image'){b.pic='elements';b.cut=true}
+ draw();
+ // Someone from the rest of the cast: saved now, so they join the scene's cast strip.
+ const c=entryOf(id);if(variant!==undefined&&c&&!ofScene(c)){const go=()=>busy?setTimeout(go,300):act({});go()}}
+function lookMenu(c,b,anchor){
+ const p=$('pop');closePop();POPC='look';p.className='pop menu2';const w=(b.who||[]).find(x=>x.id===c.id),cur=w?(w.variant||''):null;
+ p.innerHTML=[{id:''},...c.looks].map(l=>`<button type="button" data-l="${esc(l.id)}" aria-checked="${cur===l.id}"><i style="${castPic(c,l.id||null)?`background-image:url(&quot;${esc(CU(castPic(c,l.id||null)))}&quot;)`:''}"></i>${esc(lookName(l.id||null))}</button>`).join('')+
+  (cur!==null?`<button type="button" class="out" data-l="-">${T('timeline.take_out_of_the_block')}</button>`:'');
+ p.querySelectorAll('[data-l]').forEach(x=>x.onclick=e=>{e.stopPropagation();const v=x.dataset.l;closeCast();setWho(b,c.id,v==='-'?undefined:(v||null))});
+ placePop(p,anchor);
+}
+/* the start picture: drawn by the server from the block's text and who is in it */
+function askPicture(b){if(needsText(b)){flash(T('timeline.write_what_happens_in_the_block_2'));return}act({action:'picture',block:b.id})}
+/* what changed since the block's picture was made, said short ("Nora mudou.") */
+function staleSay(b){
+ const i=B.indexOf(b),base=BASE.find(x=>x.id===b.id);
+ if(b.type!=='image'||!b.pic)return '';
+ if(base&&base.m===b.m&&((base.text||'')!==(b.text||'')))return T('timeline.the_text_changed');
+ if(base&&base.m===b.m&&JSON.stringify(base.who||[])!==JSON.stringify(b.who||[]))return T('timeline.who_is_in_it_changed');
+ if(CH[i])return '';
+ const why=(SVB(b.id)||{}).keyframe_stale_why||[];if(!why.length)return '';const x=why[0];
+ return x.code==='changed'?T('timeline.changed',{name:x.name}):x.code==='gone'?T('timeline.someone_left_the_elements'):x.code==='text'?T('timeline.the_text_changed'):T('timeline.who_is_in_it_changed')}
+/* start and end under the monitor: two picture cards that open their choices */
+const LINKI='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>';
+const PENI='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>';
+const FREEI='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
+const UEND={};
+function startEnd(b){
+ const mw=$('mw');if(!b||b.type==='video'){mw.innerHTML='';return}
+ const i=B.indexOf(b),prev=B[i-1],canPrev=prev&&MODEL.caps.cont;
+ const st=b.pic?'elements':b.type==='image'?'img':(prev&&!b.cut?'prev':null),en=b.end?'img':'free';
+ const prevImg=prev?(prev.type==='video'?thumb(prev.m):prev.type==='image'?MEDIA[prev.m].src:''):'';
+ const card=(img,cap,extra,dash)=>`<span class="fc${dash?' dash':''}">${img?`<img src="${U(img)}" alt="">`:''}${extra||''}</span><span class="cap">${cap}</span>`;
+ const sCard=st==='elements'&&b.type==='image'?card(MEDIA[b.m].src,T('timeline.generated_image'))
+  :st==='elements'?card('',drawingOf(b)?T('timeline.drawing'):NOPIC()?T('timeline.choose_an_image'):T('timeline.no_image'),`<b class="pl">${drawingOf(b)?'<i class="spin"></i>':PENI}</b>`,true)
+  :st==='img'?card(MEDIA[b.m].src,T('timeline.your_image'))
+  :st==='prev'?card(prevImg,T('timeline.carries_on'),`<b class="tag">${LINKI}</b>`)
+  :card('',T('timeline.choose'),`<b class="pl">${PLUS}</b>`,true);
+ const eCard=!MODEL.caps.endFrame?card('',T('timeline.free'),'',true):en==='img'?card(MEDIA[b.end].src,T('timeline.your_image')):card('',T('timeline.free'),`<b class="pl">${PLUS}</b>`,true);
+ const pics=picsOf(b);
+ mw.innerHTML=`<div class="se"><button type="button" class="fb" id="fbs" data-w="start" aria-label="${T('timeline.start')}"><span class="lab">${T('timeline.start')}</span>${sCard}</button>
+  <span class="arr2" aria-hidden="true">&rarr;</span><button type="button" class="fb" id="fbe" data-w="end" aria-label="${T('timeline.end')}"${MODEL.caps.endFrame?'':' disabled'}><span class="lab">${T('timeline.end')}</span>${eCard}</button></div>
+  ${st==='elements'&&(pics.length||drawingOf(b))&&b.type==='image'?`<div class="vrow"><span class="lab">${T('timeline.versions')}</span><div class="vr">${pics.map(g=>`<button type="button" class="ver" data-pic="${esc(g)}" aria-pressed="${g===b.m}" title="${T('timeline.use_this_one')}"><img src="${U((MEDIA[g]||{}).img||(MEDIA[g]||{}).src)}" alt=""></button>`).join('')}<button type="button" class="ver nv" id="pnew"${drawingOf(b)||NOPIC()?' disabled':''} title="${T('timeline.another_version_with_another_seed')}" aria-label="${T('timeline.another_version')}">${drawingOf(b)?'<i class="spin"></i>':PLUS}</button></div></div>`:''}`;
+ mw.querySelectorAll('[data-pic]').forEach(x=>x.onclick=()=>{if(x.dataset.pic===b.m)return;save();b.type='image';b.m=x.dataset.pic;draw()});
+ const pn=$('pnew');if(pn)pn.onclick=()=>askPicture(b);
+ const act2={
+  elements:()=>{save();if(b.type==='image'&&!b.pic)KEPT['own'+b.id]=b.m;b.pic='elements';b.cut=true;const last=pics[pics.length-1];
+   // Only one character in the scene: they are in the picture (a tap takes them out).
+   const chars=CASTE().filter(c=>ofScene(c)&&c.kind==='character');
+   if(!(b.who||[]).length&&chars.length===1)b.who=[{id:chars[0].id,variant:null}];
+   if(last&&MEDIA[last]){b.type='image';b.m=last;draw();return}
+   // The picture is asked with the button under it, once who is in it is chosen.
+   b.type='prompt';delete b.m;draw();if(!(b.text||'').trim())setTimeout(()=>{const t=$('tx');t&&t.focus()},30)},
+  img:()=>{const own=KEPT['own'+b.id];if(own&&MEDIA[own]&&st!=='img'){save();b.type='image';b.m=own;delete b.pic;b.cut=true;draw()}else openPop($('fbs'),{well:'start',id:b.id})},
+  prev:()=>{save();joinSeam(i);scale();draw();flash(T('timeline.and_joined',{a:i,b:i+1}))},
+  efree:()=>{save();if(b.end)UEND[b.id]=b.end;delete b.end;draw()},
+  eimg:()=>{if(UEND[b.id]&&MEDIA[UEND[b.id]]&&!b.end){save();b.end=UEND[b.id];draw()}else openPop($('fbe'),{well:'end',id:b.id})}};
+ const castThumb=st==='elements'&&b.type==='image'?`<span class="ic"><img src="${U(MEDIA[b.m].src)}" alt=""></span>`:`<span class="ic">${people().filter(c=>ofScene(c)&&castPic(c,null)).slice(0,2).map(c=>`<i style="background-image:url(&quot;${esc(CU(castPic(c,null)))}&quot;)"></i>`).join('')||PENI}</span>`;
+ const opt=(key,th,t,on)=>`<button type="button" class="op" data-o="${key}" aria-checked="${!!on}">${th}<span><b>${t}</b></span></button>`;
+ const lib=well=>{const ids=[...RECENT,...Object.keys(MEDIA).filter(k=>!RECENT.includes(k))].filter(k=>MEDIA[k]&&MEDIA[k].k==='img').slice(0,8);
+  return `<div class="lib">${ids.map(k=>`<button type="button" data-m="${esc(k)}" data-wl="${well}"><img src="${U(MEDIA[k].src)}" alt=""></button>`).join('')}</div><button type="button" class="lk" data-pc="${well}">${T('timeline.from_the_computer')}</button>`};
+ const menu=(anchor,html)=>{const p=$('pop');closePop();POPC='menu';p.className='pop fm';p.innerHTML=html;
+  p.querySelectorAll('[data-o]').forEach(x=>x.onclick=e=>{e.stopPropagation();const k=x.dataset.o;closeCast();act2[k]()});
+  p.querySelectorAll('[data-m]').forEach(x=>x.onclick=e=>{e.stopPropagation();closeCast();useMedia(x.dataset.m,{well:x.dataset.wl,id:b.id})});
+  p.querySelectorAll('[data-pc]').forEach(x=>x.onclick=e=>{e.stopPropagation();closeCast();$('file').dataset.ctx=JSON.stringify({well:x.dataset.pc,id:b.id});$('file').click()});
+  placePop(p,anchor)};
+ $('fbs').onclick=e=>{e.stopPropagation();let h='';
+  if(canPrev)h+=opt('prev',`<span class="ic">${prevImg?`<img src="${U(prevImg)}" alt="">`:''}<b class="tag">${LINKI}</b></span>`,T('timeline.carries_on_from_the_one_before'),st==='prev');
+  if(!NOPIC())h+=opt('elements',castThumb,T('timeline.generate_an_image'),st==='elements');
+  h+=`<div class="op${st==='img'?' on':''}"><span><b>${T('timeline.your_image')}</b></span></div>`+lib('start');
+  menu($('fbs'),h)};
+ $('fbe').onclick=e=>{e.stopPropagation();if(!MODEL.caps.endFrame)return;let h='';
+  h+=opt('efree',`<span class="ic dash">${FREEI}</span>`,T('timeline.free'),en==='free');
+  h+=`<div class="op${en==='img'?' on':''}"><span><b>${T('timeline.on_an_image_of_yours')}</b></span></div>`+lib('end');
+  menu($('fbe'),h)};
+ // an image dropped from outside on either card
+ [['fbs','start'],['fbe','end']].forEach(([id,well])=>{const r=$(id);if(well==='end'&&!MODEL.caps.endFrame)return;
+  r.addEventListener('dragover',e=>{e.preventDefault();e.stopPropagation();r.classList.add('over')});
+  r.addEventListener('dragleave',()=>r.classList.remove('over'));
+  r.addEventListener('drop',e=>{e.preventDefault();e.stopPropagation();r.classList.remove('over');getDrop(e,mid=>useMedia(mid,{well,id:b.id}))})});
+}
+/* no image model is installed here (as ComfyUI last said): pictures come from the user */
+const NOPIC=()=>!!(SV&&SV.picture_with&&SV.picture_with.none);
+/* the monitor shows a block's start picture while it has no video */
+function pictureOnMonitor(b,ov){
+ if(!b||b.type==='video'||!b.pic)return false;
+ const dr=drawingOf(b),stale=dr||NOPIC()?'':staleSay(b),pe=dr?'':(SVB(b.id)||{}).picture_error;
+ const failed=pe?`<p class="warn">${esc(T('timeline.the_picture_failed')+pe)}</p>`:'';
+ if(b.type!=='image'){const w=SV&&SV.picture_with;
+  ov.innerHTML=dr?`<div class="wt"><i class="spin"></i><span>${T('timeline.drawing')}</span></div><span class="kfl">${T('timeline.start')}</span>`
+   :NOPIC()?`<div class="wt">${PENI}<span>${T('timeline.no_image_model_is_installed_choose')}</span></div><span class="kfl">${T('timeline.start')}</span>`
+   :`<div class="wt">${PENI}<span>${T('timeline.write_what_happens_in_the_block')}</span><button type="button" id="kgo"${needsText(b)?' disabled':''}>${T('timeline.generate_image')}</button>${w&&w.model?`<small>${esc(w.model)}, ${esc(w.size)}</small>`:''}${failed}</div><span class="kfl">${T('timeline.start')}</span>`;
+  const g=$('kgo');if(g)g.onclick=e=>{e.stopPropagation();askPicture(b)};
+  return true}
+ ov.innerHTML=`<img class="still" src="${U(MEDIA[b.m].src)}" alt=""><span class="kfl">${T('timeline.start')}</span>`+
+  (dr?`<div class="band dr">${T('timeline.drawing')}</div>`:pe?`<div class="band">${esc(T('timeline.the_new_picture_failed')+pe)}${NOPIC()?'':`<button type="button" id="kup">${T('timeline.try_again')}</button>`}</div>`:stale?`<div class="band">${esc(stale)}<button type="button" id="kup">${T('timeline.update_image')}</button></div>`:'');
+ const up=$('kup');if(up)up.onclick=e=>{e.stopPropagation();askPicture(b)};
+ return true}
+/* the panel keeps the monitor's height: what does not fit fades out at the bottom */
+function fade(){const el=$('ins');el.classList.toggle('more',el.scrollHeight-el.scrollTop-el.clientHeight>4)}
+$('ins').addEventListener('scroll',fade);
+/* an editor shown again further down the chat: this one stops */
+let EPOCH=0;
+/* the scene's video a run made is done: the chat is asked to show it in the player, as
+   the user asked for. The server names it (`tell`) until one editor told, so an editor
+   opened after the run ended tells too, and only the live one does. */
+let TELLING=false;
+async function tellDone(v){
+ if(TELLING||retired()||!EPOCH||!v.tell)return;TELLING=true;
+ try{const r=parse(await host.callTool('scene_edit',{scene_id:v.scene_id,action:'tell',block:v.tell},20000));if(!r.tell)return;
+  // Fixed words and ids only: nothing the model wrote (a title) goes in as the user's.
+  const text=T('timeline.the_scene_s_video_is_ready',{scene_id:v.scene_id});
+  host.request('ui/message',{role:'user',content:[{type:'text',text}]}).catch(()=>{});
+ }catch(e){}finally{TELLING=false}
+}
+function retired(){if(!(SV&&EPOCH&&SV.page_epoch>EPOCH))return false;
+ if(!$('moved')){POLL=false;clearTimeout(timer);const d=document.createElement('div');d.className='moved';d.id='moved';d.textContent=T('timeline.this_editor_was_opened_again_further');$('ed').appendChild(d)}
+ return true}
+
 /* the host: MCP Apps over postMessage */
 const host=(()=>{
  let next=1;const pend=new Map(),on={};const peer=window.parent;
  window.addEventListener('message',e=>{if(e.source!==peer)return;const m=e.data;if(!m||m.jsonrpc!=='2.0')return;
   if(typeof m.method==='string'){if(m.id!==undefined){peer.postMessage({jsonrpc:'2.0',id:m.id,result:{}},'*');return}(on[m.method]||[]).forEach(f=>f(m.params||{}));return}
-  const p=pend.get(m.id);if(!p)return;pend.delete(m.id);m.error?p.rej(new Error(m.error.message||Lg('falhou','failed'))):p.res(m.result)});
+  const p=pend.get(m.id);if(!p)return;pend.delete(m.id);m.error?p.rej(new Error(m.error.message||T('timeline.failed'))):p.res(m.result)});
  const h={resources:false,
-  request(method,params){const id=next++;return new Promise((res,rej)=>{pend.set(id,{res,rej});peer.postMessage({jsonrpc:'2.0',id,method,params},'*')})},
+  // `ms`: give up on an answer that never comes (the id is dropped, a late one is ignored).
+  request(method,params,ms){const id=next++;return new Promise((res,rej)=>{pend.set(id,{res,rej});peer.postMessage({jsonrpc:'2.0',id,method,params},'*');
+   if(ms)setTimeout(()=>{if(pend.delete(id))rej(new Error('timeout'))},ms)})},
   notify(method,params={}){peer.postMessage({jsonrpc:'2.0',method,params},'*')},
   on(method,f){(on[method]=on[method]||[]).push(f)},
-  callTool(name,args){return h.request('tools/call',{name,arguments:args})},
-  async readResource(uri){if(!h.resources)return undefined;const r=await h.request('resources/read',{uri}),c=r&&r.contents&&r.contents[0];return c&&typeof c.text==='string'?c.text:undefined}};
+  callTool(name,args,ms){return h.request('tools/call',{name,arguments:args},ms)},
+  async readResource(uri,ms){if(!h.resources)return undefined;const r=await h.request('resources/read',{uri},ms),c=r&&r.contents&&r.contents[0];return c&&typeof c.text==='string'?c.text:undefined}};
  return h})();
 function sceneOf(p){const m=p&&p._meta&&p._meta['arthouse/scene'];if(m&&m.scene_id)return m.scene_id;const sc=p&&p.structuredContent;if(sc&&sc.scene_id)return sc.scene_id;
  try{const t=(p.content||[]).find(x=>x.type==='text');const j=t&&JSON.parse(t.text);return j&&j.scene_id}catch(e){}return null}
@@ -804,7 +1125,7 @@ async function openScene(id){
  if(host.resources){POLL=true;await refresh(true)}
  else{POLL=false;await act({})}
 }
-host.on('ui/notifications/tool-result',p=>openScene(sceneOf(p)));
+host.on('ui/notifications/tool-result',p=>{const sc=p&&p.structuredContent,e=sc&&Number(sc.page_epoch);if(e&&!EPOCH)EPOCH=e;openScene(sceneOf(p))});
 host.on('ui/notifications/tool-input',p=>{const a=p&&p.arguments;if(a&&a.scene_id)openScene(a.scene_id)});
 host.on('ui/notifications/host-context-changed',p=>{if(p.theme)document.documentElement.style.colorScheme=p.theme;if(p.locale)setLang(p.locale)});
 (async()=>{try{const r=await host.request('ui/initialize',{protocolVersion:'2026-01-26',appInfo:{name:'arthouse-timeline',version:'1'},appCapabilities:{availableDisplayModes:['inline']}});
@@ -814,13 +1135,12 @@ host.on('ui/notifications/host-context-changed',p=>{if(p.theme)document.document
 new ResizeObserver(()=>{const r=document.documentElement.getBoundingClientRect();host.notify('ui/notifications/size-changed',{width:Math.ceil(r.width),height:Math.ceil(r.height)})}).observe(document.documentElement);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh(false)});
 /* the chat's language: Portuguese for pt, English otherwise */
-function setLang(locale){const want=/^pt(\b|_)/i.test(locale||'')?'pt':'en';if(want===LANG&&document.documentElement.dataset.lang)return;LANG=want;document.documentElement.dataset.lang=want;
- document.documentElement.lang=want==='pt'?'pt-BR':'en';
- $('ed').setAttribute('aria-label',Lg('Editor de linha do tempo','Timeline editor'));
- $('undo').setAttribute('aria-label',Lg('Desfazer','Undo'));$('undo').title=Lg('Desfazer (Ctrl+Z)','Undo (Ctrl+Z)');
- $('redo').setAttribute('aria-label',Lg('Refazer','Redo'));$('redo').title=Lg('Refazer (Ctrl+Shift+Z)','Redo (Ctrl+Shift+Z)');
- $('ruler').setAttribute('aria-label',Lg('Régua de tempo','Time ruler'));
- $('ttl').textContent=(SV&&SV.title)||Lg('Cena','Scene');
+function setLang(locale){if(!useLang(locale))return;
+ $('ed').setAttribute('aria-label',T('timeline.timeline_editor'));
+ $('undo').setAttribute('aria-label',T('timeline.undo'));$('undo').title=T('timeline.undo_ctrl_z');
+ $('redo').setAttribute('aria-label',T('timeline.redo'));$('redo').title=T('timeline.redo_ctrl_shift_z');
+ $('ruler').setAttribute('aria-label',T('timeline.time_ruler'));
+ $('ttl').textContent=(SV&&SV.title)||T('timeline.scene');
  if(!$('pop').hidden)closePop();
  delete $('play').dataset.on;lastShown='';
  if(!S.drag){const typing=document.activeElement&&document.activeElement.id==='tx';draw(!typing,false)}

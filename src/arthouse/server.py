@@ -314,7 +314,30 @@ async def available() -> list[str] | None:
                             for folder in pkg.file_folders().values()})
     if listed is None:
         return None
-    return [name for name, pkg in known.items() if _is_installed(pkg, listed)]
+    global _last_available
+    _last_available = [name for name, pkg in known.items() if _is_installed(pkg, listed)]
+    return list(_last_available)
+
+
+#: What `available` last found (None before ComfyUI was asked): for what must not ask
+#: ComfyUI, such as a page's read, to tell whether any image model is installed.
+_last_available: list[str] | None = None
+
+
+def forget_available() -> None:
+    """Something was installed: what `available` found is out of date."""
+    global _last_available
+    _last_available = None
+    try:
+        from arthouse import elements_page
+        elements_page._models = None
+    except ImportError:
+        pass
+
+
+def last_available() -> list[str] | None:
+    """The image packages installed when ComfyUI was last asked; None when not known."""
+    return list(_last_available) if _last_available is not None else None
 
 
 async def resolve(name: str | None) -> ModelPackage:
@@ -1097,6 +1120,13 @@ def _workflows() -> dict[str, tuple[ModelPackage, str]]:
             for pkg in map(_profiled, packages().values()) for name in pkg.workflows()}
 
 
+def profiled_package(name: str) -> ModelPackage | None:
+    """The package of this name as run_workflow runs it: with the file `use_file` chose
+    and that file's profile (see `_profiled`). Scenes and finishing take it from here."""
+    pkg = packages().get(name)
+    return _profiled(pkg) if pkg is not None else None
+
+
 def _profiled(pkg: ModelPackage) -> ModelPackage:
     """A package of workflows with the file chosen by `use_file` and that file's
     profile as its defaults, so everything that reads a default reads those."""
@@ -1124,9 +1154,10 @@ def _profiled(pkg: ModelPackage) -> ModelPackage:
     return pkg
 
 
-#: Generations arthouse makes for itself (a scene's cut clips and still frames): kept
+#: Generations arthouse makes for itself (a scene's cut clips and still frames, the
+#: portraits and tries of the Elements page): kept
 #: so workflows can take them, never offered as the user's recent media.
-INTERNAL_OPERATIONS = frozenset({"clip", "frame", "cast_ref"})
+INTERNAL_OPERATIONS = frozenset({"clip", "frame", "cast_ref", "cast_portrait", "cast_try"})
 
 
 def _recent_media(kind: str) -> list[str]:
@@ -3314,6 +3345,8 @@ def _install_work(models: list[dict[str, Any]], wanted: list[dict[str, Any]],
         if placed:
             job.step("waiting for ComfyUI to be idle, to restart it")
             job.note(comfyui=nodes_mod.restart(url, headers, cfg.comfyui_restart))
+        # What is installed changed: the next look asks ComfyUI again.
+        forget_available()
 
     return work
 
@@ -3963,10 +3996,10 @@ def _shows_pages(ctx: Context | None) -> bool:
 
 
 def _workflow_title(gen: Generation) -> str:
-    """`Wan 2.2 · image to video`: the model's name and what the workflow does."""
+    """`Wan 2.2, image to video`: the model's name and what the workflow does."""
     pkg = packages().get(gen.model)
     model = (pkg.title if pkg and pkg.title else None) or gen.model
-    return f"{model} · {(gen.workflow or '').replace('_', ' ')}".rstrip(" ·")
+    return f"{model}, {(gen.workflow or '').replace('_', ' ')}".rstrip(", ")
 
 
 def _number(value: float) -> str:
@@ -4020,7 +4053,7 @@ def play_video(generation_id: str, ctx: Context | None = None) -> CallToolResult
         chips.append(f"{_number(gen.fps)} fps")
     shape = (gen.width, gen.height) if gen.width and gen.height else (None, None)
     config = mcp_media.video_config(
-        url, title=_workflow_title(gen), subtitle=f"seed {gen.seed} · {gen.id}", chips=chips,
+        url, title=_workflow_title(gen), subtitle=f"seed {gen.seed}, {gen.id}", chips=chips,
         fps=gen.fps or None, width=shape[0], height=shape[1],
         audio=video.has_audio(Path(gen.images[0])), filename=Path(gen.images[0]).name)
     text, meta = mcp_media.tool_result(
@@ -4859,10 +4892,14 @@ def _take_import(import_id: str, data: bytes) -> dict[str, Any]:
 #: The pictures the image route is waiting for (see `images.Uploads`): a page sends
 #: its picture there when the chat program lets it, and to `save_picture` when not.
 def _take_upload(name: str, data: bytes) -> dict[str, Any]:
-    """A file a page sent: a picture for `import_image`, or one dropped on the scene editor."""
+    """A file a page sent: a picture for `import_image`, or one dropped on the scene
+    editor or the Elements page."""
     if name.startswith("scene-"):
         from arthouse import scene_server
         return scene_server.take_upload(name, data)
+    if name.startswith("elements-"):
+        from arthouse import elements_page
+        return elements_page.take_upload(name, data)
     if len(data) > imports.MAX_BYTES:
         raise images.UploadRefused(f"the file is larger than {imports.MAX_BYTES // 2**20} MB")
     return _take_import(Path(name).stem, data)
@@ -5244,15 +5281,16 @@ def _let_the_editor_load(public_url: str) -> None:
     if public_url:
         parts = urlsplit(public_url)
         origin = f"{parts.scheme}://{parts.netloc}"
-        mcp._resource_manager._resources[scene_server.PAGE_URI].meta = {
-            "ui": {"csp": {"resourceDomains": [origin], "connectDomains": [origin]}}}
+        for uri in (scene_server.PAGE_URI, elements_page.PAGE_URI):
+            mcp._resource_manager._resources[uri].meta = {
+                "ui": {"csp": {"resourceDomains": [origin], "connectDomains": [origin]}}}
 
 
 # Run as `python -m arthouse.server` this module is `__main__`: the scene module must
 # find this one, not load a second copy with an `mcp` of its own.
 sys.modules.setdefault("arthouse.server", sys.modules[__name__])
-# Each registers its tools on `mcp`: the scenes, then the cast.
-from arthouse import cast_server, scene_server  # noqa: E402,F401
+# Each registers its tools on `mcp`: the scenes, the elements, then the Elements page.
+from arthouse import elements_server, elements_page, scene_server  # noqa: E402,F401
 
 
 def main() -> None:

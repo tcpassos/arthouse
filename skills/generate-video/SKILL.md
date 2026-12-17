@@ -20,10 +20,11 @@ told from still frames.
 - **Cut or join finished videos**: `video.trim` / `video.join`.
 - **Sharper or smoother**: `improve_video` with the video's id (a clip, a continued
   video, a scene's joined video) and `sharper` (a larger picture) and/or `smoother`
-  (twice the frames a second), either or both. It asks the user first. A video
-  made from an anime picture is made larger by the anime upscaler, which keeps the
-  faces as drawn; any other by SeedVR2. Pass `look` only for an uploaded video, or
-  when the user says the result looks wrong.
+  (twice the frames a second), either or both. With neither it gives the options to
+  offer as a numbered list; the user's pick, in their next message, is their yes.
+  A video made from an anime picture is made larger by the anime upscaler, which
+  keeps the faces as drawn; any other by SeedVR2. Pass `look` only for an uploaded
+  video, or when the user says the result looks wrong.
 
 Who is in the video and where comes from its first image (or, with `text_to_video`,
 from the prompt). Do not look for a LoRA of a
@@ -68,25 +69,34 @@ the video model goes on it as "Other files for the model" says.
 ## A scene of several clips
 Only a package that `get_guide` says makes scenes.
 1. **The first image.** Use the user's, or make it with the generate-image skill.
+   **With someone from the elements** (a character the user made, or asks for by
+   name): no image first. Put them in the elements if they are not (`elements`), then
+   give `plan_scene` their names in `elements` and no `start`: the scene makes its first
+   picture with them. Never give an element's portrait as `start`.
 2. **One continuous shot** (the usual case): `plan_scene` with `model`, `seconds`,
-   `start` (that image's id), `beats` (one short sentence per moment, in order) and
-   `end` only if it must end on an image. The server lays out the blocks. When the
+   `start` (that image's id) or `elements`, `beats` (one short sentence per moment, in
+   order, naming the elements as they are named there: "Mira glances to the side") and `end` only
+   if it must end on an image. The server lays out the blocks. When the
    result has `missing`, write what happens in those blocks and send `scene_update`.
    Several shots (cuts), or the user's own videos: `blocks` instead, as the
    `plan_scene` description says; make each shot's image first, all one size.
    **Someone or somewhere that comes back** (a character across cuts, a place, a
-   style): keep it in the cast, once (`cast`; `cast` with "list" when the user names
-   someone, to see who is there). A character's image is a square bust portrait on a
+   style): keep it in the elements, once (`elements`; `elements` with "list" when the user
+   names someone, to see who is there; `elements_studio` opens the page where the user
+   makes and edits them by hand). A character's image is a square bust portrait on a
    plain background: make it, show it, and add it when the user says it is them. Then
-   a block after a cut gets `start_plan` instead of `start`, with the cast as
+   a block after a cut gets `start_plan` instead of `start`, with the elements as
    `@Name` ("@Mira waits at the bus stop, rain"), and `scene_keyframe` makes those
-   pictures from the cast; write `@` every time. A look that comes back in several
+   pictures from the elements; write `@` every time. A look that comes back in several
    scenes (winter clothes, hair tied up) is a variant, `@Mira:winter`; a change for one
    picture goes only in its text. Places and things come back by their words only.
 3. **The editor is on screen** when the result says so: the user reorders, retimes
    and generates there. Say in one sentence what you laid out and how long it takes
    (`estimate_seconds`). Call `render_scene` only when they ask; a result with
-   `ask_user` or a `next` saying to use the editor: tell them and stop.
+   `ask_user` or a `next` saying to use the editor: tell them and stop. In the
+   editor the user puts elements in blocks and makes each start picture from the
+   block's text; a new element asked for meanwhile goes in with `elements` and the
+   `scene_id`, then `show_scene` brings the editor back below the chat.
 4. **Before you change or discuss a scene**, call `get_scene`: the user may have
    changed it. Change it with `scene_update`, with the `version` you read and all
    the blocks, keeping their ids. Lost the scene? `get_guide` lists recent ones.

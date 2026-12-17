@@ -94,6 +94,9 @@ params:
     default: 1.0
     min: 0
     max: 1.5
+    # At 0 the LoRA loaders leave the graph, so a checkpoint with it merged in runs
+    # without the LoRA files installed.
+    bypass: {value: 0.0, input: model}
     help: Strength of the speed LoRA. 0 for a checkpoint that already has it merged in.
 
 # A LoRA goes after the speed LoRA on each model, in the order given.

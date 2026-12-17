@@ -238,7 +238,7 @@ async def test_a_scene_is_generated_block_by_block_and_joined(comfy):
     assert [b["plan"]["op"] for b in out["blocks"]] == ["image_to_video", "smooth"]
     assert out["to_generate"] == ["a", "b"]
     sid = out["scene_id"]
-    assert _out(scene_server.render_scene(sid))["generating"] is True
+    assert _out(await scene_server.render_scene(sid))["generating"] is True
     s = await _settled(sid)
     assert len(s.takes["a"]) == 1 and len(s.takes.get("b", [])) == 1, (s.errors, s.queue)
     assert len(comfy.graphs) == 2 and comfy.graphs[1]["1"]["class_type"] == "LoadVideo"
@@ -352,7 +352,7 @@ async def test_resending_blocks_without_ids_says_their_clips_are_dropped(comfy):
     image = _image()
     sid = _out(scene_server.plan_scene("clips", [
         {"id": "a", "kind": "gen", "start": image, "prompt": "one", "seconds": 1}]))["scene_id"]
-    scene_server.render_scene(sid)
+    await scene_server.render_scene(sid)
     s = await _settled(sid)
     assert s.takes["a"]
     out = _out(await scene_server.scene_update(sid, version=s.version, blocks=[
@@ -432,7 +432,7 @@ async def test_a_block_seed_reaches_the_graph_and_a_bad_pace_is_refused(comfy):
     assert out.is_error and "pace" in _out(out)["error"]
     sid = _out(scene_server.plan_scene("clips", [
         {"start": image, "prompt": "x", "seconds": 1, "seed": 4242}]))["scene_id"]
-    scene_server.render_scene(sid)
+    await scene_server.render_scene(sid)
     await _settled(sid)
     assert comfy.graphs[-1]["4"]["inputs"]["seed"] == 4242
 
@@ -443,7 +443,7 @@ async def test_a_scene_is_joined_by_itself_and_get_scene_says_to_play_it(comfy):
     sid = _out(scene_server.plan_scene("clips", [
         {"start": image, "prompt": "it stands", "seconds": 1},
         {"prompt": "it flies", "seconds": 2}]))["scene_id"]
-    assert "joined" in _out(scene_server.render_scene(sid))["next"]
+    assert "joined" in _out(await scene_server.render_scene(sid))["next"]
     s = await _settled(sid)
     assert s.result_id, (s.errors, s.join_error)
     out = _out(await scene_server.get_scene(sid))
@@ -457,7 +457,7 @@ async def test_get_scene_joins_again_when_a_take_changed_since(comfy):
     sid = _out(scene_server.plan_scene("clips", [
         {"id": "a", "start": image, "prompt": "it stands", "seconds": 1},
         {"id": "b", "prompt": "it flies", "seconds": 2}]))["scene_id"]
-    scene_server.render_scene(sid)
+    await scene_server.render_scene(sid)
     first = (await _settled(sid)).result_id
     with scenes.lock():
         s = scenes.load(server.settings().data_dir, sid)
@@ -472,7 +472,7 @@ async def test_a_scene_of_one_clip_is_played_as_it_is(comfy):
     image = _image()
     sid = _out(scene_server.plan_scene("clips", [
         {"start": image, "prompt": "x", "seconds": 1}]))["scene_id"]
-    scene_server.render_scene(sid)
+    await scene_server.render_scene(sid)
     s = await _settled(sid)
     assert not s.result_id
     out = _out(await scene_server.get_scene(sid))
@@ -500,7 +500,7 @@ async def test_a_continuation_this_machine_cannot_run_falls_back(comfy, tmp_path
     sid = _out(scene_server.plan_scene("clips", [
         {"id": "a", "start": image, "prompt": "it stands", "seconds": 1},
         {"id": "b", "prompt": "it flies", "seconds": 2}]))["scene_id"]
-    scene_server.render_scene(sid)
+    await scene_server.render_scene(sid)
     s = await _settled(sid)
     assert s.takes.get("b"), s.errors
     take = s.takes["b"][0]
@@ -532,11 +532,11 @@ def _long_scene() -> str:
 @pytest.mark.asyncio
 async def test_a_scene_longer_than_a_draft_waits_for_a_yes(drafted):
     sid = _long_scene()
-    out = _out(scene_server.render_scene(sid))
+    out = _out(await scene_server.render_scene(sid))
     assert out["status"] == "needs_yes" and "15 s" in out["ask_user"]
     assert "user_confirmed" in out["next"] and "send" not in out
     assert scenes.load(server.settings().data_dir, sid).queue == []
-    out = _out(scene_server.render_scene(sid, user_confirmed="yes, all 15 seconds"))
+    out = _out(await scene_server.render_scene(sid, user_confirmed="yes, all 15 seconds"))
     assert out["generating"] is True
     s = await _settled(sid)
     # Agreed with room for making a block again: what is made is taken off.
@@ -554,17 +554,17 @@ async def test_pressing_generate_in_the_editor_is_the_yes(drafted):
     # Making a block again later needs no new yes while it stays within a draft and
     # what was agreed; the third goes past both.
     for _ in range(2):
-        out = _out(scene_server.render_scene(sid, blocks=["b"]))
+        out = _out(await scene_server.render_scene(sid, blocks=["b"]))
         assert out.get("status") != "needs_yes"
         await _settled(sid)
-    out = _out(scene_server.render_scene(sid, blocks=["b"]))
+    out = _out(await scene_server.render_scene(sid, blocks=["b"]))
     assert out["status"] == "needs_yes"
 
 
 @pytest.mark.asyncio
 async def test_a_yes_in_words_needs_the_question_first(drafted):
     sid = _long_scene()
-    out = _out(scene_server.render_scene(sid, user_confirmed="yes"))
+    out = _out(await scene_server.render_scene(sid, user_confirmed="yes"))
     assert out["status"] == "needs_yes"
 
 
@@ -689,7 +689,7 @@ async def test_a_scene_s_pieces_are_marked_and_not_extended_alone(comfy):
         {"id": "a", "kind": "gen", "start": _image(), "prompt": "it stands", "seconds": 1},
         {"id": "b", "kind": "gen", "prompt": "it flies", "seconds": 2},
     ], title="Bird"))["scene_id"]
-    scene_server.render_scene(sid)
+    await scene_server.render_scene(sid)
     s = await _settled(sid)
     if not s.result_id:
         await scene_server.scene_update(sid, action="join")
@@ -735,7 +735,7 @@ async def test_a_one_block_scene_s_clip_is_its_video(comfy):
     sid = _out(scene_server.plan_scene("clips", [
         {"id": "a", "kind": "gen", "start": _image(), "prompt": "it stands", "seconds": 1},
     ], title="Bird"))["scene_id"]
-    scene_server.render_scene(sid)
+    await scene_server.render_scene(sid)
     s = await _settled(sid)
     clip = s.takes["a"][0].clip_id
     listed = json.loads(server.list_generations(limit=50))
@@ -749,10 +749,31 @@ async def test_get_scene_says_to_grow_the_scene_not_extend_its_video(comfy):
         {"id": "a", "kind": "gen", "start": _image(), "prompt": "it stands", "seconds": 1},
         {"id": "b", "kind": "gen", "prompt": "it flies", "seconds": 2},
     ]))["scene_id"]
-    scene_server.render_scene(sid)
+    await scene_server.render_scene(sid)
     s = await _settled(sid)
     if not s.result_id:
         await scene_server.scene_update(sid, action="join")
         await _settled(sid)
     view = _out(await scene_server.get_scene(sid))
     assert "add a block after the last with scene_update" in view["next"]
+
+
+@pytest.mark.asyncio
+async def test_a_scene_this_comfyui_cannot_run_says_so_before_queuing(comfy, monkeypatch):
+    image = _image()
+    sid = _out(scene_server.plan_scene("clips", [
+        {"id": "a", "start": image, "prompt": "it stands", "seconds": 1}]))["scene_id"]
+    from arthouse.render import workflow as workflow_mod
+    real = workflow_mod.missing
+    monkeypatch.setattr(workflow_mod, "missing", lambda pkg, name, info, *a, **k: {
+        "types": [], "values": [{"node": "1", "input": "unet_name", "value": "x"}]})
+    monkeypatch.setattr(server, "_lacks_package_files", lambda pkg, lacking: True)
+    out = await scene_server.render_scene(sid)
+    found = _out(out)
+    assert out.is_error and "Nothing was queued" in found["error"]
+    assert found["install_package"] == "clips"
+    s = scenes.load(server.settings().data_dir, sid)
+    assert not s.queue and not s.running
+    monkeypatch.setattr(workflow_mod, "missing", real)
+    assert _out(await scene_server.render_scene(sid))["generating"] is True
+    await _settled(sid)
