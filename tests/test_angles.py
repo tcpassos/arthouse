@@ -156,3 +156,18 @@ def test_a_view_the_queue_refuses_is_not_left_behind(world, monkeypatch):  # noq
     dash = _out(_page("angle", id=cafe.id, variant="de-cima-", text="De cima",
                       angle={"height": "high"}))
     assert dash["status"] == "error"
+
+
+def test_a_picture_being_made_is_not_collected_again_when_the_page_opens(world, monkeypatch):  # noqa: F811
+    _fake, cfg, cafe = _place(world, monkeypatch)
+    making = work.Item(kind=work.PORTRAIT, entry_id=cafe.id, variant="de-cima", gen_id="g-now")
+    drafts = work.candidates(cfg.data_dir, cafe.id)
+    drafts["pending"] = [{"id": making.id, "generation_id": "g-now", "variant": "de-cima"},
+                         {"id": 1, "generation_id": "g-before", "variant": "lousa"}]
+    work._write_drafts(cfg.data_dir, cafe.id, drafts)
+    asked: list = []
+    monkeypatch.setattr(work, "_current", making)
+    monkeypatch.setattr(work, "_collected", False)
+    monkeypatch.setattr(work, "ask", asked.append)
+    work.collect_after_restart()
+    assert [[i.gen_id for i in items] for items in asked] == [["g-before"]]

@@ -301,7 +301,14 @@ def collect_after_restart() -> None:
     _collected = True
     data_dir = _cfg().data_dir
     for entry in elements_mod.entries(data_dir):
-        pending = candidates(data_dir, entry.id).get("pending")
+        # Under the entries' lock, as _set_pending writes: a record seen here belongs to
+        # a picture this process is making (not collected twice) or to an earlier one.
+        with elements_mod.lock():
+            with _lock:
+                live = {i.gen_id for i in (*_queue, *([_current] if _current else []))
+                        if i.gen_id}
+            pending = [p for p in candidates(data_dir, entry.id).get("pending", [])
+                       if p.get("generation_id") not in live]
         if pending:
             try:
                 ask([Item(kind=PORTRAIT, entry_id=entry.id, variant=p.get("variant"),
