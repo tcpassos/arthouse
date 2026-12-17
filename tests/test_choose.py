@@ -69,3 +69,60 @@ def test_what_the_chat_reads_stays_small():
     guide = max((MODELS / p.name / "guide.md").stat().st_size for p in _image_packages())
     assert skill <= SKILL_MAX, skill
     assert skill + guide <= SKILL_AND_GUIDE_MAX, skill + guide
+
+
+async def _no_states():
+    return None
+
+
+@pytest.mark.asyncio
+async def test_two_video_models_get_their_facts_and_the_order_to_choose_by(monkeypatch):
+    monkeypatch.setattr(srv, "_workflow_states", _no_states)
+    text = "\n".join(await srv._video_lines())
+    assert "Choose the video model by the first of these that decides:" in text
+    lines = text.splitlines()
+    for name, pkg in srv.packages().items():
+        if not pkg.workflows():  # an image model: not in the video part
+            continue
+        line = next(x for x in lines if x.startswith(f"- `{name}`"))
+        if pkg.timeline is None:  # the video tools: listed, but they make no clips
+            assert "Sound:" not in line
+            continue
+        tl = pkg.timeline
+        assert ("Sound: always" if tl.audio else "Sound: none.") in line
+        assert f"Up to {srv._number(tl.max_seconds)} s a call" in line
+        assert ("Also from a prompt alone." in line) == bool(tl.ops.text)
+        if tl.draft_minutes is not None:
+            assert f"about {srv._number(tl.draft_minutes)} min" in line
+
+
+def _states_without(package: str):
+    async def states():
+        return {f"{n}.{w}": (["missing"] if n == package else [])
+                for n, p in srv.packages().items() for w in p.workflows()}
+    return states
+
+
+@pytest.mark.asyncio
+async def test_a_video_model_that_cannot_run_is_not_one_to_choose(monkeypatch):
+    monkeypatch.setattr(srv, "_workflow_states", _states_without("ltx25"))
+    monkeypatch.setattr(srv, "_lacks_package_files", lambda pkg, missing: False)
+    text = "\n".join(await srv._video_lines())
+    assert "- `wan22`" in text and "Choose the video model" not in text
+
+
+@pytest.mark.asyncio
+async def test_what_is_not_ready_is_not_offered(monkeypatch):
+    async def states():
+        return {f"{n}.{w}": (["missing"] if w in ("text_to_video", "loop") else [])
+                for n, p in srv.packages().items() for w in p.workflows()}
+    monkeypatch.setattr(srv, "_workflow_states", states)
+    monkeypatch.setattr(srv, "_lacks_package_files", lambda pkg, missing: False)
+    text = "\n".join(await srv._video_lines())
+    ltx = next(x for x in text.splitlines() if x.startswith("- `ltx25`"))
+    assert "Also from a prompt alone." not in ltx and "No loop here." in ltx
+
+
+def test_the_video_skill_stays_small():
+    skill = (ROOT / "skills" / "generate-video" / "SKILL.md").stat().st_size
+    assert skill <= 12_000, skill

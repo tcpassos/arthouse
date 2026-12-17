@@ -789,8 +789,8 @@ drawn at once in the editor). The server lays out the blocks. Several shots, or 
 of the user's: give `blocks` instead.
 
 Args:
-    model: A video package with scenes (get_guide says), e.g. "wan22". `package` is
-        taken too.
+    model: A video package with scenes, as `get_guide` names it. `package` is taken
+        too.
     seconds: How long the shot is (5 when the user gave no length).
     start: The generation_id of the image the shot starts from.
     elements: The element names in the scene (`elements` list shows them), e.g. ["Mira"] or
@@ -841,7 +841,8 @@ def plan_scene(model: str | None = None, blocks: list[dict[str, Any]] | None = N
                              "give one")
         model = model or package or ""
         if not model:
-            raise SceneError("give `model`: the video package, e.g. \"wan22\"")
+            raise SceneError("give `model`: the video package (`get_guide` lists those "
+                             "that make scenes)")
         members = elements_server.scene_cast(elements if elements is not None else cast)
         if aspect is not None and aspect not in elements_server.ASPECTS:
             raise SceneError(f"aspect is one of: {', '.join(elements_server.ASPECTS)}")

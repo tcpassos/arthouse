@@ -154,6 +154,8 @@ timeline:
   # A draft at a natural pace (decided 15/12/2026): the fast recipe makes clips slow.
   # Blocks whose operation has no `motion` (first_last, loop) run at their own pace.
   motion_default: natural
+  # image_to_video, 5 s at 480 at the natural pace: about 290 s on an A40 (15/12/2026).
+  draft_minutes: 5
 
 operations:
   # Pace (15/12/2026, 480, one image, three seeds): the same prompt with "slowly" and
