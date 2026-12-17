@@ -172,6 +172,7 @@
         "pose",
         "lines",
         "character",
+        "character_in_place",
         "style"
       ],
       "vocabulary": null,
@@ -548,6 +549,9 @@
           "Lightricks/LTX-2.5"
         ]
       },
+      "gated": [
+        "Lightricks/LTX-2.5"
+      ],
       "main": [
         {
           "kind": "model",

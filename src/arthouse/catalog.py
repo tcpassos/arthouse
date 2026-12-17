@@ -116,6 +116,8 @@ def build_index(models_dir: Path) -> dict:
         }
         entry.update(_needs(pkg))
         entry["base_models"] = pkg.base_models.model_dump()
+        if pkg.gated:
+            entry["gated"] = list(pkg.gated)
         entry["main"] = _main(pkg)
         entry["identity"] = _identity(pkg, entry.get("config"))
         if pkg.variants:

@@ -30,6 +30,7 @@ from arthouse import modelpkg, scene_server, scenes
 from arthouse import server as srv
 from arthouse.elements import ElementError, Entry
 from arthouse.modelpkg import ModelPackage
+from arthouse.render import control as control_mod
 from arthouse.render import generate as gen_mod
 from arthouse.render import library
 from arthouse.render import workflow as workflow_mod
@@ -845,15 +846,18 @@ def _size_name(pkg: ModelPackage, aspect: str) -> str:
 
 
 def _reference(pkg: ModelPackage, entry: Entry, variant: str | None,
-               size: tuple[int, int]) -> str:
+               size: tuple[int, int], whole: bool | None = None) -> str:
     """The entry's picture kept as a generation the control can follow. A character's
     is padded (not cropped) to the render's shape: cropping a bust to a wide frame cuts
     the head. A place's goes whole, and the render crops it to its shape from the
-    centre: padding would add a hard edge the lines would draw as a wall."""
+    centre: padding would add a hard edge the lines would draw as a wall. `whole`
+    overrides that: a character's picture read as a second image goes whole too, for
+    the control to fit it as it was trained."""
     cfg = _cfg()
     pic = elements_mod.anchor(entry, variant)
     path = elements_mod.picture_path(cfg.data_dir, entry, pic)  # type: ignore[arg-type]
-    whole = entry.kind == "place"
+    if whole is None:
+        whole = entry.kind == "place"
     key = f"{entry.id}|{pic.file}|" + ("whole" if whole else f"{size[0]}x{size[1]}")  # type: ignore[union-attr]
     known = _references.get(key)
     if known and _gen(known) is not None:
@@ -980,9 +984,12 @@ def _choose_controls(wanted: list[tuple[Entry, str | None]], pkg: ModelPackage,
     """The controls of the picture and how each entry with a picture went in, by
     (entry id, variant). A place chosen to go by its words (or a view of it with no
     picture) still counts as the block's place: a second place does not take its
-    picture's place and lock the frame."""
+    picture's place and lock the frame. A place whose control reads a second image
+    (`$second_image`) takes the chosen character's picture as that image, in place of
+    the character's own control. The controls are settled first and the pictures made
+    after, so that none is made for a control dropped on the way."""
     follows = modelpkg.follows(pkg)
-    controls: list[dict[str, Any]] = []
+    picks: list[dict[str, Any]] = []
     why: dict[tuple[str, str | None], str] = {}
     first: set[str] = set()
     used = file or srv.model_file(pkg)
@@ -1001,6 +1008,10 @@ def _choose_controls(wanted: list[tuple[Entry, str | None]], pkg: ModelPackage,
     pictured = [(e, v) for e, v in wanted
                 if e.kind in _PICTURED and (e.id, v) not in why
                 and own_anchor(e, v) is not None]
+
+    def fits(kinds: set[str], control: str) -> bool:
+        return not kinds or any(set(p) == kinds | {control} for p in pkg.control_pairs)
+
     for entry, variant in sorted(pictured, key=lambda ev: _PRIORITY[ev[0].kind]):
         key = (entry.id, variant)
         follow = follows.get(entry.kind)
@@ -1020,22 +1031,44 @@ def _choose_controls(wanted: list[tuple[Entry, str | None]], pkg: ModelPackage,
         if usable is not None and follow.control not in usable:
             why[key] = f"by its words (the {follow.control} control is not installed)"
             continue
-        taken = {c["kind"] for c in controls}
-        if follow.control in taken or (controls and not any(
-                set(p) == taken | {follow.control} for p in pkg.control_pairs)):
-            held = " and ".join(sorted(taken))
-            why[key] = f"by its words ({pkg.name} cannot add it to {held})"
+        joins = control_mod.second(pkg.controls[follow.control])
+        held = next((p for p in picks if p["of"] == ["character"]), None) if joins else None
+        if joins and held is None:
+            why[key] = (f"by its words (on {pkg.name} a place follows its image only with a "
+                        "character that has one)" if "character" not in first else
+                        f"by its words (on {pkg.name} a place follows its image only with a "
+                        "character that follows theirs)")
+            continue
+        others = [p for p in picks if p is not held]
+        taken = {p["kind"] for p in others}
+        if follow.control in taken or not fits(taken, follow.control):
+            holds = " and the ".join(k for p in picks for k in p["of"])
+            why[key] = f"by its words ({pkg.name} cannot add it to the {holds})"
             continue
         if entry.kind == "place" and not _shape_fits(entry, variant, size):
             why[key] = ("by its words (its image is not the scene's shape: give one "
                         "nearer the scene's shape)")
             continue
-        control: dict[str, Any] = {"generation_id": _reference(pkg, entry, variant, size),
-                                   "kind": follow.control}
-        if follow.strength is not None:
-            control["strength"] = follow.strength
-        controls.append(control)
+        pick = {"kind": follow.control, "entry": entry, "variant": variant,
+                "strength": follow.strength, "of": [entry.kind], "second": None}
+        if held is not None:
+            pick["of"] = ["character", "place"]
+            pick["second"] = (held["entry"], held["variant"])
+            picks[picks.index(held)] = pick
+        else:
+            picks.append(pick)
         why[key] = "by its image"
+    controls: list[dict[str, Any]] = []
+    for pick in picks:
+        control: dict[str, Any] = {
+            "generation_id": _reference(pkg, pick["entry"], pick["variant"], size),
+            "kind": pick["kind"]}
+        if pick["second"] is not None:
+            person, look = pick["second"]
+            control["second_generation_id"] = _reference(pkg, person, look, size, whole=True)
+        if pick["strength"] is not None:
+            control["strength"] = pick["strength"]
+        controls.append(control)
     return controls, why
 
 
@@ -1637,7 +1670,10 @@ def picture_with(scene: Scene, everyone: list[Entry] | None = None) -> dict[str,
     out: dict[str, Any] = {
         "model": _file_title(pkg, used),
         "size": f"{dims[0]} \u00d7 {dims[1]}",
-        "follows_place": follow is not None and (on_file is None or follow.control in on_file)}
+        "follows_place": follow is not None and (on_file is None or follow.control in on_file),
+        # On such a model (krea2) the place follows its picture only with a
+        # character that follows theirs: the page says so on a block without one.
+        "place_needs_character": modelpkg.place_needs_character(pkg)}
     if found["by"]:
         out["by"] = found["by"]
     if found["chosen"]:

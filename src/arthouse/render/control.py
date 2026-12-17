@@ -18,6 +18,11 @@ detector, say) is part of the piece, so nothing here names a node type. `extract
 names that node: when the image followed is a drawing the user made (see the
 `sketch` tool), it is already lines, so that node is left out and what read its
 output reads the drawing.
+
+A piece may also read a second picture, `$second_image` (who goes into the place of
+the first, say). A render that asks for such a control names it with
+`second_generation_id`; any other control is refused one. The second picture goes in
+whole, its proportions kept, for the piece to fit as it needs.
 """
 from __future__ import annotations
 
@@ -29,7 +34,9 @@ from PIL import Image, ImageFilter, ImageMorph, ImageOps
 from arthouse.render import library, slots
 
 PLACEHOLDERS = ("$model", "$image", "$file", "$strength", "$vae", "$latent",
-                "$prompt", "$clip")
+                "$prompt", "$clip", "$second_image")
+#: The second picture a piece may read (see the module's docstring).
+SECOND = "$second_image"
 #: The ones read off the node that holds the prompt (the `positive` slot).
 PROMPTED = ("$prompt", "$clip")
 #: The ones read off the workflow through an anchor of the `generate` operation.
@@ -114,7 +121,7 @@ def parse(value: Any, kinds: dict[str, Any]) -> dict[str, Any] | None:
         raise ValueError("this model has no controls")
     if not isinstance(value, dict):
         raise ValueError("control must be an object with 'generation_id'")
-    extra = sorted(set(value) - {"kind", "generation_id", "strength"})
+    extra = sorted(set(value) - {"kind", "generation_id", "strength", "second_generation_id"})
     if extra:
         raise ValueError(f"control: unknown field(s): {', '.join(extra)}")
     kind = value.get("kind")
@@ -127,8 +134,14 @@ def parse(value: Any, kinds: dict[str, Any]) -> dict[str, Any] | None:
     if strength is not None and (isinstance(strength, bool) or not isinstance(strength, (int, float))
                                  or not 0 < strength <= 2):
         raise ValueError("control: 'strength' must be above 0 and at most 2")
-    return {"kind": kind, "generation_id": source,
-            "strength": None if strength is None else float(strength)}
+    other = value.get("second_generation_id")
+    if other is not None and (not isinstance(other, str) or not other):
+        raise ValueError("control: 'second_generation_id' names the second image")
+    asked = {"kind": kind, "generation_id": source,
+             "strength": None if strength is None else float(strength)}
+    if other is not None:
+        asked["second_generation_id"] = other
+    return asked
 
 
 def parse_all(value: Any, kinds: dict[str, Any]) -> list[dict[str, Any]]:
@@ -157,6 +170,11 @@ def check_pair(asked: list[dict[str, Any]], pairs: list[tuple[str, str]]) -> Non
             f"two at once only as: {allowed}" if pairs else "one control at a time"))
 
 
+def second(control: Any) -> bool:
+    """Whether the control reads a second picture (`$second_image`)."""
+    return SECOND in used(control.nodes)
+
+
 def dialed(control: Any) -> bool:
     """Whether the caller's strength reaches this control: its piece uses `$strength`.
     One that works at a single setting leaves it out and takes no strength."""
@@ -174,6 +192,12 @@ def settle(asked: dict[str, Any], kinds: dict[str, Any], *, drawing: bool) -> di
         raise ValueError(f"control: '{kind}' does not follow a drawing"
                          + (f"; use {', '.join(able)}" if able else ""))
     spec = kinds[kind]
+    if second(spec) and not asked.get("second_generation_id"):
+        raise ValueError(f"control: '{kind}' follows two images: pass the second as "
+                         "'second_generation_id'")
+    if not second(spec) and asked.get("second_generation_id"):
+        raise ValueError(f"control: '{kind}' follows one image; leave out "
+                         "'second_generation_id'")
     strength = asked["strength"]
     if strength is not None and not dialed(spec):
         raise ValueError(f"control: '{kind}' takes no strength")
@@ -235,22 +259,45 @@ def drawn(image_path: str, size: tuple[int, int], thin: bool = False) -> bytes:
         return buffer.getvalue()
 
 
+def whole(image_path: str, size: tuple[int, int]) -> bytes:
+    """The image, its proportions kept, made smaller where it is larger than `size`
+    holds (by pixel count), as a PNG for ComfyUI's `LoadImage`."""
+    with Image.open(image_path) as img:
+        img = img.convert("RGB")
+        scale = (size[0] * size[1] / (img.width * img.height)) ** 0.5
+        if scale < 1:
+            img = img.resize((max(1, round(img.width * scale)), max(1, round(img.height * scale))),
+                             Image.Resampling.LANCZOS)
+        buffer = io.BytesIO()
+        img.save(buffer, format="PNG")
+        return buffer.getvalue()
+
+
 def apply(graph: dict, control: Any, image_name: str, strength: float, *,
-          drawing: bool = False, operation: Any = None) -> None:
+          drawing: bool = False, operation: Any = None,
+          second_name: str | None = None) -> None:
     """Put the control's nodes on the model wire of the filled graph, in place,
     following the uploaded image `image_name`. With `drawing`, that image is lines
     already and the control's `extract` node is left out. `operation` is the
-    `generate` one, for a piece that reads the workflow (`$vae`, `$prompt`...)."""
+    `generate` one, for a piece that reads the workflow (`$vae`, `$prompt`...).
+    `second_name`: the uploaded second image, for a piece that reads one."""
+    if second(control) != (second_name is not None):
+        raise ValueError("a control that reads a second image needs one, and only it")
     node_id, input_name = library.require_wire(graph, control.into)
     numeric = [int(key) for key in graph if str(key).isdigit()]
     first = max(numeric, default=0) + 1
     load = str(first)
     graph[load] = {"class_type": "LoadImage", "inputs": {"image": image_name}}
+    if second_name is not None:
+        first += 1
+        graph[str(first)] = {"class_type": "LoadImage", "inputs": {"image": second_name}}
     skipped = control.extract if drawing else None
     placed = [key for key in control.nodes if key != skipped]
     ids = {key: str(first + 1 + index) for index, key in enumerate(placed)}
     filled = {"$model": graph[node_id]["inputs"][input_name], "$image": [load, 0],
               "$file": control.file, "$strength": strength}
+    if second_name is not None:
+        filled[SECOND] = [str(first), 0]
     for name, anchor in ANCHORED.items():
         if anchor in anchored(control.nodes):
             at, wired = library.require_wire(graph, getattr(operation.anchors, anchor))

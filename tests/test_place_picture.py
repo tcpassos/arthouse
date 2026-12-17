@@ -149,7 +149,7 @@ async def test_a_new_picture_of_the_place_dates_the_block(world):  # noqa: F811
     assert elements_server.keyframe_stale(scene, scene.blocks[0]) == "Cafe changed"
 
 
-def test_krea2_keeps_a_place_by_its_words_and_says_so(world):  # noqa: F811
+def test_krea2_keeps_a_place_alone_by_its_words_and_says_so(world):  # noqa: F811
     _, cfg, source = world
     _cafe_and_lia(cfg, source)
     from arthouse import elements as elements_mod
@@ -157,7 +157,8 @@ def test_krea2_keeps_a_place_by_its_words_and_says_so(world):  # noqa: F811
     cafe = elements_mod.find(cfg.data_dir, "Cafe")
     controls, why = elements_server._choose_controls([(cafe, None)], pkg, (1792, 1024), None)
     assert controls == []
-    assert why[(cafe.id, None)] == "by its words (krea2 keeps a place by its words)"
+    assert why[(cafe.id, None)] == ("by its words (on krea2 a place follows its image only "
+                                    "with a character that has one)")
 
 
 def test_follows_are_checked_against_the_controls(tmp_path):

@@ -8,8 +8,9 @@
 # the distilled model makes video and sound at half size in 8 steps, a latent
 # upscaler doubles the picture, and 3 more steps finish it.
 #
-# The five files in comfyforge.json take 39.7 GB. Lightricks' repository is gated:
-# the account of HF_TOKEN must have accepted its terms on huggingface.co.
+# The five files in comfyforge.json take 39.7 GB. Lightricks' repository is gated
+# (`gated` below): the account of HF_TOKEN must have accepted its terms on
+# huggingface.co.
 #
 # Licence: the files in comfyforge.json and the distilled LoRA come from Lightricks'
 # repository, under the LTX-2.x Community License Agreement
@@ -32,6 +33,9 @@ status: tested
 base_models:
   civitai: [LTXV 2.5]
   huggingface: [Lightricks/LTX-2.5]
+
+# The account of HF_TOKEN must accept the terms on this repository's page first.
+gated: [Lightricks/LTX-2.5]
 
 # Measured on a 48 GB card: ComfyUI peaks at 21-23 GB for 5 seconds (0.5-1.5 MP),
 # 24 GB for 10 seconds and 23.4 GB with the GGUF Q8; 28 GB leaves room and, with the

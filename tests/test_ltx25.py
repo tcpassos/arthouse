@@ -224,3 +224,22 @@ async def test_choosing_a_dev_file_turns_the_distilled_lora_on_even_when_its_pag
     assert out["status"] == "ok" and out["params"].get("speed_lora") == 1.0
     pkg, name = server._workflows()["ltx25.image_to_video"]
     assert workflow_mod.inputs_of(pkg, name)["speed_lora"].default == 1.0
+
+
+def test_every_gated_repository_is_the_repository_of_a_file_of_the_package():
+    from arthouse.modelpkg import list_packages
+    root = PROJECT_ROOT / "models"
+    for name in list_packages(root):
+        pkg = load_package(root / name)
+        config = json.loads((pkg.root / pkg.requirements.comfyforge_config).read_text()) \
+            if pkg.requirements and pkg.requirements.comfyforge_config else {"models": []}
+        repos = {pages.hf_repo_of(m["url"]) for m in config.get("models", [])}
+        assert set(pkg.gated) <= repos, name
+    assert _pkg().gated == ["Lightricks/LTX-2.5"]
+
+
+def test_missing_ltx_files_point_to_the_terms_page(monkeypatch):
+    monkeypatch.setattr(server, "_install_unavailable", lambda: None)
+    remedy = server._package_remedy(_pkg())
+    assert "https://huggingface.co/Lightricks/LTX-2.5" in remedy and "HF_TOKEN" in remedy
+    assert "huggingface.co" not in server._package_remedy(load_package(PROJECT_ROOT / "models" / "wan22"))
