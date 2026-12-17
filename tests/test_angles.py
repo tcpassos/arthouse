@@ -171,3 +171,16 @@ def test_a_picture_being_made_is_not_collected_again_when_the_page_opens(world, 
     monkeypatch.setattr(work, "ask", asked.append)
     work.collect_after_restart()
     assert [[i.gen_id for i in items] for items in asked] == [["g-before"]]
+
+
+def test_the_model_runs_with_plain_attention_in_every_workflow():
+    """Qwen Image Edit draws a black picture with SageAttention, which the chat image
+    turns on for all of ComfyUI: each workflow sets plain attention for its model."""
+    pkg = load_package(MODELS_DIR / "angles")
+    for name in pkg.workflows():
+        graph = pkg.graphs[name]
+        samplers = [n for n in graph.values() if n["class_type"] == "KSampler"]
+        assert len(samplers) == 1
+        node = graph[samplers[0]["inputs"]["model"][0]]
+        assert node["class_type"] == "ModelAttentionBackend"
+        assert node["inputs"]["attention"] == "pytorch attention"
