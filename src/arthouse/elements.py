@@ -75,6 +75,24 @@ class Lora(BaseModel):
     trigger: str = ""
 
 
+class Angle(BaseModel):
+    """How a view of a place was made from the main picture by the `angles` package:
+    the choices, kept so it can be made again, and the main picture its own picture
+    came from (`made_from`, the file of that picture; "" until it has one)."""
+    model_config = ConfigDict(extra="ignore")
+    turn: Literal["none", "left", "right", "opposite"] = "none"
+    height: Literal["eye", "high", "low"] = "eye"
+    distance: Literal["same", "closer", "farther"] = "same"
+    #: A part of the place to show up close, in English; the camera then faces it.
+    part: str = Field(default="", max_length=200)
+    made_from: str = ""
+
+    def changes(self) -> bool:
+        """Whether it asks for anything but the picture it starts from."""
+        return bool(self.part.strip()) or (self.turn, self.height, self.distance) != (
+            "none", "eye", "same")
+
+
 class Variant(BaseModel):
     model_config = ConfigDict(extra="ignore")
     #: What replaces the entry's `look` (and its tags'), its own pictures (an empty
@@ -85,6 +103,8 @@ class Variant(BaseModel):
     tags_look: str = Field(default="", max_length=TEXT_MAX)
     pictures: list[Picture] = Field(default_factory=list)
     loras: list[Lora] = Field(default_factory=list)
+    #: For a view of a place made from the main picture: how (see `Angle`).
+    angle: Angle | None = None
 
 
 class Entry(BaseModel):

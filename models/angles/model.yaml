@@ -1,0 +1,82 @@
+# The same place seen from another side, made from a picture of it: Qwen Image Edit
+# 2511 with lightx2v's 4-step Lightning LoRA and fal's "Multiple Angles" LoRA, whose
+# prompt is `<sks> {azimuth} {elevation} {distance}`. A tools package like `video`:
+# it makes no image from words, and serves whichever image model is installed.
+#
+# Tested on an A40 (17/12/2026), a café and a bookshop, one seed each: it keeps the
+# place at 45 degrees left or right, from above, from below, from farther, and from the
+# far corner (`back-left quarter view`). "back view" (180 degrees) mirrors the picture
+# instead, so it is not offered. With a part of the place named ("the counter", "the
+# windows") and the camera facing it, 5 of 5 kept the place; a part and a turn
+# together changed a wall. About 60 s an image on the A40 (fp8, no speed-up on
+# Ampere), ComfyUI holding about 30 GB of weights.
+#
+# Every choice writes a fixed piece of the prompt by `sets`: no prompt is put
+# together in code. The model reads the prompt in English.
+name: angles
+title: Angles of a place
+description: The same place from another side, from above or below, nearer or farther, from one picture of it.
+status: tested
+requirements:
+  min_vram_gb: 24
+  container_disk_gb: 20
+  volume_gb: 35
+  comfyforge_config: comfyforge.json
+
+operations:
+  angle:
+    workflow: angle.json
+    description: The same place seen with the camera moved, from one picture of it. What the picture did not show is made up.
+    slots: {seed: "15.seed"}
+    params:
+      image: {slot: "8.image", type: image, required: true, help: The picture of the place.}
+      turn:
+        default: none
+        allowed: [none, left, right, opposite]
+        help: Where the camera goes around the place. opposite is the far corner, looking back.
+        sets:
+          none: {slots: {"20.string_a": "<sks> front view"}}
+          left: {slots: {"20.string_a": "<sks> front-left quarter view"}}
+          right: {slots: {"20.string_a": "<sks> front-right quarter view"}}
+          opposite: {slots: {"20.string_a": "<sks> back-left quarter view"}}
+      height:
+        default: eye
+        allowed: [eye, high, low]
+        help: The camera at eye level, high looking down, or low looking up.
+        sets:
+          eye: {slots: {"20.string_b": "eye-level shot"}}
+          high: {slots: {"20.string_b": "high-angle shot"}}
+          low: {slots: {"20.string_b": "low-angle shot"}}
+      distance:
+        default: same
+        allowed: [same, closer, farther]
+        help: The camera as far as in the picture, nearer, or farther back.
+        sets:
+          same: {slots: {"21.string_b": "medium shot"}}
+          closer: {slots: {"21.string_b": "close-up"}}
+          farther: {slots: {"21.string_b": "wide shot"}}
+    output: {node: "17", type: image}
+  angle_part:
+    workflow: angle_part.json
+    description: A part of the place up close, with the camera facing it, from one picture of the whole place.
+    slots: {seed: "15.seed"}
+    params:
+      image: {slot: "8.image", type: image, required: true, help: The picture of the place.}
+      part: {slot: "22.string_b", type: text, required: true, help: "The part to show, in English: the counter and the coffee machines."}
+      height:
+        default: eye
+        allowed: [eye, high, low]
+        help: The camera at eye level, high looking down, or low looking up.
+        sets:
+          eye: {slots: {"20.string_b": "eye-level shot"}}
+          high: {slots: {"20.string_b": "high-angle shot"}}
+          low: {slots: {"20.string_b": "low-angle shot"}}
+      distance:
+        default: closer
+        allowed: [same, closer, farther]
+        help: How near the camera comes. closer is what was tested.
+        sets:
+          same: {slots: {"21.string_b": "medium shot"}}
+          closer: {slots: {"21.string_b": "close-up"}}
+          farther: {slots: {"21.string_b": "wide shot"}}
+    output: {node: "17", type: image}

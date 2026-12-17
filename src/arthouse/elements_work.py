@@ -32,6 +32,7 @@ from arthouse.modelpkg import ModelPackage
 from arthouse.render import control as control_mod
 from arthouse.render import generate as gen_mod
 from arthouse.render import library
+from arthouse.render import workflow as workflow_mod
 from arthouse.scenes import Scene
 
 logger = logging.getLogger(__name__)
@@ -78,6 +79,8 @@ class Item:
     picture: str | None = None      # a portrait following this image
     promote: bool = False           # becomes the entry's picture when it has none
     made_from: str = ""
+    #: A view of a place made from its main picture by `angles` (an `Angle` dumped).
+    angle: dict[str, Any] | None = None
     id: int = field(default_factory=lambda: next(_ids))
     waiting: bool = False
     gen_id: str | None = None
@@ -234,6 +237,11 @@ def seconds(package: str, file: str | None = None) -> float | None:
     return _seconds.get(f"{package}|{file}")
 
 
+def seconds_of_angle() -> float | None:
+    """How long the last view of a place made from its picture took."""
+    return _seconds.get(ANGLES)
+
+
 # --- candidates ---------------------------------------------------------------------------
 
 def _drafts_path(data_dir: Path, entry_id: str) -> Path:
@@ -386,6 +394,9 @@ async def _make(item: Item) -> None:
             return
         await _collect(item, srv._client_of(gen), gen, None)
         return
+    if item.angle is not None:
+        await _make_angle(item, entry)
+        return
     shown = with_draft(entry, item.draft, item.variant)
     pkg = await _package(entry)
     # A character's own model file draws its portraits and tries (a place has none).
@@ -462,6 +473,56 @@ async def _make(item: Item) -> None:
     await _collect(item, client, gen, started)
 
 
+#: The package that makes a view of a place from its main picture, and its workflows:
+#: one that moves the camera, one that shows a part of the place up close.
+ANGLES, ANGLE, ANGLE_PART = "angles", "angle", "angle_part"
+
+
+def angle_workflow(angle: elements_mod.Angle) -> tuple[str, dict[str, Any]]:
+    """The workflow of `ANGLES` that makes a view, and its inputs but the picture."""
+    if angle.part.strip():
+        return ANGLE_PART, {"part": angle.part.strip(), "height": angle.height,
+                            "distance": angle.distance}
+    return ANGLE, {"turn": angle.turn, "height": angle.height, "distance": angle.distance}
+
+
+async def _make_angle(item: Item, entry: Entry) -> None:
+    """A view of the place from its main picture, by the `angles` package."""
+    cfg = _cfg()
+    pkg = srv.packages().get(ANGLES)
+    if pkg is None:
+        raise WorkRefused("the angles package is not known here", "no_angles")
+    if not entry.pictures:
+        raise WorkRefused("the place has no main picture", "no_main_picture")
+    angle = elements_mod.Angle.model_validate(item.angle)
+    name, values = angle_workflow(angle)
+    client = srv._client()
+    info = await srv._object_info(client)
+    source = elements_server._reference(pkg, entry, None, (0, 0), whole=True)
+    # The main picture used now, which may not be the one there when the view was asked.
+    item.made_from = entry.pictures[0].file
+    values["image"] = source
+    values, _notes = workflow_mod.check(pkg, name, values, lookup=srv._lookup,
+                                        recent=lambda kind: [],
+                                        files=workflow_mod.offered(pkg, info))
+    if workflow_mod.missing(pkg, name, info, values):
+        raise WorkRefused("the angles package is not installed: install_package adds it",
+                          "no_angles")
+    if _is_cancelled(item):
+        return
+    started = time.monotonic()
+    gen = await workflow_mod.start(
+        client, pkg, name, cfg.generations_dir, values=values,
+        media={"image": gen_mod.load_generation(cfg.generations_dir, source)},
+        notes=[], operation=PORTRAIT)
+    with _lock:
+        item.gen_id = gen.id
+    _set_pending(item, gen.id)
+    await _collect(item, client, gen, None)
+    if item.finished:
+        _seconds[ANGLES] = round(time.monotonic() - started)
+
+
 async def _collect(item: Item, client: Any, gen: gen_mod.Generation,
                    started: float | None) -> None:
     gen = await _wait(client, item, gen)
@@ -493,8 +554,14 @@ async def _wait(client: Any, item: Item, gen: gen_mod.Generation) -> gen_mod.Gen
             if not _is_cancelled(item):
                 gen.status, gen.error = "failed", "it took too long"
             return gen
-        gen = await srv._finish_noting(client, gen, cfg.generations_dir, cfg.images_dir,
-                                       timeout=POLL)
+        if gen.workflow:  # a view made by a package's workflow
+            pkg = srv.packages().get(gen.model)
+            gen = await srv._finish_workflow_noting(
+                client, gen, cfg.generations_dir, cfg.images_dir, timeout=POLL,
+                op=pkg.workflows().get(gen.workflow) if pkg is not None else None)
+        else:
+            gen = await srv._finish_noting(client, gen, cfg.generations_dir, cfg.images_dir,
+                                           timeout=POLL)
     return gen
 
 

@@ -609,6 +609,16 @@ async def _finish_noting(client: ComfyClient, gen: Generation, *args: Any,
         return _note_silence(gen)
 
 
+def _makes_image(gen: Generation) -> bool:
+    """Whether the generation is (or, still running, will be) an image: a workflow run
+    by run_workflow says what it makes."""
+    if gen.workflow and gen.status == "running":
+        pkg = packages().get(gen.model)
+        op = pkg.workflows().get(gen.workflow) if pkg is not None else None
+        return op is not None and op.output is not None and op.output.type == "image"
+    return workflow_mod.kind_of(gen) == "image"
+
+
 async def _finish_workflow_noting(client: ComfyClient, gen: Generation, *args: Any,
                                   **kwargs: Any) -> Generation:
     """workflow_mod.finish, keeping a job ComfyUI went silent on as "running"."""
@@ -1686,7 +1696,8 @@ async def run_workflow(workflow: str | None = None,
                            AcceptedElicitation | DeclinedElicitation | CancelledElicitation
                            | None, Resolve(_choices_form)] = None,
                        ctx: Context | None = None) -> list[Any]:
-    """Run one of the video workflows `get_guide` lists. Read that package's guide first.
+    """Run one of the workflows `get_guide` lists: video ones, and other views of a place
+    from its picture. Read that package's guide first.
 
     Args:
         workflow: The name as get_guide lists it, e.g. "wan22.image_to_video".
@@ -1696,7 +1707,7 @@ async def run_workflow(workflow: str | None = None,
         user_confirmed: Only after a result with `ask_user`, or a refusal that says to:
             the user's own words saying yes, from their next message.
 
-    Returns a JSON summary with the generation_id and where the video is. A slow run
+    Returns a JSON summary with the generation_id and where the video (or image) is. A slow run
     comes back as "running": collect it with get_generation, never run it again. A
     refusal lists every problem and, in `send`, the corrected call: send that. With
     `ask_user`, ask the user and stop.
@@ -4233,7 +4244,7 @@ def play_video(generation_id: str, ctx: Context | None = None) -> CallToolResult
         gen = None
     if gen is None:
         return told(f"no generation '{generation_id}'", error=True)
-    if gen.status == "running" and not gen.workflow:
+    if _makes_image(gen):
         return told(f"generation '{gen.id}' is an image, not a video", error=True)
     if gen.status == "running":
         return told(json.dumps({
@@ -4346,8 +4357,7 @@ def compare_images(generation_ids: list[str], labels: list[str] | None = None,
             gen = None
         if gen is None:
             return told(f"no generation '{gen_id}'", error=True)
-        # Workflows run by run_workflow make videos, also while they are still running.
-        if gen.workflow or workflow_mod.kind_of(gen) != "image":
+        if not _makes_image(gen):
             return told(f"generation '{gen.id}' is a video, not an image", error=True)
         if gen.status == "running":
             return told(json.dumps({
@@ -4640,7 +4650,7 @@ def show_images(generation_ids: list[str], labels: list[str] | None = None,
             gen = None
         if gen is None:
             return told(f"no generation '{gen_id}'", error=True)
-        if gen.workflow or workflow_mod.kind_of(gen) != "image":
+        if not _makes_image(gen):
             return told(f"generation '{gen.id}' is a video, not an image: use play_video", error=True)
         if gen.status == "running":
             return told(json.dumps({
@@ -5385,16 +5395,21 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
     cfg = settings()
     try:
         source = _done_generation(generation_id, editable=True)
+        # An image made by a package that makes none from words (a view of a place by
+        # `angles`) is changed like an imported one: by the image model there is.
+        made_apart = source.model in packages() and source.model not in image_packages()
         allowed = None
-        if source.model in packages():
+        if source.model in image_packages():
             generate = package(source.model).operation(gen_mod.OPERATION)
             allowed = set(generate.params) | {e.param for e in package(source.model).library.values()}
-        kept = {k: v for k, v in source.params.items() if allowed is None or k in allowed}
+        kept = {} if made_apart else {
+            k: v for k, v in source.params.items() if allowed is None or k in allowed}
         if source.operation == modelpkg.INSTRUCT:
             kept = _before_instruct(source, kept)
         merged = {**kept, **(params or {})}
         # An import kept for video (model "") is edited with the image model there is.
-        pkg, _ = await active_package(merged, package=source.model or None)
+        pkg, _ = await active_package(merged, package=None if made_apart
+                                      else source.model or None)
         if area is not None and operation != "inpaint":
             raise RenderInputError("'area' is for the operation 'inpaint'")
         if area is not None:
@@ -5402,10 +5417,12 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
         if operation == modelpkg.CUTOUT:
             return _report(await _cutout(pkg, source, strength), compare=_shows_pages(ctx),
                            show=_shows_pages(ctx))
-        if source.operation == IMPORT and not (prompt or "").strip():
+        if (source.operation == IMPORT or made_apart) and not (prompt or "").strip():
             raise RenderInputError(
-                "this image was brought in and has no prompt: pass `prompt` with a full "
-                "description of it as it should be, written the way get_guide says")
+                ("this image was brought in" if source.operation == IMPORT
+                 else "this image was made from another picture")
+                + " and has no prompt: pass `prompt` with a full description of it as it "
+                "should be, written the way get_guide says")
         if operation == modelpkg.INSTRUCT:
             return _report(compare=_shows_pages(ctx), show=_shows_pages(ctx), gen=await _instruct(pkg, source, instruction, prompt, negative_prompt, seed,
                                            strength, merged, params or {}))

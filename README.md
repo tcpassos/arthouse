@@ -138,6 +138,7 @@ up such a pod and hand its address to arthouse.
 | `wan22` | Wan 2.2 | Video from an image, in clips of up to 5 seconds that can be continued clip by clip | tested | 24 GB (ComfyUI peaked near 17 GB on a 48 GB card) |
 | `ltx25` | LTX 2.5 | Video with sound (speech, music, effects) from an image or a prompt, up to 10 seconds a call; between two images, in a loop, or continued | tested | 28 GB (ComfyUI peaked near 24 GB on a 48 GB card) |
 | `video` | Video tools | Smooths, upscales, cuts and joins videos, made here or uploaded | tested | 12 GB (ComfyUI peaked near 11 GB on a 48 GB card) |
+| `angles` | Angles of a place | The same place from another side, from above or below, nearer or farther, or one part of it up close, from one picture of it | tested | 24 GB (about 30 GB of weights; about 60 s an image on an A40) |
 
 ### What each package can do
 
@@ -203,7 +204,7 @@ fill the image gaps.
 |---|---|
 | `get_guide` | Start here: the model's prompt guide, sizes and params |
 | `render` | Render one image; returns the file path, the seed and a preview. With `control`, the new image follows an earlier one (its outlines, its pose, its character or its style, for a package that declares `controls`) |
-| `run_workflow` | Run one of the video workflows `get_guide` lists (a clip from an image, continuing a clip, cutting, joining, smoothing, enlarging), with the inputs in one object; an image or a video goes in by its `generation_id`. The video comes back as a file, with a contact sheet to look at |
+| `run_workflow` | Run one of the workflows `get_guide` lists (a clip from an image, continuing a clip, cutting, joining, smoothing, enlarging, or another view of a place from its picture), with the inputs in one object; an image or a video goes in by its `generation_id`. A video comes back as a file, with a contact sheet to look at |
 | `get_generation` | Collect a slow render, or reopen an earlier generation with its prompt and scene |
 | `check_environment` | Verify the package loads, ComfyUI answers and the workflow's nodes are installed; also reports what a machine needs to run the model |
 | `connect` | Point arthouse at another ComfyUI, effective immediately and remembered across restarts |

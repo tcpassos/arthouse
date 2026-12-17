@@ -187,7 +187,7 @@ input.t:focus,textarea:focus{border-color:var(--ac);outline:none}
 .lb2{flex-direction:column;gap:12px;display:flex;align-items:center;justify-content:center}
 .lb2 .row{justify-content:center}
 @media(hover:none){.tries .ix{opacity:1}}
-@media(prefers-reduced-motion:reduce){.vs .wait,.tries .sl.wait{animation:none}}
+@media(prefers-reduced-motion:reduce){.vs .wait,.tries .sl.wait,.pic.wait{animation:none}}
 .pic.wide{aspect-ratio:16/9;max-width:620px}
 .pic.wide.none{display:grid;place-items:center;font-size:13.5px;font-weight:400;padding:24px;text-align:center;color:var(--mu)}
 .vs.wide button{width:112px;height:63px}
@@ -216,6 +216,32 @@ input.t:focus,textarea:focus{border-color:var(--ac);outline:none}
 .l2{display:block;font-size:12.5px;color:var(--mu);margin-top:18px}
 .l2+.try{margin-top:6px}
 @container (max-width:640px){.acts.col{display:inline-flex;flex-direction:row;align-items:center;width:auto}.acts.col .dv{width:1px;height:18px;margin:0}}
+
+/* a view made from the main picture: the menu of "+ View", the form, its pending pill */
+.af{display:flex;flex-direction:column;gap:16px;background:var(--b1);border-radius:12px;padding:16px}
+.af .l2{margin-top:0}.af-src+.af-g,.af-g+.af-g{margin-top:4px}
+.af-h{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}.af-h b{font-size:14px;font-weight:600}.af-h .mu{font-size:12.5px;color:var(--mu)}
+.af-src .pic.wide{max-width:200px;aspect-ratio:16/9;border-radius:9px;background:var(--b3) center/cover}
+.af-g{display:flex;flex-direction:column;gap:6px}
+.af .row{margin-top:8px}.vs.wide{margin-bottom:6px}.un .row .lk{font-size:12.5px}
+.seg button[aria-checked=true]{background:var(--b3);color:var(--tx)}
+.seg button:hover:not([aria-checked=true]):not([aria-pressed=true]){color:var(--tx)}
+.seg button:focus-visible{outline-offset:-2px}
+.seg button.off{color:#74747f;cursor:default}.seg button.off:hover{color:#74747f}
+.af-g input.t{max-width:420px}.af-n{margin-top:-8px}.af-n:empty{display:none}
+.af-g label.l2{display:flex;justify-content:space-between;gap:12px;max-width:420px}.af-g label .mu{font-weight:400;color:#74747f}
+.b1[aria-disabled=true]{opacity:.4;cursor:default}
+.pills [data-a=afpname]{max-width:100%}.pills [data-a=afpname] i{flex:none}.pn-t{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@container (max-width:640px){.af-g .seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);align-self:stretch}.af-g .seg.four{grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr))}}
+.am{display:inline-block}.am-m{left:0;right:auto;top:44px}.am-m.end{left:auto;right:0}
+.pills .mn button{background:none;border-radius:8px;padding:0 12px;font-size:14px;color:var(--tx);display:flex;align-items:center}
+.pills .mn button:hover:not(.off){background:var(--b3)}
+.pills .mn button.off{color:#77777f;cursor:default}
+.pills .add[aria-expanded=true]{background:var(--b2);color:var(--tx)}
+.pills i:not([style*=url]){background:var(--b2)}
+.un .row .lk{min-height:20px}
+.prog b{font-weight:600;color:var(--tx)}
+.pills [data-a=afpname]:focus-visible{outline-offset:-2px}
 </style>
 </head>
 <body>
@@ -264,6 +290,7 @@ const IC={
 /* state: SV is what the server says; a draft holds only what the user changed */
 let SV={entries:[],recent:[],can_upload:false},LOADED=false,LOADERR='';
 let MODELS=null,TRY='',ZOOM=null,LM=false,MM=false;
+let AM=false,AF=null,KB=false;const AUTO=new Set((()=>{try{return JSON.parse(sessionStorage.getItem('arthouse-auto')||'[]')}catch(_){return []}})());   /* the "+ View" menu, the form of a view made from the main picture, a click by keyboard, views whose first picture was picked */
 let filter='all',sel=null,vsel='base',menu=false,adv=false,PK=null,NEW=null,BUSY=false,ERR='',toastT=null,undo=null;
 const DR={};   // by entry id: {seen, f:{field:value}, v:{key:{name?,look?,pic?}|null}, nv:[keys], pic, keep:[fields], cf:[{field,now}]}
 const ent=id=>SV.entries.find(e=>e.id===id);
@@ -383,9 +410,11 @@ function pane(){
 /* a place: its words, its picture (wide and empty, the frame the scenes keep), and its
    views, each with a picture of its own taken from an image */
 function placePane(e){
+ if(angAt(e))return `<div class="solo place">${head(e)}${pills(e,true)}${angleForm(e)}</div>`;
  const keys=liveVars(e);if(vsel!=='base'&&!keys.includes(vsel))vsel='base';
  const v=vsel!=='base'?vsel:null,p=photoStyle(e,v||'base');
- const pic=p?`<div class="pic wide${p.pend?' pend':''}" style="${p.s}"></div>`:`<div class="pic wide none">${v?T('elements.place_view_no_picture'):T('elements.place_no_picture')}</div>`;
+ const ang=!!(v&&(varOf(e,v)||{}).angle),making=!!(v&&e.job&&e.job.variant===v);
+ const pic=p?`<div class="pic wide${p.pend?' pend':''}" style="${p.s}"></div>`:making?`<div class="pic wide wait dim" style="${(photoStyle(e,'base')||{}).s||''}" aria-hidden="true"></div>`:`<div class="pic wide none">${v?T('elements.place_view_no_picture'):T('elements.place_no_picture')}</div>`;
  const fits=(e.fits||{})[v||''],saved=v?!!(varOf(e,v)||{}).photo:!!e.photo,pend=v?(DR[e.id]&&DR[e.id].v[v]&&DR[e.id].v[v].pic):(DR[e.id]&&DR[e.id].pic);
  const notWide=saved&&!pend&&fits&&!fits.includes('16:9');
  const noModel=MODELS&&(MODELS.packages||[]).length&&!(MODELS.packages||[]).some(x=>x.follows_place);
@@ -394,7 +423,7 @@ function placePane(e){
   ${photoStyle(e,'base')||keys.length?pills(e,true):''}${v?`${field('f-vlook',T('elements.place_view_shows'),T('elements.optional'),vval(e,v,'look'),2,T('elements.place_view_shows_eg'))}${conflictBox(e,'variant:'+v)}`:''}
   ${pic}<div class="un">${photoActions(e,v,true)}</div>
   ${notWide?`<span class="hint">${T('elements.place_not_wide')}</span>`:''}${noModel?`<span class="hint">${T('elements.place_no_model_follows')}</span>`:''}
-  <span class="hint mu">${p?T('elements.place_frame'):T('elements.place_tip')}</span></div>${saveBar(e)}`}
+  ${ang||making?'':`<span class="hint mu">${p?T('elements.place_frame'):T('elements.place_tip')}</span>`}</div>${saveBar(e)}`}
 
 /* looks (or a place's views) as pills: the chosen one shows × to delete it, and a click on
    it edits its name in place; a look left with no name gets "Look 2" when saved */
@@ -411,16 +440,16 @@ function dupName(e,k){/* the same name as another look, or as the default one */
  if(n===fold(e.kind==='place'?T('elements.place_main_view'):T('elements.default')))return true;
  return liveVars(e).some(o=>o!==k&&fold(shown(e,o))===n)}
 function pills(e,place){
- const keys=liveVars(e),v=vsel!=='base'?vsel:null;
+ const form=place&&angAt(e),keys=liveVars(e),v=vsel!=='base'||form?vsel:null;
  const label=place?T('elements.place_view_name'):T('elements.name_of_the_look');
- const im=k=>(photoStyle(e,k)||(place?null:photoStyle(e,'base'))||{}).s||'';
- const one=k=>{const on=vsel===k,bad=dupName(e,k),nm=shown(e,k);
+ const im=k=>(photoStyle(e,k)||(!place||(varOf(e,k)||{}).angle?photoStyle(e,'base'):null)||{}).s||'';
+ const one=k=>{const on=!form&&vsel===k,bad=dupName(e,k),nm=shown(e,k);
   if(on&&PE===k)return `<span class="pw on${bad?' unnamed':''}"><span class="pe"><i style="${im(k)}"></i><input id="f-vname" value="${esc(vval(e,k,'name'))}" placeholder="${esc(nm)}" autocomplete="off" maxlength="60" aria-label="${label}"></span></span>`;
   const del=place?T('elements.place_delete_view',{view:nm}):T('elements.delete_look',{look:nm});
   return `<span class="pw${on?' on':''}${bad?' unnamed':''}"><button aria-pressed="${on}" data-vs="${esc(k)}"${on?` title="${T('elements.click_to_rename')}"`:''}><i style="${im(k)}"></i>${esc(nm)}</button>${on?`<button class="px" data-a="delvar" aria-label="${esc(del)}" title="${esc(del)}">${IC.x}</button>`:''}</span>`};
- return `<div class="pills" role="group" aria-label="${place?T('elements.place_views'):T('elements.looks')}"><span class="pw${v?'':' on'}"><button aria-pressed="${!v}" data-vs="base"><i style="${(photoStyle(e,'base')||{}).s||''}"></i>${place?T('elements.place_main_view'):T('elements.default')}</button></span>${keys.map(one).join('')}${keys.length<(place?6:12)?`<button class="add" data-a="addvar" title="${place?T('elements.place_add_view_tip'):T('elements.other_clothes_or_hair_same_face')}">${IC.plus}${place?T('elements.place_view'):T('elements.look')}</button>`:''}</div>`}
+ return `<div class="pills" role="group" aria-label="${place?T('elements.place_views'):T('elements.looks')}"><span class="pw${v?'':' on'}"><button aria-pressed="${!v}" data-vs="base"><i style="${(photoStyle(e,'base')||{}).s||''}"></i>${place?T('elements.place_main_view'):T('elements.default')}</button></span>${keys.map(one).join('')}${form?anglePill(e):keys.length>=(place?6:12)?'':place?angleMenu(e):`<button class="add" data-a="addvar" title="${T('elements.other_clothes_or_hair_same_face')}">${IC.plus}${T('elements.look')}</button>`}</div>`}
 /* the name being typed in a pill: as wide as its text, or its hint when empty */
-function fitName(){const n=$('f-vname');if(!n)return;const m=document.createElement('span'),cs=getComputedStyle(n);
+function fitName(id='f-vname'){const n=$(id);if(!n)return;const m=document.createElement('span'),cs=getComputedStyle(n);
  m.style.cssText=`position:absolute;visibility:hidden;white-space:pre;font:${cs.font};letter-spacing:${cs.letterSpacing}`;m.textContent=n.value||n.placeholder;document.body.appendChild(m);
  n.style.width=Math.ceil(m.getBoundingClientRect().width)+3+'px';m.remove()}
 
@@ -428,6 +457,7 @@ function fitName(){const n=$('f-vname');if(!n)return;const m=document.createElem
    the one being made. A place's view takes its picture from an image only. */
 function photoActions(e,v,place){
  const d=DR[e.id],x=v?varOf(e,v):null;
+ if(place&&v&&(x&&x.angle||e.job&&e.job.variant===v))return angleActions(e,v);
  const cands=(e.candidates||[]).filter(c=>(c.variant||null)===(v||null));
  const job=e.job&&(e.job.variant||null)===(v||null)?e.job:null,other=e.job&&!job;
  const pend=v?(d&&d.v[v]&&d.v[v].pic):(d&&d.pic);
@@ -444,12 +474,121 @@ function photoActions(e,v,place){
   h+=`<div class="acts${place?'':' col'}">${gen?`<button data-a="portrait"${why?' disabled':''}${tip?` title="${esc(tip)}"`:''}>${IC.redo}${more?T('elements.make_others'):T('elements.make_photo')}</button><span class="dv"></span>`:''}<button data-a="pick">${IC.image}${has?T('elements.change_image'):T('elements.use_image')}</button></div>`;
   if(why)h+=`<span class="hint mu">${esc(why)}</span>`;
   if(NOIMG()&&!(place&&v))h+=`<span class="hint">${esc(NOIMG_SAY())}</span>`;
-  if(place&&v)h+=`<span class="hint mu">${T('elements.place_view_how')}</span>`;
+  if(place&&v)h+=`<span class="hint mu">${T('elements.angle_from_your_image')}</span>`;
   if(!place&&!v&&!more)h+=`<span class="hint mu">${T('elements.without_a_picture_it_may_come')}</span>`;
  }
  if(e.portrait_error&&!job&&!NOIMG())h+=`<span class="err">${esc(e.portrait_error_code==='no_image_model'?NOIMG_SAY():(place?T('elements.place_picture_failed'):T('elements.the_portrait_failed'))+e.portrait_error)}</span>`;
  if(pend)h+=`<span class="hint">${T('elements.new_picture_kept_when_you_save')}</span>`;
  return h}
+
+/* A place's view made from its main picture by the "angles" package: "+ View" opens a
+   menu (made from the main picture, or an image of the user's), the first opens a form
+   (AF) shown with a pending pill that takes the name, and two pictures are made to pick
+   from. The view is saved on the server when they are asked for. */
+const SEG={turn:['none','left','right','opposite'],height:['eye','high','low'],distance:['same','closer','farther']};
+function angleWords(){return {
+ turn:{none:T('elements.angle_t_none'),left:T('elements.angle_t_left'),right:T('elements.angle_t_right'),opposite:T('elements.angle_t_opposite')},
+ height:{eye:T('elements.angle_h_eye'),high:T('elements.angle_h_high'),low:T('elements.angle_h_low')},
+ distance:{same:T('elements.angle_d_same'),closer:T('elements.angle_d_closer'),farther:T('elements.angle_d_farther')},
+ title:{turn:T('elements.angle_direction'),height:T('elements.angle_height'),distance:T('elements.angle_distance')}}}
+const angAt=e=>!!(AF&&e&&AF.entry===e.id);
+const angChange=f=>!!(f.part.trim()||f.turn!=='none'||f.height!=='eye'||f.distance!=='same');
+/* the name from the choices: "From the left, from above" */
+function angName(f){const w=angleWords(),p=[];if(f.turn!=='none')p.push(w.turn[f.turn]);if(f.height!=='eye')p.push(w.height[f.height]);if(f.distance!=='same')p.push(w.distance[f.distance]);
+ return p.map((x,i)=>i?x.charAt(0).toLocaleLowerCase(LANG)+x.slice(1):x).join(', ')}
+function uniqueName(e,nm){const used=new Set(liveVars(e).map(k=>fold(shown(e,k))));used.add(fold(T('elements.place_main_view')));
+ if(!used.has(fold(nm)))return nm;let i=2;while(used.has(fold(nm+' '+i)))i++;return nm+' '+i}
+function angNameNow(e){const typed=AF.name.trim();if(typed)return typed;const a=AF.part.trim()?'':angName(AF);if(a)return uniqueName(e,a);
+ const used=new Set(liveVars(e).map(k=>fold(shown(e,k))));let n=2;while(used.has(fold(T('elements.place_view_n',{n}))))n++;return T('elements.place_view_n',{n})}
+/* why a view cannot be made from the main picture now, or '' */
+function angWhy(e){const a=MODELS&&MODELS.angles;
+ if(!e.photo)return T('elements.angle_no_main');
+ if(DR[e.id]&&DR[e.id].pic)return T('elements.angle_save_main');
+ if(e.job)return T('elements.pictures_are_waiting_already_wait_for');
+ if(MODELS&&!a)return T('elements.angle_no_pkg_short');
+ if(a&&a.ready===false)return a.volume_gb?T('elements.angle_no_pkg',{gb:a.volume_gb}):T('elements.angle_no_pkg_short');
+ return ''}
+const angNeed=()=>!!(MODELS&&MODELS.angles&&MODELS.angles.ready!==true);
+function angleMenu(e){const why=angWhy(e);
+ return `<span class="mw am"><button class="add" data-a="anglemenu" aria-expanded="${AM}" aria-haspopup="menu">${IC.plus}${T('elements.place_view')}</button>${AM?`<div class="mn am-m" role="menu"><button role="menuitem" data-a="angleform" tabindex="-1"${why?' aria-disabled="true" class="off" aria-describedby="am-why"':''}>${T('elements.angle_from_main')}</button>${why?`<small id="am-why">${esc(why)}</small>`:''}<button role="menuitem" data-a="addvar" tabindex="-1">${T('elements.angle_from_image')}</button></div>`:''}</span>`}
+function anglePill(e){const pic=(photoStyle(e,'base')||{}).s||'',nm=angNameNow(e);
+ if(AF.pe)return `<span class="pw on"><span class="pe"><i style="${pic}"></i><input id="af-pname" value="${esc(AF.name)}" placeholder="${esc(nm)}" autocomplete="off" maxlength="60" aria-label="${T('elements.place_view_name')}"></span></span>`;
+ return `<span class="pw on"><button aria-pressed="true" data-a="afpname" aria-label="${esc(T('elements.angle_pending',{name:nm})+'. '+T('elements.click_to_rename'))}" title="${T('elements.click_to_rename')}"><i style="${pic}"></i><span class="pn-t">${esc(nm)}</span></button></span>`}
+function angleSeg(k,lock){const w=angleWords();
+ return `<div class="af-g"><span class="l2" id="af-${k}">${w.title[k]}</span><div class="seg${SEG[k].length>3?' four':''}" role="radiogroup" aria-labelledby="af-${k}"${lock?' aria-describedby="af-lock"':''}>${SEG[k].map(o=>{const on=AF[k]===o,off=lock&&!on;return `<button role="radio" data-af="${k}:${o}" aria-checked="${on}" tabindex="${on?0:-1}"${off?' aria-disabled="true" class="off"':''}>${w[k][o]}</button>`}).join('')}</div>${lock?`<span class="hint mu" id="af-lock">${T('elements.angle_part_faces')}</span>`:''}</div>`}
+function angleForm(e){const ok=angChange(AF),lock=!!AF.part.trim();
+ return `<div class="af" role="group" aria-labelledby="af-t"><div class="af-h"><b id="af-t">${T('elements.angle_new')}</b><span class="mu">${T('elements.angle_of_main')}</span></div>
+ <div class="af-src"><div class="pic wide" style="${(photoStyle(e,'base')||{}).s||''}"></div></div>
+ <div class="af-g"><label class="l2" for="af-part">${T('elements.angle_part')} <span class="mu">${T('elements.optional')}</span></label><input id="af-part" class="t" maxlength="200" autocomplete="off" placeholder="${esc(T('elements.angle_part_eg'))}" value="${esc(AF.part)}"></div>
+ ${angleSeg('turn',lock)}${angleSeg('height')}${angleSeg('distance')}
+ <span class="hint mu af-n" id="af-n" aria-live="polite">${ok?'':T('elements.angle_nothing')}</span>${ERR?`<span class="err">${esc(ERR)}</span>`:''}
+ <div class="row"><button class="b1" data-a="anglego"${ok&&!BUSY?'':' aria-disabled="true" aria-describedby="af-n"'}>${T('elements.angle_make_2')}</button><button class="b2" data-a="angleclose">${T('elements.cancel')}</button></div></div>`}
+/* under the picture of a view made from the main picture */
+function angleActions(e,v){
+ const d=DR[e.id],x=varOf(e,v),a=x&&x.angle,job=e.job&&e.job.variant===v?e.job:null;
+ const cands=(e.candidates||[]).filter(c=>c.variant===v),pend=d&&d.v[v]&&d.v[v].pic,cur=pend?pend.generation_id:x&&x.photo_gen;
+ let h='';
+ if(cands.length>1||job||cands.length&&!x.photo)h+=`<div class="vs wide">${cands.map(c=>`<button style="${bg(c.url)}" aria-pressed="${c.generation_id===cur}" data-cand="${esc(c.generation_id)}" aria-label="${T('elements.use_as_the_picture')}" title="${T('elements.use_as_the_picture')}"></button>`).join('')}${job?Array.from({length:Math.min(job.left,2)},()=>`<button class="wait" disabled aria-label="${T('elements.making')}"></button>`).join(''):''}</div>`;
+ if(job){const nb='<b>'+esc(shown(e,v))+'</b>';return h+`<div class="row"><span class="prog" role="status">${T('elements.angle_making',{name:nb})}</span><button class="lk" data-a="cancel">${T('elements.cancel')}</button></div>`}
+ if(!a)return h;
+ const has=!!(x.photo||pend),why=angWhy(e);
+ if(pend&&!x.photo&&cands.length>1)h+=`<span class="hint mu">${T('elements.angle_invented')}</span>`;
+ else if(x.photo&&!pend&&a.stale)h+=`<span class="hint">${T('elements.angle_stale')}</span>`;
+ else if(x.photo&&!pend&&a.made_here)h+=`<span class="hint mu">${T('elements.angle_made_from')}</span>`;
+ h+=`<div class="acts"><button data-a="angleagain"${why?' disabled':''}>${IC.redo}${!has&&!cands.length?T('elements.angle_make'):a.stale&&!pend?T('elements.angle_redo'):T('elements.make_others')}</button><span class="dv"></span><button data-a="pick">${IC.image}${has?T('elements.change_image'):T('elements.use_image')}</button></div>`;
+ if(why)h+=`<span class="hint mu">${esc(why)}</span>`;
+ if(e.portrait_error)h+=`<span class="err">${esc(e.portrait_error_code==='no_angles'?T('elements.angle_no_pkg_short'):T('elements.place_picture_failed')+e.portrait_error)}</span>`;
+ if(pend)h+=`<span class="hint">${T('elements.new_picture_kept_when_you_save')}</span>`;
+ return h}
+async function makeAngle(e){
+ const f={turn:AF.turn,height:AF.height,distance:AF.distance,part:AF.part.trim()},nm=uniqueName(e,angNameNow(e)),d=DR[e.id];
+ const key=keyFor(nm,new Set((e.variants||[]).map(x=>x.key).concat(d?Object.keys(d.v):[])));
+ const r=await call({action:'angle',id:e.id,variant:key,text:nm,angle:f});
+ if(!r.ok){ERR=told(r.err);rerender();return}
+ // the page made this view itself: a save of what the user changed before is no clash
+ if(DR[e.id]){const d=DR[e.id],f='variant:'+key;d.keep.push(f);(d.ours=d.ours||{})[f]=r.ok.entry?r.ok.entry.version:0}
+ AF=null;ERR='';if(r.ok.entry)mergeEntry(r.ok.entry);vsel=key;PE=null;rerender();
+ app.querySelector(`[data-vs="${CSS.escape(key)}"]`)?.focus({preventScroll:true})}
+/* the first picture made of a new view stands as its picture until the user picks */
+function angleFirst(){
+ for(const x of SV.entries)for(const v of x.variants||[]){
+  if(!v.angle||v.photo)continue;const id=x.id+':'+v.key;if(AUTO.has(id))continue;
+  const c=(x.candidates||[]).find(c=>c.variant===v.key);if(!c)continue;AUTO.add(id);try{sessionStorage.setItem('arthouse-auto',JSON.stringify([...AUTO].slice(-200)))}catch(_){}
+  const d=draftOf(x);if(d.v[v.key]===null||d.v[v.key]&&d.v[v.key].pic)continue;
+  d.v[v.key]={...(d.v[v.key]||{}),pic:{generation_id:c.generation_id,url:c.url,rect:null}}}}
+function angleInput(t){const e=ent(AF.entry);if(!e)return;
+ if(t.id==='af-part'){const was=!!AF.part.trim();AF.part=t.value;const now=!!AF.part.trim();
+  // a part of the place: the camera faces it, closer; cleared, the choices come back
+  if(now&&!was){AF.prev={turn:AF.turn,distance:AF.distance};AF.turn='none';if(AF.distance==='same')AF.distance='closer'}
+  if(!now&&was&&AF.prev){AF.turn=AF.prev.turn;AF.distance=AF.prev.distance;AF.prev=null}
+  if(now!==was)for(const [k,l] of [['turn',now],['distance',false]]){const g=app.querySelector(`.af [data-af^="${k}:"]`)?.closest('.af-g');if(g)g.outerHTML=angleSeg(k,l)}
+  const pb=app.querySelector('[data-a=afpname]');if(pb){const nm=angNameNow(e);pb.querySelector('.pn-t').textContent=nm;pb.setAttribute('aria-label',T('elements.angle_pending',{name:nm})+'. '+T('elements.click_to_rename'))}}
+ else{AF.name=t.value;t.placeholder=angNameNow(e);fitName('af-pname')}
+ const ok=angChange(AF),h=$('af-n'),txt=ok?'':T('elements.angle_nothing');if(h&&h.textContent!==txt)h.textContent=txt;
+ const go=app.querySelector('[data-a=anglego]');if(go){if(ok&&!BUSY){go.removeAttribute('aria-disabled');go.removeAttribute('aria-describedby')}else{go.setAttribute('aria-disabled','true');go.setAttribute('aria-describedby','af-n')}}}
+function angleClick(ev){
+ const b=ev.target.closest('button');KB=ev.detail===0;
+ if(AM&&!(b&&['anglemenu','angleform'].includes(b.dataset.a))){AM=false;if(!b){rerender();return true}}
+ if(!b)return false;
+ if(AF&&(b.dataset.vs||b.dataset.id||b.id==='new'||b.dataset.a==='back')){AF=null;ERR=''}
+ if(b.dataset.af){if(AF&&!b.classList.contains('off')){const [k,o]=b.dataset.af.split(':');AF[k]=o;rerender();if(KB)app.querySelector(`[data-af="${k}:${o}"]`)?.focus({preventScroll:true})}return true}
+ const e=sel&&sel!=='new'?ent(sel):null,a=b.dataset.a;
+ switch(a){
+  case 'anglemenu':AM=!AM;rerender();if(AM)app.querySelector('.am-m [role=menuitem]:not(.off)')?.focus();return true;
+  case 'angleform':if(e&&!b.classList.contains('off')){AM=false;ERR='';PE=null;AF={entry:e.id,part:'',name:'',pe:false,turn:'left',height:'eye',distance:'same',prev:null};rerender();if(KB)app.querySelector('.af [aria-checked=true]')?.focus()}return true;
+  case 'afpname':if(AF){AF.pe=true;AF.before=AF.name;rerender();$('af-pname')?.focus()}return true;
+  case 'angleclose':AF=null;ERR='';rerender();if(KB)app.querySelector('[data-a=anglemenu]')?.focus();return true;
+  case 'anglego':if(e&&AF&&!BUSY&&b.getAttribute('aria-disabled')!=='true')makeAngle(e);return true;
+  case 'angleagain':if(e&&!b.disabled&&vsel!=='base')pictures(e,{action:'angle',variant:vsel});return true}
+ return false}
+function angleKey(ev){
+ const t=ev.target;
+ if(t.id==='af-pname'&&AF&&(ev.key==='Enter'||ev.key==='Escape')){ev.preventDefault();ev.stopPropagation();if(ev.key==='Escape')AF.name=AF.before||'';AF.pe=false;rerender();app.querySelector('[data-a=afpname]')?.focus();return}
+ if(ev.key==='Escape'&&(AM||AF)){ev.preventDefault();ev.stopPropagation();if(AM)AM=false;else{AF=null;ERR=''}rerender();app.querySelector('[data-a=anglemenu]')?.focus();return}
+ if(AM&&t.closest&&t.closest('.am-m')&&['ArrowDown','ArrowUp','Home','End'].includes(ev.key)){ev.preventDefault();const it=[...app.querySelectorAll('.am-m [role=menuitem]')];let i=it.indexOf(t);
+  i=ev.key==='Home'?0:ev.key==='End'?it.length-1:(i+(ev.key==='ArrowDown'?1:-1)+it.length)%it.length;it[i].focus();return}
+ if(AF&&t.dataset&&t.dataset.af&&['ArrowRight','ArrowLeft','ArrowDown','ArrowUp'].includes(ev.key)){ev.preventDefault();const [k,v]=t.dataset.af.split(':'),o=k==='turn'&&AF.part.trim()?['none']:SEG[k];let i=o.indexOf(v);
+  i=(i+(ev.key==='ArrowRight'||ev.key==='ArrowDown'?1:-1)+o.length)%o.length;AF[k]=o[i];rerender();app.querySelector(`[data-af="${k}:${o[i]}"]`)?.focus()}}
 function words(e,v){const o={traits:val(e,'traits'),look:val(e,'look')};if(v)o.variant_look=vval(e,v,'look');return o}
 /* a try: the entry in a scene the user writes, with what is on screen */
 function tryBox(e){
@@ -555,7 +694,9 @@ async function readView(force){
   if(!j||j.error){LOADERR=(j&&j.error)||'';throw new Error(LOADERR)}
   if(seq!==SEQ||BUSY)return;   /* a save went out meanwhile: its answer is newer */
   for(const id of Object.keys(DR)){const x=j.entries.find(e=>e.id===id);if(!x||!changed(x))delete DR[id]}
-  const before=JSON.stringify(SV);SV=j;LOADED=true;LOADERR='';
+  for(const [id,d] of Object.entries(DR))for(const [f,v] of Object.entries(d.ours||{})){const x=j.entries.find(e=>e.id===id);
+   if(x&&((x.field_versions||{})[f]||0)>v){d.keep=d.keep.filter(k=>k!==f);delete d.ours[f]}}   /* changed in the chat since: a clash again */
+  const before=JSON.stringify(SV);SV=j;LOADED=true;LOADERR='';angleFirst();
   if(sel&&sel!=='new'&&!ent(sel)&&!BUSY)sel=null;
   if(!sel&&!wide())app.dataset.view='list';
   if(!sel&&SV.entries[0]&&wide())sel=SV.entries[0].id;
@@ -575,6 +716,9 @@ const CODES={no_image_model:()=>NOIMG_SAY(),name_taken:()=>T('elements.there_is_
  cut_too_small:()=>T('elements.the_part_marked_is_too_small'),
  needs_words:()=>T('elements.place_describe_to_make'),
  view_from_an_image:()=>T('elements.place_view_how'),
+ no_main_picture:()=>T('elements.angle_no_main'),
+ angle_unchanged:()=>T('elements.angle_nothing'),
+ no_angles:()=>T('elements.angle_no_pkg_short'),
  name_too_long_for_scene:()=>T('elements.with_that_name_a_scene_block'),
  model_recipe:()=>T('elements.model_values'),
  model_file:j=>T('elements.model_not_usable')+(j.error||'')};
@@ -602,7 +746,7 @@ function payload(e){
  if(d.pic)out.picture={generation_id:d.pic.generation_id,rect:d.pic.rect};
  return out}
 function keyFor(name,taken){/* a new look's key, what prompts write after the colon */
- let k=slug(name)||'look';if(!/^[a-z0-9]/.test(k))k='look-'+k;k=k.slice(0,26);let key=k,i=2;while(taken.has(key))key=`${k}-${i++}`;taken.add(key);return key}
+ let k=slug(name)||'look';if(!/^[a-z0-9]/.test(k))k='look-'+k;k=k.slice(0,26).replace(/-+$/,'');let key=k,i=2;while(taken.has(key))key=`${k}-${i++}`;taken.add(key);return key}
 async function save(e){
  const r=await call(payload(e));
  if(r.ok){const k=vsel;delete DR[e.id];mergeEntry(r.ok.entry);vsel=k!=='base'&&!varOf(r.ok.entry,k)?'base':k;rerender();
@@ -662,19 +806,24 @@ function toast(msg,undoFn){
  toastT=setTimeout(()=>{t.remove();undo=null},undoFn?9000:5200)}
 function rerender(){
  const a=document.activeElement,id=a&&a.id,pos=a&&a.selectionStart,end=a&&a.selectionEnd;
+ const ds=a&&a!==document.body&&!id&&app.contains(a)?['a','vs','af','cand','id'].find(k=>a.dataset[k]):null,dsv=ds&&a.dataset[ds];
  const t=app.querySelector('.toast');render();if(t)app.appendChild(t);
  if(id){const n=$(id);if(n&&n!==document.activeElement){n.focus({preventScroll:true});try{n.setSelectionRange(pos,end)}catch(_){}}}
- cropInit();dropInit();fitName()}
+ else if(ds&&document.activeElement===document.body){const k=ds.replace(/[A-Z]/g,c=>'-'+c.toLowerCase());app.querySelector(`[data-${k}="${CSS.escape(dsv)}"]`)?.focus({preventScroll:true})}
+ cropInit();dropInit();fitName();fitName('af-pname');
+ const m=app.querySelector('.am-m');if(m){const pn=app.querySelector('.pn')||app,r=m.getBoundingClientRect(),lim=Math.min(pn.getBoundingClientRect().right,document.documentElement.clientWidth)-8;if(r.right>lim)m.classList.add('end');
+  const l=m.getBoundingClientRect().left,low=Math.max(8,(app.querySelector('.pn')||app).getBoundingClientRect().left+8);if(l<low){m.classList.remove('end');m.style.left=(low-m.parentElement.getBoundingClientRect().left)+'px'}}}
 function dropInit(){const z=$('drop');if(!z)return;
  z.ondragover=ev=>{ev.preventDefault();z.classList.add('on')};z.ondragleave=()=>z.classList.remove('on');
  z.ondrop=ev=>{ev.preventDefault();z.classList.remove('on');upload(ev.dataTransfer.files[0])};
  const f=$('file');if(f)f.onchange=()=>upload(f.files[0])}
-function go(id){TRY='';PE=null;ZOOM=null;LM=false;clearTimeout(toastT);app.querySelector('.toast')?.remove();undo=null;sel=id;PK=null;vsel='base';adv=false;menu=false;ERR='';app.dataset.view='pane';
+function go(id){TRY='';PE=null;AF=null;AM=false;ZOOM=null;LM=false;clearTimeout(toastT);app.querySelector('.toast')?.remove();undo=null;sel=id;PK=null;vsel='base';adv=false;menu=false;ERR='';app.dataset.view='pane';
  if(id==='new'&&!NEW)NEW={kind:'character',name:'',traits:'',look:'',pic:null};
  if(id!=='new'){const e=ent(id);if(e&&DR[id]&&!changed(e))delete DR[id]}
  rerender()}
 
 app.addEventListener('click',ev=>{
+ if(angleClick(ev))return;
  const b=ev.target.closest('button');
  if(menu&&!(b&&b.dataset.a==='menu')){menu=false;if(!b)rerender()}
  if(!b||b.disabled)return;
@@ -722,7 +871,10 @@ app.addEventListener('click',ev=>{
   case 'create':create();break;
   case 'portrait':if(e){const v=vsel!=='base'?vsel:null;pictures(e,{action:'portrait',portraits:v?1:2,variant:v,draft:words(e,v)})}break;
   case 'redo':if(e&&PK&&PK.src){const v=vsel!=='base'?vsel:null,pic={generation_id:PK.src.generation_id,rect:PK.crop?cutOf():null};PK=null;pictures(e,{action:'portrait',portraits:v?1:2,variant:v,draft:words(e,v),picture:pic})}break;
-  case 'cancel':if(e)pictures(e,{action:'cancel'}).then(ok=>ok&&toast(T('elements.the_rest_was_cancelled')));break;
+  case 'cancel':if(e){const k=e.job&&e.job.variant,x=k&&varOf(e,k);pictures(e,{action:'cancel'}).then(ok=>{if(!ok)return;
+   if(!(x&&x.angle)){toast(T('elements.the_rest_was_cancelled'));return}
+   const now=ent(e.id),y=now&&varOf(now,k),empty=!(y&&y.photo)&&!(now.candidates||[]).some(c=>c.variant===k);
+   toast(empty?T('elements.angle_cancelled_empty'):T('elements.angle_cancelled'));app.querySelector(`[data-vs="${CSS.escape(k)}"]`)?.focus({preventScroll:true})})}break;
   case 'try':if(e)doTry(e);break;
   case 'untry':if(e)pictures(e,{action:'drop_try',try_id:+b.dataset.t});break;
   case 'keeptry':if(e&&ZOOM)pictures(e,{action:'drop_try',try_id:ZOOM.id,keep:true}).then(ok=>ok&&toast(T('elements.kept_in_your_pictures')));break;
@@ -738,6 +890,7 @@ document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&(menu||ZOOM)){men
  if((ev.ctrlKey||ev.metaKey)&&ev.key==='s'){const e=sel&&sel!=='new'?ent(sel):null;if(e&&canSave(e)){ev.preventDefault();save(e)}}});
 app.addEventListener('input',ev=>{
  const t=ev.target,id=t.id;
+ if(AF&&(id==='af-part'||id==='af-pname')){angleInput(t);return}
  if(id.startsWith('n-')){NEW[id.slice(2)]=t.value;ERR='';rerenderSoft();return}
  if(id==='f-try'){TRY=t.value;rerenderSoft();return}
  if(t.dataset.loraW){const e=ent(sel);if(!e)return;const pk=pkgOf(e),n=t.dataset.loraW,w=+t.value;const d=draftOf(e);d.f.loras=(val(e,'loras')||[]).map(l=>l.package===pk&&l.name===n?{...l,strength:w}:{...l});rerenderSoft();return}
@@ -752,7 +905,10 @@ app.addEventListener('input',ev=>{
 });
 let soft=null;
 function rerenderSoft(){clearTimeout(soft);soft=setTimeout(rerender,250)}
-app.addEventListener('focusout',ev=>{if(ev.target.id==='f-vname')setTimeout(()=>{if(PE&&document.activeElement?.id!=='f-vname'){PE=null;rerender()}},120)});
+app.addEventListener('focusout',ev=>{if(ev.target.id==='f-vname')setTimeout(()=>{if(PE&&document.activeElement?.id!=='f-vname'){PE=null;rerender()}},120);
+ if(ev.target.id==='af-pname')setTimeout(()=>{if(AF&&AF.pe&&document.activeElement?.id!=='af-pname'){AF.pe=false;rerender()}},120)});
+app.addEventListener('keydown',angleKey,true);
+app.addEventListener('focusout',ev=>{if(AM&&ev.target.closest&&ev.target.closest('.am')&&ev.relatedTarget&&!ev.relatedTarget.closest('.am')){AM=false;rerender()}});
 
 /* the host: MCP Apps over postMessage */
 const host=(()=>{
@@ -783,7 +939,7 @@ host.on('ui/notifications/host-context-changed',p=>{if(p.theme)document.document
  await readView();if(OPENED&&ent(OPENED))go(OPENED);
  loadModels();
  // Quick while pictures are being made, slower otherwise (each read sends every entry).
- let tick=0;setInterval(()=>{tick++;const making=SV&&SV.entries.some(x=>x.job||(x.tries||[]).some(t=>t.status==='waiting'));if(!document.hidden&&host.resources&&!BUSY&&(making||tick%4===0))readView();if(NOIMG()&&Date.now()-MODELS_AT>60000)loadModels()},2500)})();
+ let tick=0;setInterval(()=>{tick++;const making=SV&&SV.entries.some(x=>x.job||(x.tries||[]).some(t=>t.status==='waiting'));if(!document.hidden&&host.resources&&!BUSY&&(making||tick%4===0))readView();if((NOIMG()||angNeed())&&Date.now()-MODELS_AT>60000)loadModels()},2500)})();
 new ResizeObserver(()=>{const r=document.documentElement.getBoundingClientRect();host.notify('ui/notifications/size-changed',{width:Math.ceil(r.width),height:Math.ceil(r.height)})}).observe(document.documentElement);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)readView()});
 /* the chat's language (see useLang) */
