@@ -38,6 +38,19 @@
       "shift": 3.1
     }
   },
+  "30": {
+    "class_type": "ModelAttentionBackend",
+    "inputs": {
+      "model": [
+        "4",
+        0
+      ],
+      "attention": "pytorch attention"
+    },
+    "_meta": {
+      "title": "Plain attention: Qwen Image Edit draws black with SageAttention"
+    }
+  },
   "6": {
     "class_type": "CLIPLoader",
     "inputs": {
@@ -153,7 +166,7 @@
     "class_type": "KSampler",
     "inputs": {
       "model": [
-        "4",
+        "30",
         0
       ],
       "positive": [
