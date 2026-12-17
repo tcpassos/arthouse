@@ -135,6 +135,9 @@ timeline:
   size_default: 0.9
   size_allowed: [0.5, 0.9, 1.5]
   audio: true
+  # image_to_video, 10 s at 0.9 MP with sound, the model already loaded: about 203 s on
+  # an A40 (17/12/2026); 5 s took 141 to 186 s. With the loading, as above, 4 to 5 min.
+  draft_minutes: 4
 
 # No negative prompt in any of them: the distilled model runs at cfg 1, where the
 # guider skips it.

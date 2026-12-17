@@ -748,13 +748,16 @@ async def _video_lines() -> list[str]:
     ready on this machine. Empty when there is none."""
     states = await _workflow_states()
     lines = []
+    makers = 0  # ready packages that make clips (not the tools that cut, join, improve)
     for name, pkg in packages().items():
         ready = [w for w in pkg.workflows() if states is None or not states[f"{name}.{w}"]]
         if ready:
             line = (f"- `{name}`: {pkg.description or pkg.title or name} "
                     f'Read `get_guide(package="{name}")` before using it.')
             if pkg.timeline:
-                line += " It makes scenes of several clips (`plan_scene`)."
+                line += (" It makes scenes of several clips (`plan_scene`). "
+                         + _video_facts(pkg, ready))
+                makers += 1
             others = [w for w in pkg.workflows() if w not in ready
                       and states is not None and _lacks_package_files(pkg, states[f"{name}.{w}"])]
             if others and _install_unavailable() is None and not _installing(pkg):
@@ -775,7 +778,49 @@ async def _video_lines() -> list[str]:
         return absent and ["", "## Video", *absent[1:]]
     return ["", "## Video", "These make video, with `run_workflow`:", *lines,
             *(["ComfyUI did not answer, so they may not be ready."] if states is None else []),
+            *(VIDEO_CHOICE if makers > 1 else []),
             *absent, *_recent_scene_lines()]
+
+
+#: How the chat chooses among the packages that make clips, shown when there are two
+#: or more. The facts each one is chosen by are on its line (`_video_facts`).
+VIDEO_CHOICE = [
+    "", "Choose the video model by the first of these that decides:",
+    "1. The model the user named.",
+    ("2. Going on from a video or a scene: its model (each continues only videos at "
+     "its own fps). A video the user brought: the model at its fps; at neither, none "
+     "can continue it: say so, and go on from its last frame as a new clip."),
+    ("3. What the request needs that only one can do: sound, speech or music; no "
+     "picture to start from; a loop or a clip between two images longer than the "
+     "other's longest call; a LoRA made for it. A longer shot alone is not one of "
+     "these: a scene joins several calls. A model that always makes sound is not ruled "
+     "out by a silent request: its prompt then says \"silence\"."),
+    ("4. Still even: the one used in this conversation; else ask in one line, giving "
+     "each its facts from the lines above (sound, longest call, time)."),
+    ("Say which you used. A scene keeps the model it was planned with (`model` of "
+     "plan_scene). Times are for a 48 GB card."),
+]
+
+
+def _video_facts(pkg: ModelPackage, ready: list[str]) -> str:
+    """What a package that makes clips is chosen by, from its timeline and the
+    workflows that are ready here: what cannot run is not offered."""
+    tl = pkg.timeline
+    assert tl is not None
+    can = set(ready)
+    facts = ["Sound: always (write \"silence\" in the prompt for none)." if tl.audio
+             else "Sound: none.",
+             f"Up to {_number(tl.max_seconds)} s a call, {_number(tl.fps)} fps."]
+    if tl.ops.text in can:
+        facts.append("Also from a prompt alone.")
+    if tl.ops.loop not in can:
+        facts.append("No loop here.")
+    if tl.ops.image_end not in can:
+        facts.append("No clip between two images here.")
+    if tl.draft_minutes is not None and tl.ops.image in can:
+        facts.append(f"A draft clip of {_number(tl.max_seconds)} s from an image: about "
+                     f"{_number(tl.draft_minutes)} min.")
+    return " ".join(facts)
 
 
 def _recent_scene_lines(found: list[Any] | None = None) -> list[str]:
