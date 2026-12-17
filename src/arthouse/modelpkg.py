@@ -631,6 +631,10 @@ class Timeline(BaseModel):
     #: The longest block an operation makes in a scene, where it is less than what
     #: the operation takes (lengths not yet measured in a scene's use of it).
     op_max_seconds: dict[str, float] = Field(default_factory=dict)
+    #: Minutes one draft clip of `max_seconds` from an image (the `image` operation, at
+    #: the draft's size and pace) took on a 48 GB card (A40), the model's loading included: what `get_guide` tells the chat when it chooses among video
+    #: models. Absent: not measured.
+    draft_minutes: float | None = Field(default=None, gt=0)
 
     @property
     def end_frame(self) -> bool:

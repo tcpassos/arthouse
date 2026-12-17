@@ -32,8 +32,9 @@ character for the video model: it goes on the image model. A LoRA the user bring
 the video model goes on it as "Other files for the model" says.
 
 ## Before the first clip
-1. Call `get_guide`. Its "Video" part lists the packages that can make video here.
-   When there is none, say that this machine has no video model and stop. When it
+1. Call `get_guide`. Its "Video" part lists the packages that can make video here,
+   and with more than one, the order to choose by: follow it. When there is none, say
+   that this machine has no video model and stop. When it
    says a package or a workflow is not ready and names `install_package`, follow
    "Missing files" below.
 2. Call `get_guide` with that `package`. It gives the workflows, what each one
