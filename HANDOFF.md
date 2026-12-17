@@ -1,6 +1,6 @@
 # arthouse — passagem de bastão
 
-Estado em 17 de dezembro de 2026 (versão 0.16.0). Este arquivo resume o projeto, o que foi feito, o que
+Estado em 17 de dezembro de 2026 (versão 0.17.0). Este arquivo resume o projeto, o que foi feito, o que
 falta e o que é preciso para continuar em outra máquina ou em outra sessão.
 
 ## 1. O que é
@@ -43,10 +43,10 @@ a fonte das regras de pose e de roupa.
 
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
-| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.16.0`; o motor |
+| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.17.0`; o motor |
 | mcp-danbooru-characters | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru-characters | `master`; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
-| comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge (privado) | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.16.0`) |
+| comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge (privado) | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.17.0`) |
 | comfyui-docker | `C:\dev\comfyui-docker` | github.com/tcpassos/comfyui-docker | `master`; a imagem base e, em `chat/`, a imagem do chat |
 | comfyforge-plugin | — | github.com/tcpassos/comfyforge-plugin (público) | plugin de agente que sobe um pod com os pacotes escolhidos de `models/index.json`; `DEFAULT_REF` em `catalog.mjs` |
 | mcp-canvas | `C:\dev\mcp-canvas` | github.com/tcpassos/mcp-canvas | a página de pintar e desenhar no chat; o arthouse a fixa por commit no `pyproject.toml` |
@@ -61,7 +61,7 @@ mudaram) e o template do chat no Runpod.
 ### Estrutura do arthouse
 
 ```
-.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.16.0)
+.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.17.0)
 .mcp.json                                      registra o arthouse, o mcp-danbooru, o civitai e o huggingface
 skills/generate-image/SKILL.md                 ciclo: pedido, ficha da cena, prompt, render, correção
 skills/generate-video/SKILL.md                 vídeo a partir de uma imagem, clipe por clipe
@@ -69,7 +69,8 @@ skills/setup-environment/                      SKILL.md, local.md, troubleshooti
 skills/civitai/, skills/huggingface/           busca de LoRAs e modelos pelos servidores MCP dos sites
 models/anima/                                  model.yaml, guide.md, generate.json, comfyforge.json
 models/krea2/                                  o mesmo, mais comfyforge.turbo_nvfp4.json (a outra variante)
-models/wan22/, models/video/                   pacotes só de workflows (`operations:`), rodados por `run_workflow`
+models/wan22/, models/ltx25/, models/video/    pacotes só de workflows (`operations:`), rodados por `run_workflow`
+models/angles/                                 ferramenta de imagem (outro ângulo do lugar), também por `run_workflow`
 models/index.json                              catálogo dos pacotes, gerado por `python -m arthouse.catalog`
 src/arthouse/                                     server.py, http.py, settings.py, modelpkg.py, catalog.py,
                                                connection.py, install.py, choices.py, images.py,
@@ -79,9 +80,9 @@ src/arthouse/                                     server.py, http.py, settings.p
                                                lora_layout.py (LoRA do Anima no 2.9B), comfy_paths.py
 src/arthouse/locales/                             textos das páginas por idioma (en, pt-BR)
 src/arthouse/render/                              slots.py, client.py, generate.py, library.py, edit.py,
-                                               control.py, pnginfo.py, workflow.py
+                                               control.py, pnginfo.py, workflow.py, readtext.py (o que o modelo leu)
 src/arthouse/canvas.py                            máscara, desenho e foto vindos do chat (a página é o mcp-canvas)
-tests/                                         850 testes (`uv run python -m pytest`)
+tests/                                         965 testes (`uv run python -m pytest`)
 data/                                          ignorado pelo git (imagens, datasets, cópias)
 ```
 
@@ -172,11 +173,11 @@ As imagens geradas pelo plugin instalado ficam em
 - **Templates públicos do Runpod**: `9q2fj7ovm4` ("ComfyUI One-Click Deploy", imagem
   `tcpassos/comfyui-cloud:cu130`, volume de 50 GB) e `ga9y5isj3z` ("ComfyUI One-Click
   Deploy with Chat", imagem `tcpassos/comfyui-cloud-chat:0.16.0`, portas 8080 e 8188,
-  `ARTHOUSE_REF=v0.16.0`, `CONFIG_URL` no config do Anima da mesma tag, sem
+  `ARTHOUSE_REF=v0.17.0`, `CONFIG_URL` no config do Anima da mesma tag, sem
   `ARTHOUSE_MODEL`, disco do contêiner de 40 GB e volume de 60 GB). O volume fica em
   60 GB por decisão do Tiago de 13/12; o texto do template avisa que vídeo (`wan22` ou `ltx25`,
   cerca de 40 GB cada) pede um pod com 110 GB, e os dois juntos cerca de 150 GB.
-  Regravado para a 0.16.0 no lançamento (item 71, imagem do chat 0.16.0), sem
+  Regravado para a 0.17.0 no lançamento (item 72; a imagem do chat continua a 0.16.0), sem
   `COMFYUI_TOKEN` nem senha no env. O texto do template está em
   `chat/TEMPLATE_README.md` do `comfyui-docker`; o template inteiro pode ser regravado
   pela API GraphQL do Runpod (`saveTemplate`).
@@ -1234,6 +1235,29 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     mesma base de 14/12. `ARTHOUSE_REF` do site, `DEFAULT_REF` do plugin e o template vão
     para `v0.16.0`. 850 testes. Volta para a 0.15.0 não abre cenas gravadas pela 0.16.0.
     Plano e teste: `release/plano-lancamento-0.16.0.md`, nos arquivos do projeto.
+
+72. **Versão 0.17.0** (17/12/2026). Junta o que entrou desde a 0.16.0: o pacote `angles`
+    (outro ângulo de um lugar a partir da foto principal, Qwen Image Edit 2511 com as LoRAs
+    Lightning e Multiple Angles fixadas por commit e sha256; "+ Vista" na página de
+    Elementos; `run_workflow` devolve imagem; #60, com o guia listando pacotes só de imagem
+    em "Image tools" e não em "Video"); lugar mantido pela foto nos quadros da cena, no
+    Anima pelo controle de linhas (#52) e no Krea 2 pelo controle `character_in_place`, com
+    segunda imagem `$second_image` (#53); página de Elementos redesenhada e nomes
+    repetidos recusados (#52); arquivo de modelo por personagem (`Entry.models`, campo
+    Checkpoint, um arquivo por cena; #55); som na montagem da cena e o LTX 2.5 na timeline,
+    com `motion_lora` opcional (#51); o chat escolhe o modelo de imagem (`choose`, #57) e o
+    de vídeo (fatos da timeline e `draft_minutes`, #59) por regra do servidor; "o que o
+    modelo leu" nas páginas e em `get_generation` (`model_read`, #58, mcp-media 0.5.0);
+    `gated` no model.yaml e aviso da página de termos do LTX-2.5 (#54); textos lidos pelo
+    modelo sempre em inglês (#56); mcp-media 0.4.0 (#50). Sem imagem nova do chat: nada em
+    `chat/` mudou e o arthouse é instalado no boot, então a `comfyui-cloud-chat:0.16.0`
+    roda a 0.17.0. O `provision.sh` do comfyui-docker #21 (resumo de repositório gated no
+    log do boot) fica para a próxima vez que a base `comfyui-cloud` for refeita (é `COPY`
+    da base). `ARTHOUSE_REF` do site, `DEFAULT_REF` do plugin e o template vão para
+    `v0.17.0`; o site ganhou rótulos das operações novas. 965 testes. Volta para a 0.16.0:
+    cena regravada pela 0.17.0 não abre nela; elementos abrem, mas perdem o arquivo de
+    modelo e o ângulo das vistas ao serem regravados. Plano e teste:
+    `release/plano-lancamento-0.17.0.md`, nos arquivos do projeto.
 
 ## 6. O que falta
 
