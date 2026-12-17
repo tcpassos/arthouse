@@ -33,7 +33,9 @@ the video model goes on it as "Other files for the model" says.
 
 ## Before the first clip
 1. Call `get_guide`. Its "Video" part lists the packages that can make video here,
-   and with more than one, the order to choose by: follow it. When there is none, say
+   and with more than one, the order to choose by: follow it. Its "Extras" part lists
+   tools that work on a clip already made (`video`: smoother, larger, cut, joined):
+   they never make a clip, so never pick one as the video model. When there is none, say
    that this machine has no video model and stop. When it
    says a package or a workflow is not ready and names `install_package`, follow
    "Missing files" below.

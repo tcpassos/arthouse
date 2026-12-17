@@ -55,7 +55,9 @@ def test_skills_name_no_model():
     for name in list_packages(MODELS):
         pkg = load_package(MODELS / name)
         if "generate" in pkg.operations or pkg.workflows():
-            words |= {pkg.name, (pkg.title or pkg.name).split()[0]}
+            words.add(pkg.name)
+            if not pkg.works_on:  # an extra's title opens with an ordinary word ("New")
+                words.add((pkg.title or pkg.name).split()[0])
     words -= {"video", "Video"}  # the video tools package; "video" is an ordinary word
     for skill in ("generate-image", "generate-video"):
         text = (ROOT / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")

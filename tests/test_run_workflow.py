@@ -450,22 +450,38 @@ async def test_a_yes_in_words_without_the_question_is_not_taken(paced):
     assert out["status"] == "needs_yes" and paced.graphs == []
 
 
-async def test_a_package_whose_workflows_give_images_is_an_image_tool(comfy, tmp_path):
+async def test_an_image_extra_is_listed_apart_from_the_video_models(comfy, tmp_path):
     root = tmp_path / "models" / "views"
     root.mkdir(parents=True)
     (root / "model.yaml").write_text(MANIFEST.replace("type: video}", "type: image}")
-                                     .replace("name: clips", "name: views"),
+                                     .replace("name: clips", "name: views")
+                                     + "\nworks_on: image\ntitle: Views of a place\n",
                                      encoding="utf-8")
     (root / "guide.md").write_text("# Views guide.", encoding="utf-8")
     (root / "i2v.json").write_text(json.dumps(I2V), encoding="utf-8")
     (root / "smooth.json").write_text(json.dumps(SMOOTH), encoding="utf-8")
     listing = await server.get_guide()
-    video, tools = listing.split("## Video")[1].split("## Image tools")
+    video, tools = listing.split("## Video")[1].split("## Extras")
     assert "`clips`" in video and "`views`" not in video
     assert "`views`" in tools and "`clips`" not in tools
-    assert "they make no video" in tools
-    assert (await server.get_guide(package="views")).startswith("# Tools: views")
+    assert "- `views` (Views of a place, works on images): " in tools
+    assert (await server.get_guide(package="views")).startswith("# Extra: Views of a place")
     assert (await server.get_guide(package="clips")).startswith("# Video: clips")
     for name in ("Loader", "LoadVideo"):
         del comfy.nodes[name]
-    assert "## Image tools" not in await server.get_guide()  # none ready, none to install
+    assert "## Extras" not in await server.get_guide()  # none ready, none to install
+
+
+async def test_an_extra_is_listed_apart_from_the_video_models(comfy, tmp_path):
+    """A package of tools (`works_on`) is never offered as a model that makes clips."""
+    manifest = tmp_path / "models" / "clips" / "model.yaml"
+    manifest.write_text(manifest.read_text(encoding="utf-8")
+                        + "\nworks_on: video\ntitle: Clip finishing\n", encoding="utf-8")
+    listing = await server.get_guide()
+    assert "## Video" not in listing
+    assert ("## Extras\nThese change a picture or video already made, here or brought by "
+            "the person, with `run_workflow`. They are not models to choose.\n"
+            "- `clips` (Clip finishing, works on video): ") in listing
+    assert (await server.get_guide(package="clips")).startswith("# Extra: Clip finishing\n")
+    del comfy.nodes["Loader"], comfy.nodes["LoadVideo"]
+    assert "## Video" not in await server.get_guide()

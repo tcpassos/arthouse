@@ -14,8 +14,9 @@
 # Every choice writes a fixed piece of the prompt by `sets`: no prompt is put
 # together in code. The model reads the prompt in English.
 name: angles
-title: Angles of a place
-description: The same place from another side, from above or below, nearer or farther, from one picture of it.
+title: New angles of a place
+description: See the place in a picture from another side, from above or below, nearer or farther, or one part of it up close.
+works_on: image
 status: tested
 requirements:
   min_vram_gb: 24
