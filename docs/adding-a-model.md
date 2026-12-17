@@ -242,6 +242,10 @@ prompt uses no `$prompt` node: the instruction goes there anyway.
 - `custom_nodes`: for each custom-node repository in `comfyforge.json`, the node types
   it provides, so `check_environment` can say what to install when one is missing.
 - `suggestions`: starter prompts for a chat's empty screen.
+- `gated`: the Hugging Face repositories (`owner/name`) of the package's files that
+  ask each account to accept their terms. Without that the files never download;
+  arthouse, comfyforge and the pod's log then point the person to the repository's
+  page. A test checks that each one is the repository of a file in `comfyforge.json`.
 
 ## Check that it works
 

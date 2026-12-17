@@ -462,3 +462,29 @@ async def test_a_piece_the_host_was_too_busy_for_is_asked_again(shared, monkeypa
         "https://huggingface.co/u/r/resolve/main/style.safetensors"))
     assert report["status"] == "installed", report
     assert host.refused == 3 and (shared / "loras" / "style.safetensors").read_bytes() == body
+
+
+@pytest.mark.parametrize("token, status", [("hf_secret", 403), (None, 401)])
+def test_a_gated_repository_names_the_page_where_its_terms_are_accepted(monkeypatch, token, status):
+    if token:
+        monkeypatch.setenv("HF_TOKEN", token)
+    else:
+        monkeypatch.delenv("HF_TOKEN", raising=False)
+
+    def host(request):
+        return httpx.Response(status, headers={"x-error-code": "GatedRepo"})
+
+    with pytest.raises(install.InstallError) as exc:
+        install.size_of("https://huggingface.co/Owner/Model-1.0/resolve/main/vae/a.safetensors",
+                        transport=httpx.MockTransport(host))
+    message = str(exc.value)
+    assert "https://huggingface.co/Owner/Model-1.0" in message and "accept" in message
+    assert ("Set HF_TOKEN" in message) is (token is None)
+
+
+def test_a_refusal_that_is_not_about_terms_says_nothing_of_them(monkeypatch):
+    monkeypatch.setenv("HF_TOKEN", "hf_secret")
+    with pytest.raises(install.InstallError) as exc:
+        install.size_of("https://huggingface.co/o/r/resolve/main/a.safetensors",
+                        transport=httpx.MockTransport(lambda request: httpx.Response(403)))
+    assert "terms" not in str(exc.value)

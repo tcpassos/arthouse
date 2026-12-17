@@ -18,7 +18,7 @@ import copy
 import json
 import re
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, model_validator
@@ -727,6 +727,11 @@ class ModelPackage(BaseModel):
     #: It lets `check_environment` say what to do about a node that is missing.
     #: Optional: a type named nowhere here is taken to come with ComfyUI.
     custom_nodes: dict[str, list[str]] = Field(default_factory=dict)
+    #: Hugging Face repositories (`owner/name`) of this package's files that ask each
+    #: account to accept their terms before anything downloads (gated). The account of
+    #: HF_TOKEN must have accepted them, or the files never arrive: arthouse and
+    #: comfyforge say so, with the repository's page, where the files are missing.
+    gated: list[Annotated[str, Field(pattern=r"^[\w.-]+/[\w.-]+$")]] = Field(default_factory=list)
 
     # Filled by `load_package`, not by the YAML.
     root: Path = Field(default=Path("."), exclude=True)
