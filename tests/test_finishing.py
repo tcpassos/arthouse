@@ -666,7 +666,9 @@ async def test_get_scene_showing_the_video_is_the_telling(video_pkg):
 
 
 @pytest.mark.asyncio
-async def test_a_missing_anime_upscaler_is_not_told_as_missing(video_pkg, anima_is_anime):
+async def test_a_missing_anime_upscaler_is_not_told_as_missing(video_pkg, anima_is_anime,
+                                                              monkeypatch):
+    monkeypatch.setattr(server, "_lacks_package_files", lambda pkg, lacking: False)
     _, video = await _scene(1)
     want = finishing.wanted(_gen(video), sharper=True)
     assert want["look"] == "anime"
@@ -674,3 +676,9 @@ async def test_a_missing_anime_upscaler_is_not_told_as_missing(video_pkg, anima_
               "video.interpolate": None}
     # SeedVR2 makes it instead (with a note), so nothing is lacking.
     assert await finishing.lacking(_gen(video), want, states) is None
+    # A package from before it (no such workflow): SeedVR2 is what is checked.
+    assert await finishing.lacking(_gen(video), want, {"video.interpolate": None,
+                                                       "video.upscale": None}) is None
+    short = await finishing.lacking(_gen(video), want, {"video.interpolate": None,
+                                                        "video.upscale": {"missing": ["y"]}})
+    assert short is not None and "sharper picture" in short["error"]

@@ -1219,7 +1219,9 @@ async def scene_edit(scene_id: str, version: int | None = None,
             source = _final_source(now)
             short = None
             if source is not None or action != "improve":
-                want = finishing.wanted(source, **q) if source is not None else q
+                look = finishing.scene_look(now)
+                want = finishing.wanted(source, **q, look=look) if source is not None \
+                    else {**q, "look": look}
                 short = await finishing.lacking(source, want)
         except SceneError as exc:
             return _told({"status": "error", "error": str(exc)}, error=True)

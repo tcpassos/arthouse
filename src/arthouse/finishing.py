@@ -316,8 +316,9 @@ async def lacking(source: Generation | None, want: dict[str, bool],
         return None
     ops = _ops(source, want)
     # Without the anime upscaler's file the larger picture is made by SeedVR2 (_upscale).
+    # A package from before the anime upscaler has no such workflow: SeedVR2 too.
     ops = [UPSCALERS[REALISTIC] if op != UPSCALERS[REALISTIC] and op in UPSCALERS.values()
-           and states.get(f"{PKG}.{op}") else op for op in ops]
+           and (f"{PKG}.{op}" not in states or states[f"{PKG}.{op}"]) else op for op in ops]
     short = [op for op in ops if states.get(f"{PKG}.{op}")]
     if not short:
         return None
@@ -802,7 +803,8 @@ async def improve_video(video: str, sharper: bool = False, smoother: bool = Fals
             # and their yes to installing it, in a later message, is the yes to this too.
             _note_question(source, want, ctx)
             short["next"] = (f"{short['next']} Once it is installed, call improve_video "
-                             "again with the same sharper/smoother and, in "
+                             "again with the same sharper/smoother (and `look`, "
+                             "if one was given) and, in "
                              "`user_confirmed`, the user's words that said yes to "
                              "installing: they cover this too.")
         return _told(short, error=True)
