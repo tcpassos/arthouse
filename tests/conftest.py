@@ -19,6 +19,7 @@ def _only_package(request, monkeypatch, tmp_path_factory):
     # the models folder it sets, not from whatever an earlier module left there.
     monkeypatch.setattr(server, "_settings", None)
     monkeypatch.setattr(server, "_packages", None)
+    monkeypatch.setattr(server, "_last_available", None)
     name = getattr(request.module, "ONLY_PACKAGE", None)
     if name is None:
         return

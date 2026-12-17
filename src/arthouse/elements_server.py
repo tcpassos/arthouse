@@ -1144,8 +1144,14 @@ def _summary(result: list[Any]) -> dict[str, Any]:
 def picture_with(scene: Scene) -> dict[str, Any] | None:
     """The image model and size the scene's next picture is made with, for the editor
     to say under its button, without asking ComfyUI: the scene's model, else the first
-    image package (what a first picture would most likely take)."""
+    image package (what a first picture would most likely take). {"none": True} when
+    ComfyUI, last asked, had no image model: the editor offers no picture to draw."""
     known = srv.image_packages()
+    installed = srv.last_available()
+    if installed is not None:
+        known = {n: p for n, p in known.items() if n in installed}
+        if not known:
+            return {"none": True}
     order = [scene.image_model]
     for entry_id in scene.elements:
         try:

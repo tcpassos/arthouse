@@ -608,6 +608,7 @@ def _portraits(data_dir: Path, entry_id: str, variant: str | None, count: int,
         raise ElementError("portraits are for characters")
     if not 1 <= count <= 2:
         raise ElementError("portraits is 1 or 2")
+    _image_model_or_refuse()
     if variant is not None:
         variant = elements_mod.check_variant(variant)
         if variant not in entry.variants:
@@ -623,6 +624,13 @@ def _portraits(data_dir: Path, entry_id: str, variant: str | None, count: int,
               for _ in range(count)])
 
 
+def _image_model_or_refuse() -> None:
+    """Refuse a picture at once when ComfyUI, last asked, had no image model."""
+    if srv.last_available() == []:
+        raise work.WorkRefused("no image model is installed here: install_package adds one "
+                               "(get_guide lists them)", "no_image_model")
+
+
 async def _pictures(data_dir: Path, action: str, entry_id: str, count: int,
                     variant: str | None, text: str | None, draft: dict[str, Any],
                     picture: str | dict[str, Any] | None, try_id: int | None,
@@ -631,6 +639,7 @@ async def _pictures(data_dir: Path, action: str, entry_id: str, count: int,
     if action == "portrait":
         _portraits(data_dir, entry_id, variant, count or 2, draft, picture)
     elif action == "try":
+        _image_model_or_refuse()
         words = " ".join(str(text or "").split())
         if not words:
             raise ElementError("say what the picture shows (`text`)")

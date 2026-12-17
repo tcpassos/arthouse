@@ -254,3 +254,31 @@ def test_a_scene_runs_the_file_use_file_chose(world, monkeypatch):  # noqa: F811
     monkeypatch.setattr(srv, "_profiled", lambda pkg: seen.append(pkg.name) or pkg)
     scene_server._pkg(_scene())
     assert seen == ["wan22"]
+
+
+def test_with_no_image_model_the_editor_offers_none_and_says_what_to_do(world, monkeypatch):  # noqa: F811
+    _, cfg, _ = world
+    from arthouse import server as srv
+    monkeypatch.setattr(srv, "_last_available", [])
+    scene = _scene(Block(id="a", kind="gen", prompt="walks", picture="elements", joined=False))
+    scenes.save(cfg.data_dir, scene)
+    view = scene_server.view(scenes.load(cfg.data_dir, SID), for_page=True)
+    assert view["picture_with"] == {"none": True}
+    out = scene_server._for_agent(scenes.load(cfg.data_dir, SID))
+    said = scene_server._next_step(scenes.load(cfg.data_dir, SID), out)
+    assert "no image model is installed" in said and "install_package" in said
+    # Unknown (ComfyUI not asked yet): the editor names a model as before.
+    monkeypatch.setattr(srv, "_last_available", None)
+    assert scene_server.view(scenes.load(cfg.data_dir, SID), for_page=True)["picture_with"]["model"]
+
+
+def test_a_failed_picture_is_in_the_block_view(world):  # noqa: F811
+    _, cfg, _ = world
+    scenes.save(cfg.data_dir, _scene(Block(id="a", kind="gen", prompt="walks",
+                                           picture="elements", joined=False)))
+    elements_server._pic_errors[(SID, "a")] = "ComfyUI said no"
+    try:
+        view = scene_server.view(scenes.load(cfg.data_dir, SID), for_page=True)
+        assert view["blocks"][0]["picture_error"] == "ComfyUI said no"
+    finally:
+        elements_server._pic_errors.pop((SID, "a"), None)

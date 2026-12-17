@@ -348,16 +348,21 @@ function portraits(e,v){
   h+=`<div class="vs">${cands.map(c=>`<button style="${bg(c.url)}" aria-pressed="${c.generation_id===cur}" data-cand="${esc(c.generation_id)}" aria-label="${Lg('Usar como foto','Use as the picture')}" title="${Lg('Usar como foto','Use as the picture')}"></button>`).join('')}${job?Array.from({length:Math.min(job.left,2)},()=>`<button class="wait" disabled aria-label="${Lg('Fazendo','Making')}"></button>`).join(''):other?'':`<button class="add ic" data-a="portrait" title="${v?Lg('Fazer outro retrato deste visual. Ficam os 6 mais novos e a foto.','Make another portrait of this look. The 6 newest and the picture are kept.'):Lg('Fazer outros 2 retratos. Ficam os 6 mais novos e a foto principal.','Make 2 more portraits. The 6 newest and the main picture are kept.')}" aria-label="${Lg('Fazer outros retratos','Make more portraits')}"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 10a6 6 0 1 1-1.8-4.3"/><path d="M16 3v3.5h-3.5"/></svg></button>`}</div>`;
  }
  if(job)h+=`<div class="row"><span class="prog">${job.waiting_video?Lg('Esperando o vídeo da cena terminar','Waiting for the scene video to finish'):Lg('Fazendo o retrato','Making the portrait')}</span><button class="lk" data-a="cancel">${Lg('Cancelar','Cancel')}</button></div>`;
+ else if(!cands.length&&!other&&NOIMG()){
+  h+=`<span class="hint">${esc(NOIMG_SAY())}</span>`;
+  if(!v&&!has)h+=`<button class="lk" data-a="pick">${Lg('Usar uma imagem','Use a picture')}</button>`;
+ }
  else if(!cands.length&&!other){
   h+=`<button class="${has?'b2':'b1'}" data-a="portrait">${has?Lg('Refazer retrato','Make a new portrait'):Lg('Fazer retrato','Make a portrait')}</button>`;
   if(!v&&!has)h+=`<button class="lk" data-a="pick">${Lg('Usar uma imagem','Use a picture')}</button><span class="hint mu">${Lg('Sem foto, pode sair diferente a cada imagem.','Without a picture it may come out different each time.')}</span>`;
  }
- if(e.portrait_error&&!job)h+=`<span class="err">${esc(Lg('O retrato não saiu: ','The portrait failed: ')+e.portrait_error)}</span>`;
+ if(e.portrait_error&&!job&&!NOIMG())h+=`<span class="err">${esc(e.portrait_error_code==='no_image_model'?NOIMG_SAY():Lg('O retrato não saiu: ','The portrait failed: ')+e.portrait_error)}</span>`;
  if(pend)h+=`<span class="hint">${Lg('Foto nova, entra ao salvar.','New picture, kept when you save.')}</span>`;
  return h}
 function words(e,v){const o={traits:val(e,'traits'),look:val(e,'look')};if(v)o.variant_look=vval(e,v,'look');return o}
 /* a try: the entry in a scene the user writes, with what is on screen */
 function tryBox(e){
+ if(NOIMG()&&!(e.tries||[]).length)return '';
  const tries=e.tries||[],busy=tries.some(t=>t.status==='waiting');
  const ph=e.kind==='character'?Lg(`Ex.: ${e.name} lendo num café`,`E.g. ${e.name} reading in a café`):e.kind==='style'?Lg('Ex.: estação de trem à noite','E.g. a train station at night'):e.kind==='object'?Lg(`Ex.: ${e.name} numa mesa de café`,`E.g. ${e.name} on a café table`):Lg(`Ex.: ${e.name} ao entardecer`,`E.g. ${e.name} at dusk`);
  const tip=Lg('Gera uma imagem com o que está na tela, mesmo sem salvar. Não fica guardada.','Makes a picture with what is on screen, even unsaved. It is not kept.');
@@ -397,7 +402,7 @@ function pickTitle(){
  if(vsel!=='base')return Lg(`Foto do visual ${vval(e,vsel,'name')}`,`Picture of the look ${vval(e,vsel,'name')}`);
  return Lg(`Nova foto de ${e.name}`,`New picture of ${e.name}`)}
 function pickView(){
- return `<div class="solo"><h3 class="ttl">${esc(pickTitle())}</h3>${pickBody()}<div class="row">${PK.stage==='crop'?`<button class="b1" data-a="usecrop">${Lg('Usar o recorte','Use this part')}</button>${sel!=='new'&&ent(sel)&&ent(sel).kind==='character'&&(vsel==='base'||varOf(ent(sel),vsel))?`<button class="b2" data-a="redo" title="${Lg('Gera um busto em fundo simples seguindo a imagem','Makes a bust on a plain background following the picture')}">${Lg('Refazer como busto','Redo as a bust')}</button>`:''}<button class="lk" data-a="pickagain">${Lg('Outra imagem','Another picture')}</button>`:''}<button class="lk" data-a="nopick">${Lg('Cancelar','Cancel')}</button></div></div>`}
+ return `<div class="solo"><h3 class="ttl">${esc(pickTitle())}</h3>${pickBody()}<div class="row">${PK.stage==='crop'?`<button class="b1" data-a="usecrop">${Lg('Usar o recorte','Use this part')}</button>${!NOIMG()&&sel!=='new'&&ent(sel)&&ent(sel).kind==='character'&&(vsel==='base'||varOf(ent(sel),vsel))?`<button class="b2" data-a="redo" title="${Lg('Gera um busto em fundo simples seguindo a imagem','Makes a bust on a plain background following the picture')}">${Lg('Refazer como busto','Redo as a bust')}</button>`:''}<button class="lk" data-a="pickagain">${Lg('Outra imagem','Another picture')}</button>`:''}<button class="lk" data-a="nopick">${Lg('Cancelar','Cancel')}</button></div></div>`}
 function newForm(){
  const N=NEW,ch=N.kind==='character',name=N.name.trim();
  const err=name?nameErr(name,null):'';
@@ -409,7 +414,7 @@ function newForm(){
   <label class="f"><span class="l">${Lg('Nome','Name')}</span><input class="t" id="n-name" value="${esc(N.name)}" autocomplete="off" maxlength="60" placeholder="${esc(ph)}"></label>${err?`<span class="hint">${esc(err)}</span>`:''}
   ${ch?field('n-traits',Lg('Rosto e corpo','Face and body'),Lg('nunca muda','never changes'),N.traits,2,Lg('ex.: mulher jovem, cabelo longo prateado, olhos verdes','e.g. young woman, long silver hair, green eyes'))+field('n-look',Lg('Roupa e penteado','Clothes and hair'),Lg('pode mudar depois','can change later'),N.look,2,Lg('ex.: blusa preta de gola alta','e.g. black turtleneck'))
      :field('n-traits',Lg('Como é','What it is like'),'',N.traits,3,N.kind==='style'?Lg('ex.: aquarela suave, contorno fino, cores pastel','e.g. soft watercolour, thin outlines, pastel colours'):N.kind==='object'?Lg('ex.: guarda-chuva vermelho de cabo curvo','e.g. red umbrella with a curved handle'):Lg('ex.: café pequeno de madeira, janelas grandes','e.g. small wooden café, large windows'))}
-  ${pic}${ERR?`<span class="err">${esc(ERR)}</span>`:''}<div class="row"><button class="b1" data-a="create" ${can?'':'disabled'}>${BUSY?Lg('Criando','Creating'):ch&&!N.pic?Lg('Criar e fazer retrato','Create and make a portrait'):Lg('Criar','Create')}</button>${(ch||N.kind==='style')&&!N.pic?`<button class="b2" data-a="startpick">${ch?Lg('Partir de uma imagem','Start from a picture'):Lg('Imagem de exemplo','Example picture')}</button>`:''}</div></div>`}
+  ${pic}${ERR?`<span class="err">${esc(ERR)}</span>`:''}<div class="row"><button class="b1" data-a="create" ${can?'':'disabled'}>${BUSY?Lg('Criando','Creating'):ch&&!N.pic&&!NOIMG()?Lg('Criar e fazer retrato','Create and make a portrait'):Lg('Criar','Create')}</button>${(ch||N.kind==='style')&&!N.pic?`<button class="b2" data-a="startpick">${ch?Lg('Partir de uma imagem','Start from a picture'):Lg('Imagem de exemplo','Example picture')}</button>`:''}</div></div>`}
 function cropInit(){
  const box=$('crop'),sq=$('sq');if(!box||!PK||PK.stage!=='crop')return;
  const im=box.querySelector('img');
@@ -453,7 +458,7 @@ async function readView(force){
 }
 const wide=()=>app.clientWidth>640;
 function parsed(r){try{const t=(r&&r.content||[]).find(x=>x.type==='text');return t?JSON.parse(t.text):null}catch(e){return null}}
-const CODES={name_taken:()=>Lg('Já existe um elemento com esse nome.','There is an element with that name already.'),
+const CODES={no_image_model:()=>NOIMG_SAY(),name_taken:()=>Lg('Já existe um elemento com esse nome.','There is an element with that name already.'),
  variant_in_use:j=>Lg(`Esse visual aparece em ${(j.scenes||[]).join(', ')}. Tire-o dessas cenas antes de apagar.`,`That look is in ${(j.scenes||[]).join(', ')}. Take it out of those scenes before deleting it.`),
  variant_needs_look:()=>Lg('Descreva a roupa e o penteado de cada visual.','Describe the clothes and hair of each look.'),
  too_long:()=>Lg('Um dos textos passou de 600 letras.','One of the texts is longer than 600 characters.'),
@@ -499,9 +504,9 @@ async function create(){
  const N=NEW,args={action:'save',fields:{name:N.name.trim(),kind:N.kind,traits:N.traits.trim()}};
  if(N.kind==='character')args.fields.look=N.look.trim();
  if(N.pic)args.picture={generation_id:N.pic.generation_id,rect:N.pic.rect};
- else if(N.kind==='character')args.portraits=2;
+ else if(N.kind==='character'&&!NOIMG())args.portraits=2;
  const r=await call(args);
- if(r.ok){NEW=null;mergeEntry(r.ok.entry);sel=r.ok.id;vsel='base';if(r.ok.portrait_error)ERR=r.ok.portrait_error==='busy'?Lg('Criado. Os retratos não começaram: já tem imagens esperando.','Created. The portraits did not start: pictures are waiting already.'):Lg('Criado, mas o retrato não começou: ','Created, but the portrait did not start: ')+r.ok.portrait_error;rerender();toast(Lg(`${r.ok.entry.name} entrou nos elementos.`,`${r.ok.entry.name} is in the elements now.`));return}
+ if(r.ok){NEW=null;mergeEntry(r.ok.entry);sel=r.ok.id;vsel='base';if(r.ok.portrait_error)ERR=r.ok.portrait_error==='no_image_model'?Lg('Criado. ','Created. ')+NOIMG_SAY():r.ok.portrait_error==='busy'?Lg('Criado. Os retratos não começaram: já tem imagens esperando.','Created. The portraits did not start: pictures are waiting already.'):Lg('Criado, mas o retrato não começou: ','Created, but the portrait did not start: ')+r.ok.portrait_error;rerender();toast(Lg(`${r.ok.entry.name} entrou nos elementos.`,`${r.ok.entry.name} is in the elements now.`));return}
  ERR=told(r.err);rerender()}
 function doTry(e){
  const t=TRY.trim();if(!t||(e.tries||[]).some(x=>x.status==='waiting'))return;
@@ -511,7 +516,13 @@ async function pictures(e,args){
  const r=await call({...args,id:e.id});
  if(r.ok){if(r.ok.entry)mergeEntry(r.ok.entry);else if(r.ok.tries){const x=ent(e.id);if(x)x.tries=r.ok.tries}rerender();return true}
  ERR=r.err.code==='busy'?Lg('Já tem imagens esperando. Espere essas saírem.','Pictures are waiting already. Wait for these.'):r.err.code==='variant_unsaved'?Lg('Salve o visual antes de fazer o retrato.','Save the look before making its portrait.'):(CODES[r.err.code]?told(r.err):Lg('A imagem não saiu: ','The picture failed: ')+(r.err.error||Lg('sem resposta','no answer')));rerender();return false}
-async function loadModels(){
+/* No image model installed here (known once the models are read): portraits and tries
+   cannot be made, a picture of the user's own stands in. */
+const NOIMG=()=>!!(MODELS&&!(MODELS.packages||[]).length);
+const NOIMG_SAY=()=>Lg('Nenhum modelo de imagem instalado: retratos e testes ficam para depois. Use uma imagem sua, ou peça no chat para instalar um modelo de imagem.','No image model is installed: portraits and tries wait. Use a picture of yours, or ask in the chat to install an image model.');
+// While no image model shows, the models are read again now and then (one may be installed).
+let MODELS_AT=0;
+async function loadModels(){MODELS_AT=Date.now();
  if(!host.resources)return;
  try{const t=await host.readResource('arthouse://elements/models');const j=t&&JSON.parse(t);if(j&&j.packages){MODELS=j;rerender()}}catch(e){}}
 async function remove(e){
@@ -653,8 +664,9 @@ host.on('ui/notifications/host-context-changed',p=>{if(p.theme)document.document
  const hc=r&&r.hostContext||{};if(hc.theme)document.documentElement.style.colorScheme=hc.theme;if(hc.locale)setLang(hc.locale);
  host.notify('ui/notifications/initialized')}catch(e){}
  await readView();if(OPENED&&ent(OPENED))go(OPENED);
+ loadModels();
  // Quick while pictures are being made, slower otherwise (each read sends every entry).
- let tick=0;setInterval(()=>{tick++;const making=SV&&SV.entries.some(x=>x.job||(x.tries||[]).some(t=>t.status==='waiting'));if(!document.hidden&&host.resources&&!BUSY&&(making||tick%4===0))readView()},2500)})();
+ let tick=0;setInterval(()=>{tick++;const making=SV&&SV.entries.some(x=>x.job||(x.tries||[]).some(t=>t.status==='waiting'));if(!document.hidden&&host.resources&&!BUSY&&(making||tick%4===0))readView();if(NOIMG()&&Date.now()-MODELS_AT>60000)loadModels()},2500)})();
 new ResizeObserver(()=>{const r=document.documentElement.getBoundingClientRect();host.notify('ui/notifications/size-changed',{width:Math.ceil(r.width),height:Math.ceil(r.height)})}).observe(document.documentElement);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)readView()});
 /* the chat's language: Portuguese for pt, English otherwise */
