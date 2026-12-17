@@ -18,7 +18,7 @@ import copy
 import json
 import re
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, model_validator
@@ -357,6 +357,10 @@ class BlockMap(BaseModel):
     source: int = Field(alias="from", gt=0)
     target: int = Field(alias="to", gt=0)
     map: list[int]
+    #: The controls that still work on the larger model (None: all of them). A
+    #: control trained on the smaller one can change nothing there, with no error:
+    #: an element it would follow goes by its words instead.
+    controls: list[str] | None = None
 
     @model_validator(mode="after")
     def _a_map_of_the_blocks(self) -> BlockMap:
@@ -491,6 +495,9 @@ class Control(BaseModel):
     def _nodes_can_be_placed(self) -> Control:
         _check_file(self.folder, self.file)
         control_mod.check_nodes(self.nodes, self.extract)
+        if control_mod.second(self) and (self.extract or self.drawing_strength is not None):
+            raise ValueError("a control that reads '$second_image' follows no drawing: "
+                             "no 'extract' or 'drawing_strength'")
         for extra in self.also:
             if extra.node not in self.nodes or extra.node == self.extract:
                 raise ValueError(f"'also' names a node of 'nodes' that is always placed, "
@@ -528,6 +535,8 @@ class Instruct(BaseModel):
     def _nodes_can_be_placed(self) -> Instruct:
         _check_file(self.folder, self.file)
         control_mod.check_nodes(self.nodes)
+        if control_mod.SECOND in control_mod.used(self.nodes):
+            raise ValueError("an instruct reads one image: no '$second_image'")
         for extra in self.also:
             if extra.node not in self.nodes:
                 raise ValueError(f"'also' names a node of 'nodes', not '{extra.node}'")
@@ -654,6 +663,18 @@ class Suggestion(BaseModel):
     prompt: str = Field(min_length=1)
 
 
+class Follow(BaseModel):
+    """How an element of the scene (see `elements`) keeps its picture on this model: the
+    control that follows it and, when it is not the control's own, how strongly."""
+    model_config = ConfigDict(extra="forbid")
+    control: str
+    strength: float | None = Field(gt=0, le=2, default=None)
+
+
+#: What an element follows when the package does not say: its own control, by name.
+DEFAULT_FOLLOWS = {"character": "character", "style": "style"}
+
+
 class ModelPackage(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str
@@ -691,6 +712,12 @@ class ModelPackage(BaseModel):
     #: The pairs of `controls` one render can follow at once, each measured to work
     #: together on this model. Any other two are refused. Absent means one at a time.
     control_pairs: list[tuple[str, str]] = Field(default_factory=list)
+    #: Which control keeps each kind of element of a scene alike from its picture, by
+    #: kind ("character", "place", "style"). Absent: a character follows `character`
+    #: and a style `style`, where the package has them; a place goes by its words. A
+    #: place's control that reads a second image (`$second_image`) takes the chosen
+    #: character's picture as that image, in place of the character's own control.
+    follows: dict[Literal["character", "place", "style"], Follow] | None = None
     #: Starter prompts that suit this model, for a chat's empty screen. A chat front
     #: end reads them from model.yaml; arthouse itself does not use them.
     suggestions: list[Suggestion] = Field(default_factory=list)
@@ -707,6 +734,11 @@ class ModelPackage(BaseModel):
     #: It lets `check_environment` say what to do about a node that is missing.
     #: Optional: a type named nowhere here is taken to come with ComfyUI.
     custom_nodes: dict[str, list[str]] = Field(default_factory=dict)
+    #: Hugging Face repositories (`owner/name`) of this package's files that ask each
+    #: account to accept their terms before anything downloads (gated). The account of
+    #: HF_TOKEN must have accepted them, or the files never arrive: arthouse and
+    #: comfyforge say so, with the repository's page, where the files are missing.
+    gated: list[Annotated[str, Field(pattern=r"^[\w.-]+/[\w.-]+$")]] = Field(default_factory=list)
 
     # Filled by `load_package`, not by the YAML.
     root: Path = Field(default=Path("."), exclude=True)
@@ -1052,9 +1084,30 @@ def _validate_library(pkg: ModelPackage, graph: dict) -> None:
             raise PackageError(f"{pkg.name} library '{kind}': {exc}") from None
 
 
+def follows(pkg: ModelPackage) -> dict[str, Follow]:
+    """How each kind of element keeps its picture on this package (see `follows`)."""
+    if pkg.follows is not None:
+        return {str(kind): follow for kind, follow in pkg.follows.items()}
+    return {kind: Follow(control=name) for kind, name in DEFAULT_FOLLOWS.items()
+            if name in pkg.controls}
+
+
+def place_needs_character(pkg: ModelPackage) -> bool:
+    """Whether a place follows its picture on this package only in a picture where a
+    character follows theirs: its control reads the character's as a second image."""
+    place = follows(pkg).get("place")
+    return place is not None and control_mod.second(pkg.controls[place.control])
+
+
 def _validate_controls(pkg: ModelPackage) -> None:
     """Each control finds in the `generate` workflow the wires it replaces and reads."""
-    if not pkg.controls:
+    for entry in pkg.library.values():
+        for bm in entry.block_maps:
+            unknown = [kind for kind in bm.controls or [] if kind not in pkg.controls]
+            if unknown:
+                raise PackageError(f"{pkg.name}: block_maps 'controls' names "
+                                   f"{', '.join(unknown)}, not among its controls")
+    if not pkg.controls and not pkg.follows:
         return
     op = pkg.operations.get("generate")
     if not isinstance(op, Operation):
@@ -1064,6 +1117,19 @@ def _validate_controls(pkg: ModelPackage) -> None:
             control_mod.check_wires(pkg.graphs["generate"], control, op)
         except slots.SlotError as exc:
             raise PackageError(f"{pkg.name} control '{kind}': {exc}") from None
+    for kind, follow in (pkg.follows or {}).items():
+        followed = pkg.controls.get(follow.control)
+        if followed is None:
+            raise PackageError(f"{pkg.name}: 'follows' {kind} names '{follow.control}', "
+                               "which is not one of its controls")
+        if follow.strength is not None and not control_mod.dialed(followed):
+            raise PackageError(f"{pkg.name}: 'follows' {kind} gives a strength, but control "
+                               f"'{follow.control}' takes none")
+        if control_mod.second(followed) and (kind != "place" or "character" not in follows(pkg)):
+            raise PackageError(f"{pkg.name}: 'follows' {kind} names '{follow.control}', which "
+                               "reads a second image: only a place follows such a control, "
+                               "with the character's picture as that image, where a "
+                               "character follows one too")
     for pair in pkg.control_pairs:
         unknown = [kind for kind in pair if kind not in pkg.controls]
         if unknown or pair[0] == pair[1]:

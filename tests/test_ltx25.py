@@ -257,3 +257,22 @@ def test_the_motion_lora_file_is_an_optional_one_of_the_package():
     config = json.loads((PROJECT_ROOT / "models" / "ltx25" / "comfyforge.json").read_text())
     entry = [m for m in config["models"] if m.get("filename") == MOTION]
     assert entry and entry[0]["optional"] and entry[0]["category"] == "loras"
+
+
+def test_every_gated_repository_is_the_repository_of_a_file_of_the_package():
+    from arthouse.modelpkg import list_packages
+    root = PROJECT_ROOT / "models"
+    for name in list_packages(root):
+        pkg = load_package(root / name)
+        config = json.loads((pkg.root / pkg.requirements.comfyforge_config).read_text()) \
+            if pkg.requirements and pkg.requirements.comfyforge_config else {"models": []}
+        repos = {pages.hf_repo_of(m["url"]) for m in config.get("models", [])}
+        assert set(pkg.gated) <= repos, name
+    assert _pkg().gated == ["Lightricks/LTX-2.5"]
+
+
+def test_missing_ltx_files_point_to_the_terms_page(monkeypatch):
+    monkeypatch.setattr(server, "_install_unavailable", lambda: None)
+    remedy = server._package_remedy(_pkg())
+    assert "https://huggingface.co/Lightricks/LTX-2.5" in remedy and "HF_TOKEN" in remedy
+    assert "huggingface.co" not in server._package_remedy(load_package(PROJECT_ROOT / "models" / "wan22"))

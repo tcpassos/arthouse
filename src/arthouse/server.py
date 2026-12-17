@@ -936,7 +936,9 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
         control: Make the new image follow an earlier one: `{"generation_id": ...}`,
             optionally with `strength` and `kind`. Only for models whose guide has
             "Following an earlier image". A list of two such objects, each with its
-            `kind`, where that guide says which two go together.
+            `kind`, where that guide says which two go together. A kind that follows
+            two images (the guide says which) takes the second as
+            `second_generation_id`.
         count: 2 to 4 for that many versions of the same prompt, each with its own
             seed (with `seed`: seed, seed+1, ...), to show side by side with
             compare_images. For an open request ("some ideas for...") or when the
@@ -950,7 +952,7 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
         return _fail(ValueError(f"count is 1 to {VERSIONS_MAX}"))
     try:
         pkg, _ = await active_package(params, package=package)
-        merged = {**_chosen(pkg), **_profile_values(pkg), **(params or {})}
+        merged = file_values(pkg, params)
         client = _client()
         follow: dict[str, Any] = {}
         asked = control_mod.parse_all(control, pkg.controls)
@@ -1102,16 +1104,58 @@ async def _follow(client: ComfyClient, pkg: ModelPackage, asked: dict[str, Any],
             raise RenderInputError(
                 f"control '{asked['kind']}' needs the file {file} in ComfyUI's {folder} "
                 "folder, and it is not there (check_environment has the link)")
+    other = None
+    if control_mod.second(spec):
+        other = _done_generation(asked["second_generation_id"])
+        refused = {SKETCH: "a drawing", BOARD: "a board", modelpkg.CUTOUT: "a cut-out"}
+        if other.operation in refused:
+            raise RenderInputError(f"control '{asked['kind']}': the second image is "
+                                   f"{refused[other.operation]}; pass a picture of who goes "
+                                   "in (the picture it was cut from, for a cut-out)")
+        await _check_second_image_nodes(client, spec, asked["kind"])
     if drawing:
         data = await asyncio.to_thread(control_mod.drawn, source.images[0], sizes[size],
                                        spec.thin_drawing)
     else:
         data = await asyncio.to_thread(control_mod.fitted, source.images[0], sizes[size])
     name = await client.upload_image(f"arthouse-{source.id}-{secrets.token_hex(3)}.png", data)
+    second_name = None
+    if other is not None:
+        second_name = await client.upload_image(
+            f"arthouse-{other.id}-{secrets.token_hex(3)}.png",
+            await asyncio.to_thread(control_mod.whole, other.images[0], sizes[size]))
     operation = pkg.operation(gen_mod.OPERATION)
     return size, {"edit": lambda graph: control_mod.apply(graph, spec, name, asked["strength"],
-                                                          drawing=drawing, operation=operation),
+                                                          drawing=drawing, operation=operation,
+                                                          second_name=second_name),
                   "record": {"control": asked}}
+
+
+async def _check_second_image_nodes(client: ComfyClient, spec: Any, kind: str) -> None:
+    """Refuse a control that reads a second image when a node of its piece does not
+    declare the input that image goes to: ComfyUI drops an input a node does not know,
+    so an older node pack would leave the second image out without a word. A ComfyUI
+    that says nothing of the inputs (or cannot be asked) is let through."""
+    try:
+        info = await _object_info(client)
+    except (ComfyError, ValueError):
+        return
+    if not isinstance(info, dict):
+        return
+    for node in spec.nodes.values():
+        for input_name, value in (node.get("inputs") or {}).items():
+            if value != control_mod.SECOND:
+                continue
+            about = info.get(node["class_type"])
+            known = about.get("input") if isinstance(about, dict) else None
+            if not isinstance(known, dict) or not known:
+                continue
+            declared = {**(known.get("required") or {}), **(known.get("optional") or {})}
+            if input_name not in declared:
+                raise RenderInputError(
+                    f"control '{kind}' needs a newer {node['class_type']} node (it has no "
+                    f"'{input_name}' input): update the custom node that has it "
+                    "(check_environment has the link)")
 
 
 def _workflows() -> dict[str, tuple[ModelPackage, str]]:
@@ -1297,9 +1341,25 @@ def _package_remedy(pkg: ModelPackage) -> str:
     if _install_unavailable() is None:
         return (f"It comes with package `{pkg.name}`: ask the person, then call "
                 f'install_package(package="{pkg.name}"), which first lists what it '
-                "downloads. Never download it with install_file or any other way.")
+                "downloads. Never download it with install_file or any other way."
+                + _gated_note(pkg))
     reason = _install_unavailable() or "tell the person, and stop."
-    return f"It comes with package `{pkg.name}`, which arthouse cannot install here: " + reason
+    return (f"It comes with package `{pkg.name}`, which arthouse cannot install here: "
+            + reason + _gated_note(pkg))
+
+
+def _gated_note(pkg: ModelPackage) -> str:
+    """For a package whose files come from gated Hugging Face repositories: the terms the
+    person accepts first, which is the usual reason a pod starts without these files."""
+    if not pkg.gated:
+        return ""
+    pages = " and ".join(f"https://huggingface.co/{repo}" for repo in pkg.gated)
+    return (f" Its files only download for a Hugging Face account that accepted the terms "
+            f"at {pages}: tell the person to open that page signed in with the account of the "
+            "HF_TOKEN that downloads them (the pod's for its setup, arthouse's own for "
+            "install_package) and accept them, since that is the usual reason these files are "
+            "missing (a pod that started without them, or a download refused with HTTP 401 "
+            "or 403).")
 
 
 def _lacks_package_files(pkg: ModelPackage, lacking: dict[str, list[Any]]) -> bool:
@@ -2263,6 +2323,12 @@ _CONTROL_HELP = {
                  "the framing and the clothes. Describe the character in the prompt as "
                  "well. Pass the `size` the new picture should have. To change "
                  "something in the earlier image itself, use `edit` instead.",
+    "character_in_place": "puts who is in a second image into the place of the earlier "
+                          "one: the place and its view stay, the face and clothes come "
+                          "from the second image, and the prompt says what they do and "
+                          "how far from the camera. Pass the place as `generation_id` "
+                          "and a portrait of who goes in as the second image. The place "
+                          "should be empty of people.",
     "style": "carries over how the earlier image is drawn or shot (the medium, the "
              "line, the palette, the light) and nothing of what it shows: the prompt "
              "decides who and what. A strongly marked style carries best. Pass the "
@@ -2282,6 +2348,8 @@ def _control_lines(pkg: ModelPackage) -> list[str]:
                      "is used otherwise.")
     for kind, control in pkg.controls.items():
         lines.append(f"- `{kind}`: {_CONTROL_HELP.get(kind, 'follows the earlier image.')} "
+                     + ("It follows two images: pass the second as "
+                        '`"second_generation_id"`. ' if control_mod.second(control) else "")
                      + (f"Strength defaults to {control.strength:g}."
                         if control_mod.dialed(control) else "It takes no `strength`."))
     if pkg.control_pairs:
@@ -3743,14 +3811,130 @@ def _trigger_notes(pkg: ModelPackage, values: dict[str, Any], prompt: str | None
     return notes
 
 
-def _profile_values(pkg: ModelPackage) -> dict[str, Any]:
-    """The values kept with the image model file chosen with `use_file`."""
-    file = next((file for param, file in _chosen(pkg).items()), None)
+def _profile_values(pkg: ModelPackage, file: str | None = None) -> dict[str, Any]:
+    """The values kept with an image model file: `file`, else the one chosen with
+    `use_file`. Nothing for a file with no profile (the package's own, say)."""
+    if file is None:
+        file = next((file for param, file in _chosen(pkg).items()), None)
     if file is None or gen_mod.OPERATION not in pkg.operations:
         return {}
     params = pkg.operation(gen_mod.OPERATION).params
     found = (profiles.read(settings().data_dir, pkg.name, file) or {}).get("params") or {}
     return {k: v for k, v in found.items() if k in params}
+
+
+def model_param(pkg: ModelPackage) -> str | None:
+    """The render param that names the image model file (`model`), if the package has one."""
+    if gen_mod.OPERATION not in pkg.operations:
+        return None
+    params = pkg.operation(gen_mod.OPERATION).params
+    return next((e.param for e in pkg.library.values()
+                 if e.insert is None and not e.single and e.param in params), None)
+
+
+def file_values(pkg: ModelPackage, params: dict[str, Any] | None) -> dict[str, Any]:
+    """The params a render of `pkg` runs with: the file chosen with `use_file` and its
+    recipe, then `params`. When `params` names another model file (an element's own),
+    that file's recipe goes in instead of the chosen one's, so that neither carries
+    the other's steps and cfg; the package's own file has none of its own."""
+    asked = dict(params or {})
+    param = model_param(pkg)
+    chosen = _chosen(pkg)
+    named = asked.get(param) if param else None
+    if isinstance(named, str) and named and named != chosen.get(param):  # type: ignore[arg-type]
+        base = {param: named, **_profile_values(pkg, named)}
+    else:
+        base = {**chosen, **_profile_values(pkg)}
+    return {**base, **asked}
+
+
+def model_file(pkg: ModelPackage, params: dict[str, Any] | None = None) -> str | None:
+    """The image model file a render of `pkg` with `params` uses (after `file_values`)."""
+    used = _render_model(pkg, file_values(pkg, params))
+    return used[1] if used else None
+
+
+def _models_dir_known() -> Path | None:
+    """`_models_dir` without asking ComfyUI: only what is configured, or what it said
+    when last asked. For what a page reads every few seconds."""
+    url, source = comfyui_url()
+    same = source != "connect" or url.rstrip("/") == settings().comfyui_url.rstrip("/")
+    root = settings().comfyui_models_dir
+    if root is None:
+        known = comfy_paths._cache.get(url)
+        root = known[1].models if known and known[1] is not None else None
+    elif not same:
+        return None
+    return root if root is not None and root.is_dir() else None
+
+
+def file_blocks(pkg: ModelPackage, file: str | None) -> int | None:
+    """How many blocks the image model file has, read from its weights when arthouse
+    reads ComfyUI's disk and the package can tell sizes apart (`block_maps`). Never
+    asks ComfyUI (its folders as last told): pages read this every few seconds."""
+    maps = _block_maps(pkg)
+    if not maps:
+        return None
+    root = _models_dir_known()
+    used = _render_model(pkg, {model_param(pkg) or "": file} if file else None)
+    if root is None or used is None:
+        return None
+    path = _model_file(root, used[0].folder, used[1])
+    shapes = _shapes_on_disk(path) if path else None
+    return weights.model_blocks(shapes) if shapes else None
+
+
+def file_controls(pkg: ModelPackage, file: str | None) -> set[str] | None:
+    """The controls that work on the image model file (None: every one of the
+    package's), by the `controls` of the block map its size matches."""
+    count = file_blocks(pkg, file)
+    if count is None:
+        return None
+    bm = next((m for m in _block_maps(pkg) if m.target == count), None)
+    return None if bm is None or bm.controls is None else set(bm.controls)
+
+
+def keep_recipe(pkg: ModelPackage, file: str, params: dict[str, Any]) -> dict[str, Any]:
+    """Keep the steps, cfg and such that a model file needs (its profile), without
+    making it the file every render uses (as `use_file` does). Returns what is kept;
+    ValueError says what is wrong with `params`."""
+    profile, problems = _image_profile(pkg, file, params, _recipe_specs(pkg), None)
+    if problems:
+        raise ValueError("; ".join(problems))
+    if profile is None:
+        return {}
+    profiles.write(settings().data_dir, pkg.name, file, profile)
+    return profile["params"]
+
+
+def has_recipe(pkg: ModelPackage, file: str) -> bool:
+    """Whether a model file is the package's own or has values kept for it."""
+    param = model_param(pkg)
+    spec = pkg.operation(gen_mod.OPERATION).params.get(param) if param else None
+    if spec is not None and spec.default == file:
+        return True
+    if param and _chosen(pkg).get(param) == file:
+        return True  # the file every render uses, with the package's values or its own
+    return profiles.read(settings().data_dir, pkg.name, file) is not None
+
+
+async def model_fits(pkg: ModelPackage, file: str) -> str | None:
+    """Why `file` cannot be an image model file of `pkg`, or None: not installed, or
+    its weights or page say it was made for another model."""
+    param = model_param(pkg)
+    entry = next((e for e in pkg.library.values() if e.param == param), None)
+    if entry is None:
+        return f"{pkg.name} has no model files to choose from"
+    try:
+        files = await _entry_files(entry)
+    except ComfyError as exc:
+        return str(exc)
+    if not library.file_installed(files, file):
+        return f"'{file}' is not in ComfyUI's {entry.folder} folder"
+    page = await _read_page(_page_key(entry.folder, file))
+    if await asyncio.to_thread(_fits, pkg, entry, file, page) == "no":
+        return f"'{file}' is not a {pkg.name} model: its weights or its page say another one"
+    return None
 
 
 @mcp.tool()
@@ -4187,7 +4371,8 @@ def _made_from(gen: Generation, earlier: str) -> bool:
     """Whether `gen` was made from the generation `earlier`: an edit of it, an edit of
     an edit of it (an upscale after a change), or a render that followed it."""
     controls = gen.control if isinstance(gen.control, list) else [gen.control]
-    if any(isinstance(c, dict) and c.get("generation_id") == earlier for c in controls):
+    if any(isinstance(c, dict) and earlier in (c.get("generation_id"), c.get("second_generation_id"))
+           for c in controls):
         return True
     cfg = settings()
     step: Generation | None = gen

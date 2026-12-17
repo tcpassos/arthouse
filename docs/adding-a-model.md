@@ -166,8 +166,12 @@ The kinds the shipped packages have, and what each promises the chat:
 | `pose` | The pose of one person stays and nothing else: the prompt decides who, the clothes, the place | No |
 | `character` | Who is in the earlier image comes back (the face, the hair, what marks them) in a new picture: the prompt decides the pose, the place, the framing and the clothes | No |
 | `style` | How the earlier image is drawn or shot carries over, and nothing of what it shows | No |
+| `character_in_place` | Who is in a second image goes into the place of the earlier one: the place and its view stay, the prompt decides what they do | No |
 
 `character` and `style` read the picture itself, so they have no `extract`. A piece
+that reads a second picture uses `$second_image` (a render then passes it as
+`second_generation_id`); it follows no drawing, so it has no `extract` or
+`drawing_strength`. A piece
 that works at one setting leaves `$strength` out: the chat is then told the kind
 takes no strength, and a caller that passes one is refused. Give a dial only when
 measuring shows it changes the picture.
@@ -184,6 +188,26 @@ control_pairs:
 List a pair only after measuring it: two controls that each work alone can blur the
 picture together. Two that both replace a wire besides the model's (the prompt,
 say) are refused at load.
+
+A scene's elements (see the `elements` tool) keep their pictures through these
+controls. Without `follows`, a character follows the control named `character` and a
+style the one named `style`, where the package has them, and a place goes by its
+words. `follows` says it outright, with a strength where the control's own does not
+suit (it must be a control that takes a strength):
+
+```yaml
+follows:
+  character: {control: character}
+  place: {control: lines, strength: 1.0}
+  style: {control: style}
+```
+
+The character is chosen first, then the place, then the style, each only where it
+makes one of `control_pairs` with those already in; the others go by their words.
+A place whose control reads a second picture (`$second_image`, as krea2's
+`character_in_place`) goes in with the character: that control takes the place's
+picture and the character's as its second, in place of the character's own control.
+With no character with a picture, the place goes by its words.
 
 A kind's name is a key you choose, and nothing in the code checks that a control
 called `pose` follows a pose. That is why the promise is written here: **use one of
@@ -218,6 +242,10 @@ prompt uses no `$prompt` node: the instruction goes there anyway.
 - `custom_nodes`: for each custom-node repository in `comfyforge.json`, the node types
   it provides, so `check_environment` can say what to install when one is missing.
 - `suggestions`: starter prompts for a chat's empty screen.
+- `gated`: the Hugging Face repositories (`owner/name`) of the package's files that
+  ask each account to accept their terms. Without that the files never download;
+  arthouse, comfyforge and the pod's log then point the person to the repository's
+  page. A test checks that each one is the repository of a file in `comfyforge.json`.
 
 ## Check that it works
 

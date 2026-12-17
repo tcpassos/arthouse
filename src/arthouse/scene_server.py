@@ -315,6 +315,24 @@ def _progress(scene: Scene, block_id: str) -> dict[str, Any] | None:
             "line": srv.progress.text(gen.prompt_id)}
 
 
+def _choose_image_file(scene: Scene, file: str | None) -> None:
+    """The image model file of the scene's pictures, as the user picks it in the editor:
+    one of its characters' own files, or "" (None) for the first one's again."""
+    from arthouse import elements_server  # imports this module
+    file = (file or "").strip() or None
+    if file is not None:
+        # The package the editor offered the files of: the scene's, or before its first
+        # picture the one it would take.
+        pkg = elements_server.shown_package(scene)
+        choices = elements_server.scene_file(scene, pkg)["choices"] if pkg else []
+        if all(c["file"] != file for c in choices):
+            raise SceneError("the scene's pictures can use the image model file of one of "
+                             "its characters")
+    if scene.image_file != file:
+        scene.image_file = file
+        scenes.bump(scene, by_user=True)
+
+
 def _job_alive(scene_id: str) -> bool:
     job = jobs.get(f"scene:{scene_id}")
     return job is not None and job.status == "running"
@@ -326,6 +344,8 @@ def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
     from arthouse import elements_server  # imports this module
     pl = _plans(scene)
     drawing = set(elements_server.drawing(scene.id))
+    everyone = elements_mod.entries(_cfg().data_dir) if for_page else []
+    model_now = elements_server.scene_model(scene, everyone if for_page else None)
     blocks = []
     for n, (b, p) in enumerate(zip(scene.blocks, pl), 1):
         item: dict[str, Any] = {"n": n, **b.model_dump(exclude_defaults=False)}
@@ -350,12 +370,16 @@ def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
                 item["shown_take"] = takes.index(cur)
             if b.id in scene.errors:
                 item["error"] = scene.errors[b.id]
-            why = elements_server.stale_reasons(b, scene.elements)
+            why = elements_server.stale_reasons(b, scene.elements, model_now)
             if why:
                 item["keyframe_stale"] = "; ".join(text for _, _, text in why)
                 if for_page:
                     item["keyframe_stale_why"] = [{"code": c, **({"name": n} if n else {})}
                                                   for c, n, _ in why]
+            if for_page:
+                where = _where(b, scene, everyone)
+                if where:
+                    item["where"] = where
             item.pop("keyframes", None)
             if for_page and b.keyframes:
                 # The last pictures made for its start, oldest first: the editor shows
@@ -446,7 +470,7 @@ def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
         out["media"] = media
         out["recent"] = [i for i in recent if i in media]
         out["element_entries"] = _cast_entries(scene)
-        with_ = elements_server.picture_with(scene)
+        with_ = elements_server.picture_with(scene, everyone if for_page else None)
         if with_:
             out["picture_with"] = with_
         out["page_epoch"] = scene.page_epoch
@@ -488,6 +512,31 @@ PICTURES_SHOWN = 4
 CAST_SHOWN = 40
 
 
+def _where(b: scenes.Block, scene: Scene, everyone: list[elements_mod.Entry]
+           ) -> dict[str, Any] | None:
+    """The block's place as its picture takes it, for the editor's "Where" row: the
+    first place in `who`, else the first its text names; how it goes in (`words`: free
+    framing), whether only the text names it, and why the last picture took it by its
+    words when the user did not choose so (`place_words`)."""
+    from arthouse import elements_server  # imports this module
+    text = scenes.picture_text(b) or b.prompt
+    try:
+        wanted, _, _ = elements_server.who_in(text, b, everyone, scene.elements)
+    except elements_mod.ElementError:
+        return None
+    place = next(((e, v) for e, v in wanted if e.kind == "place"), None)
+    if place is None:
+        return None
+    entry, variant = place
+    out: dict[str, Any] = {"id": entry.id, "variant": variant,
+                           "words": entry.id in elements_server.by_words(b),
+                           "from_text": all(w.id != entry.id for w in b.who)}
+    kf = next((k for k in reversed(b.keyframes) if k.generation_id == b.start), None)
+    if kf is not None and kf.place_words:
+        out["place_words"] = kf.place_words
+    return out
+
+
 def _cast_entries(scene: Scene) -> list[dict[str, Any]]:
     """The elements as the editor shows them: the scene's (`in_scene`), then the rest,
     which the user can put in a block too (it then joins the scene); who can be put in a
@@ -500,8 +549,9 @@ def _cast_entries(scene: Scene) -> list[dict[str, Any]]:
     out = []
     for entry_id in order[:CAST_SHOWN]:
         entry = everyone[entry_id]
-        looks = [{"id": key, "image": _cast_picture(entry, key)}
-                 for key in entry.variants]
+        looks = [{"id": key, "name": var.name or key.replace("-", " ").capitalize(),
+                  "image": _cast_picture(entry, key)}
+                 for key, var in entry.variants.items()]
         out.append({"id": entry.id, "name": entry.name, "kind": entry.kind,
                     "in_scene": entry.id in scene.elements,
                     "image": _cast_picture(entry, None), "looks": looks,
@@ -712,7 +762,9 @@ _BLOCKS_HELP = (
     "Each block is {id, kind: 'gen', prompt, seconds, start?, end?, joined?, motion?, "
     "end_match?, seed?, start_plan?, who?, picture?} (a clip to generate: `start`/`end` are "
     "generation_ids of images, never an element's portrait; `who` lists the element names in its start "
-    "picture (\"Mira\", \"Mira:winter\") and `picture: 'elements'` makes that picture from the "
+    "picture (\"Mira\", \"Mira:winter\"; a place given as {\"id\": \"Corner Cafe\", "
+    "\"words\": true} goes by its words, not its picture's view: for a close-up or another "
+    "angle) and `picture: 'elements'` makes that picture from the "
     "block's prompt (or `start_plan`, what the picture shows, with the elements as @Name) and "
     "them, in place of `start` (scene_keyframe or the editor makes it); "
     "`motion` sets this block's pace when not the scene's; `end_match` 'similar' lets it "
@@ -907,6 +959,9 @@ def _shot_blocks(tl: Any, seconds: Any, start: str | None, end: str | None,
     blocks no beat reached, a pace the shot must keep). With no `start` and the scene's
     `members` (elements and looks), the first block's picture is made from the elements."""
     characters = [(e, v) for e, v in members or [] if e.kind == "character"]
+    # The first place goes in too: the editor's "Where" row shows it, and its picture
+    # holds the frame.
+    characters += [(e, v) for e, v in members or [] if e.kind == "place"][:1]
     from_cast = not (isinstance(start, str) and start.strip()) and bool(members)
     if not from_cast and (not isinstance(start, str) or not start.strip()):
         raise SceneError("give `start`: the generation_id of the image the shot starts "
@@ -1181,13 +1236,15 @@ async def scene_edit(scene_id: str, version: int | None = None,
                render: list[str] | None = None,
                picks: dict[str, int] | None = None,
                quality: dict[str, bool] | None = None,
-               motion: str | None = None) -> CallToolResult:
+               motion: str | None = None, image_file: str | None = None) -> CallToolResult:
     """For the scene editor page, not for the assistant: save what the user changed and
     act on it in one call (`render` lists the blocks to generate, again with a new seed;
     [] for all that need it; `picks` are the versions the user chose per block;
     `quality` the scene video's chosen quality, which action "improve" makes; action
     "picture" draws `block`'s start picture from its text and who is in it, again with a
-    new seed when it has one; `motion` the scene's pace, for every block that sets none)."""
+    new seed when it has one; `motion` the scene's pace, for every block that sets none;
+    action "image_file" makes `image_file`, the own file of one of its characters, the
+    file of the scene's pictures, and "" goes back to its first character's)."""
     from arthouse import elements_server  # imports this module
     cfg = _cfg()
     cancel: list[Generation] = []
@@ -1265,6 +1322,8 @@ async def scene_edit(scene_id: str, version: int | None = None,
                 _join_start(scene)
             elif action == "picture":
                 picture = _picture_block(scene, block)
+            elif action == "image_file":
+                _choose_image_file(scene, image_file)
             if isinstance(quality, dict):
                 scene.quality = {k: bool(quality.get(k)) for k in finishing.QUALITIES}
             if action == "improve":

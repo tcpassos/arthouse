@@ -106,6 +106,10 @@ class Entry(BaseModel):
     #: The image package its portraits are made with (None: the one its anchor was
     #: made with, else the first installed that follows a character).
     portrait_model: str | None = None
+    #: The image model file it is drawn with, by image package ({"anima": "nova.safetensors"}):
+    #: its portraits and tries, and the scenes it leads (see elements_server.scene_file).
+    #: None for a package: the file every render uses.
+    models: dict[str, str] = Field(default_factory=dict)
     #: Its words changed and its tags were dropped: the assistant should write new ones.
     tags_stale: bool = False
     #: The entry's `version` when each field last changed ("name", "traits", "look",
@@ -145,6 +149,21 @@ def check_variant(name: Any) -> str:
     if not _VARIANT.match(key):
         raise ElementError("a variant is a short word of letters, digits and -, e.g. \"winter\"")
     return key
+
+
+def shown_name(key: str, var: Variant) -> str:
+    """How the page shows a variant: its name, or its key in words."""
+    return var.name or key.replace("-", " ").capitalize()
+
+
+def same_variant_names(entry: Entry) -> set[frozenset[str]]:
+    """Each pair of variants the page would show under one name (no case, no accents).
+    Checked once all of a save's changes are in, so two names may swap."""
+    groups: dict[str, list[str]] = {}
+    for key, var in entry.variants.items():
+        groups.setdefault(fold(shown_name(key, var)), []).append(key)
+    return {frozenset((a, b)) for keys in groups.values()
+            for i, a in enumerate(keys) for b in keys[i + 1:]}
 
 
 def mention(entry: Entry, variant: str | None = None) -> str:
@@ -331,7 +350,7 @@ def save(data_dir: Path, entry: Entry) -> None:
 
 def changed_fields(before: Entry, after: Entry) -> list[str]:
     """The fields (as `field_versions` names them) that differ between two versions."""
-    out = [f for f in ("name", "kind", "traits", "look", "made_with", "portrait_model") if
+    out = [f for f in ("name", "kind", "traits", "look", "made_with", "portrait_model", "models") if
            getattr(before, f) != getattr(after, f)]
     if before.pictures[:1] != after.pictures[:1]:
         out.append("picture")
@@ -454,9 +473,12 @@ def resolve(text: str, among: list[Entry]) -> tuple[list[tuple[Entry, str | None
     for name, variant, _ in mentions(text):
         entry = find(Path("."), name, among=among)
         if entry is None:
+            near = close_names(name, among) if among else []
+            spaced = [n for n in near if " " in n and fold(n).startswith(fold(name))]
             problems.append(f"no one called @{name} in the elements"
-                            + (f" (there is {', '.join(close_names(name, among))})"
-                               if among else " (it is empty)"))
+                            + (f" (there is {', '.join(near)})" if among else " (it is empty)")
+                            + (f": a name with spaces is written @[{spaced[0]}]"
+                               if spaced else ""))
             continue
         if variant and variant not in entry.variants and not entry.variants:
             # "@Mira:10pm": no variants at all, so the colon was the text's own.
@@ -601,7 +623,10 @@ def summary(entry: Entry, *, long: bool = False) -> dict[str, Any]:
                                  "new tags for them")
         if entry.loras:
             out["loras"] = [lo.model_dump() for lo in entry.loras]
+        if entry.models:
+            out["models"] = dict(entry.models)
         if entry.variants:
-            out["variants"] = {k: {"look": v.look, "pictures": len(v.pictures)}
+            out["variants"] = {k: {"look": v.look, "pictures": len(v.pictures),
+                                   **({"name": v.name} if v.name else {})}
                                for k, v in entry.variants.items()}
     return out

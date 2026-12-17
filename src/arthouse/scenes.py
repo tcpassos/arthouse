@@ -107,6 +107,9 @@ class Who(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,80}$")
     variant: str | None = Field(default=None, max_length=80)
+    #: A place that goes in by its words alone ("free framing"): its picture is not
+    #: followed, so the block's text can move the camera. Read on places only.
+    words: bool = False
 
 
 class Keyframe(BaseModel):
@@ -117,6 +120,9 @@ class Keyframe(BaseModel):
     text: str = ""
     package: str | None = None
     used: list[dict[str, Any]] = Field(default_factory=list)
+    #: Why the place went in by its words though it has a picture, when the user did
+    #: not choose so: "shape", "control", "model" or "pair" (arthouse.elements_server).
+    place_words: str | None = None
     created_at: float = Field(default_factory=time.time)
 
 
@@ -186,6 +192,9 @@ class Scene(BaseModel):
             value = {k: v for k, v in value.items() if k != "cast"}
         return value
     image_model: str | None = None
+    #: The image model file of its pictures, when the user chose one (else
+    #: elements_server.scene_file finds it from its characters each time).
+    image_file: str | None = None
     aspect: str | None = None
     blocks: list[Block] = Field(default_factory=list)
     #: Every take of a block, oldest first, and the one chosen (an index), by block id.

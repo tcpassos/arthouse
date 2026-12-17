@@ -175,6 +175,12 @@ library:
         to: 40
         map: [0, 1, 3, 4, 6, 7, 9, 10, 12, 13, 15, 16, 18, 19, 20, 22, 23, 25, 26,
               28, 29, 31, 32, 34, 35, 37, 38, 39]
+        # Measured on an RTX 3070 with Nova Anime 2.9B (17/12): `character` keeps the face
+        # (its node renumbers itself); `lines` at 1.0, alone or with `character`, does
+        # not follow the place at all, with no error (the LLLite was trained on the
+        # 28-block model), and `depth` is the same kind of weight. `pose` is the same
+        # node as `character`, not measured; `style` (SnapRef) not measured.
+        controls: [character, pose]
 
 # Ways a render can follow an earlier image (render's `control`). `nodes` go on the
 # model wire for that one render: `$model`, `$image`, `$file` and `$strength` are
@@ -349,9 +355,23 @@ controls:
 # Measured on a pod (L40S, a crouching figure turned into a knight in a castle):
 # `lines` with `depth` and `depth` with `pose` both hold the pose and take the
 # prompt's scene, at each one's own default strength and a little below it.
+#
+# `character` with `lines` was measured on an RTX 3070 (Anima Turbo 1.2b, 8 GB): a
+# character's picture with the lines of a place's picture at 1.0 keeps both the room
+# and the face, about 11 s and 7.4 GB at 1344x768. With lines at 0.5 or 0.35, or with
+# `depth` up to 1.0, the face takes over and the place is lost.
 control_pairs:
   - [lines, depth]
   - [depth, pose]
+  - [character, lines]
+
+# How the elements of a scene keep their pictures (see `elements`): a place by the
+# lines of its picture at 1.0, the strength at which a layout falls into place (as
+# `lines`' drawing_strength), so every block with it shares the place and its view.
+follows:
+  character: {control: character}
+  place: {control: lines, strength: 1.0}
+  style: {control: style}
 
 # Starter prompts for a chat's empty screen.
 suggestions:
