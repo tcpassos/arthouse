@@ -670,6 +670,9 @@ async def get_guide(package: str | None = None) -> str:
                    "`render` and to every other tool that takes it."), ""]
     lines += ["Takes a negative prompt." if pkg.negative
               else "Does NOT take a negative prompt; do not pass one.", ""]
+    if pkg.choose is not None and pkg.choose.weak_at:
+        lines += [(f"Weak at: {pkg.choose.weak_at}. When the request is mainly that, say "
+                   "so in one line and go on."), ""]
     lines += ["## Sizes for `render`"]
     lines += [f"- `{name}`: {w}x{h}" + (" (default)" if i == 0 else "")
               for i, (name, (w, h)) in enumerate(op.sizes.items())]
@@ -2090,16 +2093,35 @@ def _area_report(info: dict[str, Any]) -> dict[str, Any]:
     return report
 
 
+def _choose_line(pkg: ModelPackage) -> str:
+    """One model in the list `get_guide` gives when there are several to choose from."""
+    if pkg.choose is None:
+        return pkg.description or ""
+    c = pkg.choose
+    return " ".join([f"Good at: {c.good_at}.",
+                     *([f"Weak at: {c.weak_at}."] if c.weak_at else []),
+                     f"Knows by name: {c.knows_by_name}." if c.knows_by_name
+                     else "Knows nobody by name."])
+
+
 async def _model_list(reason: str) -> str:
     """What `get_guide` answers when the caller has to choose a model."""
     names = await available()
     lines = ["# Image models", "", reason, ""]
     for name, pkg in image_packages().items():
         state = "" if names is None else (" Installed." if name in names else " Not installed.")
-        lines.append(f"- `{name}`: {pkg.title or name}. {pkg.description or ''}{state}")
-    lines += ["", ("Choose the one that suits the request; when the user named a model, that "
-                   "one. Call `get_guide` again with `package` set to it, write the prompt from "
-                   "that guide, and pass the same `package` to `render` and the other tools.")]
+        lines.append(f"- `{name}`: {pkg.title or name}. {_choose_line(pkg)}{state}")
+    lines += ["", "Choose by the first of these that decides:",
+              "1. The model the user named.",
+              "2. Going on from an earlier image (one more, a series, her again): its model.",
+              ("3. What the request needs that only one model has (a LoRA or model file "
+               "made for its family)."),
+              "4. A known character and no style asked for: a model that knows them by name.",
+              "5. What the request is about, by `Good at`, away from `Weak at`.",
+              "6. Still even: the one used in this conversation; else ask in one line.",
+              ("Say which you used. Call `get_guide` again with `package` set to it, write "
+               "the prompt from that guide, and pass the same `package` to `render` and the "
+               "other tools.")]
     lines += await _video_lines()
     return "\n".join(lines)
 

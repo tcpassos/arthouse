@@ -114,6 +114,8 @@ def build_index(models_dir: Path) -> dict:
             "controls": list(pkg.controls),
             "vocabulary": pkg.vocabulary,
         }
+        if pkg.choose is not None:
+            entry["choose"] = pkg.choose.model_dump(exclude_none=True)
         entry.update(_needs(pkg))
         entry["base_models"] = pkg.base_models.model_dump()
         if pkg.gated:

@@ -12,7 +12,7 @@ its last frame, large. Judge the clip by it, and say so when something cannot be
 told from still frames.
 
 ## Which way
-- **One clip** (up to 5 s on Wan, 10 s on LTX), also from a start image to an end
+- **One clip** (up to the length its guide gives), also from a start image to an end
   image or a loop: one `run_workflow` ("The loop" below).
 - **Longer than one clip** ("10 s of her reading"): a scene, when `get_guide` says
   the package makes scenes ("A scene" below). Otherwise one clip, then continue it.
@@ -43,7 +43,7 @@ the video model goes on it as "Other files for the model" says.
 1. **Start from an image.** Use the image the user means: one made in this
    conversation, or one they bring with `import_image`. When there is none, make it
    first with the generate-image skill. Its framing becomes the video's. The one
-   exception: a package whose guide lists `text_to_video` (LTX 2.5) makes a clip from
+   exception: a package whose guide lists `text_to_video` makes a clip from
    the prompt alone; use it when the person asks for a video without a picture, or
    when no image model is installed.
 2. **One prompt per clip.** Say what happens in the next few seconds: what moves,
@@ -97,8 +97,8 @@ Only a package that `get_guide` says makes scenes.
    follows places (`scene_keyframe` says "by its image"); another view is a variant
    with its own image. For a close-up or a framing the picture does not show, give
    the block's `who` the place with `"words": true` (free framing: by its words, the
-   place may vary). On some models (Krea 2) a place follows its image only in a
-   picture with a character that has one. Things, and places without an image, come
+   place may vary). On some models a place follows its image only in a picture
+   with a character that has one (`scene_keyframe` says so). Things, and places without an image, come
    back by their words. A character can have its own model file (`elements` with
    `model`, only when the user asks): its portraits use it, and so do a scene's
    pictures when it is the scene's first character; one scene uses one file, and the

@@ -70,11 +70,14 @@ at all.
 
 ## Known characters and real people
 
-There are no tag tools for this model, and it does not reliably know a character by
-name. Describe the character's look in words: hair, eyes, build, the outfit that makes
-them recognisable. You may add the name and the series, but the description is what
-the image is built from. When you are not sure how a character looks, say so to the
-user instead of guessing.
+This model does not read tags, and it does not reliably know a character by name.
+Describe the character's look in words: hair, eyes, build, the outfit that makes them
+recognisable. When the mcp-danbooru tools are available, take that look from
+`get_character_appearance` and `get_character_outfit` and turn the tags into words
+(`short hair`, `red eyes`, `hooded cloak` become "short hair, red eyes and a hooded
+cloak"); never put the tags themselves in the prompt. You may add the name and the
+series, but the description is what the image is built from. When you are not sure how
+a character looks, say so to the user instead of guessing.
 
 Do not put a real person's name in a prompt to get their likeness.
 

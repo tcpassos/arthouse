@@ -13,6 +13,11 @@ status: tested          # tested | experimental
 negative: true
 vocabulary: danbooru    # tag tools come from the mcp-danbooru server
 look: anime             # a video from its pictures is upscaled as anime
+# How the chat chooses this model among several image models (see modelpkg.Choose).
+choose:
+  good_at: anime and manga illustration, characters from anime, manga and games
+  weak_at: photos and realistic pictures, readable text in the image
+  knows_by_name: anime, manga and game characters, with their usual look
 
 # What the pages of this model's files name as their base model: a LoRA whose page
 # names another one was made for another model (see src/arthouse/pages.py).

@@ -27,6 +27,11 @@
         "style"
       ],
       "vocabulary": "danbooru",
+      "choose": {
+        "good_at": "anime and manga illustration, characters from anime, manga and games",
+        "weak_at": "photos and realistic pictures, readable text in the image",
+        "knows_by_name": "anime, manga and game characters, with their usual look"
+      },
       "requirements": {
         "min_vram_gb": 8,
         "container_disk_gb": 20,
@@ -176,6 +181,10 @@
         "style"
       ],
       "vocabulary": null,
+      "choose": {
+        "good_at": "photos, realistic and painted illustration, designs, readable text in the image",
+        "weak_at": "anime and manga style; a known character comes out alike only from a description"
+      },
       "requirements": {
         "min_vram_gb": 16,
         "container_disk_gb": 20,
