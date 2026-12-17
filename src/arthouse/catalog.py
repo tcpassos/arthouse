@@ -109,6 +109,7 @@ def build_index(models_dir: Path) -> dict:
             "title": pkg.title or pkg.name,
             "description": pkg.description or "",
             "status": pkg.status,
+            **({"works_on": pkg.works_on} if pkg.works_on else {}),
             "operations": sorted(pkg.operations),
             "library": sorted(pkg.library),
             "controls": list(pkg.controls),

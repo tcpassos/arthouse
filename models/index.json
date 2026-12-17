@@ -3,9 +3,10 @@
   "packages": [
     {
       "name": "angles",
-      "title": "Angles of a place",
-      "description": "The same place from another side, from above or below, nearer or farther, from one picture of it.",
+      "title": "New angles of a place",
+      "description": "See the place in a picture from another side, from above or below, nearer or farther, or one part of it up close.",
       "status": "tested",
+      "works_on": "image",
       "operations": [
         "angle",
         "angle_part"
@@ -659,9 +660,10 @@
     },
     {
       "name": "video",
-      "title": "Video tools",
-      "description": "Smooths, upscales, cuts and joins videos, made here or uploaded.",
+      "title": "Video finishing",
+      "description": "Make a clip smoother or larger, cut it, or join two, made here or uploaded.",
       "status": "tested",
+      "works_on": "video",
       "operations": [
         "interpolate",
         "join",

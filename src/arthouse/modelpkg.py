@@ -702,6 +702,11 @@ class ModelPackage(BaseModel):
     description: str | None = None
     #: `tested`: rendered end to end on a real ComfyUI. `experimental`: not yet.
     status: Literal["tested", "experimental"] = "experimental"
+    #: For a package of tools that works on what the models make, or on a file the
+    #: person brings, instead of making pictures or clips itself: `image` or `video`.
+    #: It is shown as an extra of the models of that kind, never as a model to choose.
+    #: Absent for a model.
+    works_on: Literal["image", "video"] | None = None
     #: Whether the model takes a negative prompt (requires a `negative` slot).
     negative: bool = False
     #: Name of the tag vocabulary this model was trained on (`danbooru`). Its tag

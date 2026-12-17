@@ -743,64 +743,61 @@ async def _workflow_states() -> dict[str, dict[str, list[Any]]] | None:
     return {full: workflow_mod.missing(pkg, name, info) for full, (pkg, name) in known.items()}
 
 
-def _makes_video(pkg: ModelPackage) -> bool:
-    """Whether a package of workflows gives a video from any of them. One whose
-    workflows all give images (such as `angles`) is an image tool, not a video model."""
-    return any(op.output is not None and op.output.type == "video"
-               for op in pkg.workflows().values())
-
-
 async def _video_lines() -> list[str]:
-    """The workflow parts of `get_guide()`: "Video" for the packages whose workflows
-    give a video, "Image tools" for those whose workflows all give images. Empty when
-    there is none."""
+    """The video and extras part of `get_guide()`: one line per package with a
+    workflow that is ready on this machine, the packages that make clips under
+    "Video" and the extras (`works_on`) under "Extras". Empty when there is none."""
     states = await _workflow_states()
-    return [*_workflow_part(states, video=True), *_workflow_part(states, video=False)]
-
-
-def _workflow_part(states: dict[str, dict[str, list[Any]]] | None, *,
-                   video: bool) -> list[str]:
-    """One part of `_video_lines`: one line per package with a workflow that is ready
-    on this machine, then those with none ready. Empty when there is none."""
-    lines = []
-    makers = 0  # ready packages that make clips (not the tools that cut, join, improve)
+    makers: list[str] = []
+    extras: list[str] = []
+    scene_makers = 0  # ready packages that make clips in scenes
     for name, pkg in packages().items():
-        if not pkg.workflows() or _makes_video(pkg) != video:
-            continue
         ready = [w for w in pkg.workflows() if states is None or not states[f"{name}.{w}"]]
-        if ready:
+        if not ready:
+            continue
+        if pkg.works_on:
+            line = (f"- `{name}` ({pkg.title or name}, works on "
+                    f"{'images' if pkg.works_on == 'image' else 'video'}): "
+                    + (f"{pkg.description} " if pkg.description else "")
+                    + f'Read `get_guide(package="{name}")` before using it.')
+        else:
             line = (f"- `{name}`: {pkg.description or pkg.title or name} "
                     f'Read `get_guide(package="{name}")` before using it.')
-            if pkg.timeline:
-                line += (" It makes scenes of several clips (`plan_scene`). "
-                         + _video_facts(pkg, ready))
-                makers += 1
-            others = [w for w in pkg.workflows() if w not in ready
-                      and states is not None and _lacks_package_files(pkg, states[f"{name}.{w}"])]
-            if others and _install_unavailable() is None and not _installing(pkg):
-                line += (f" Not ready yet: {', '.join(others)}; "
-                         f'`install_package(package="{name}")` adds them, once the person '
-                         "agrees to the download.")
-            lines.append(line)
-    absent = [f"- `{name}`: {pkg.description or pkg.title or name}"
-              for name, pkg in packages().items()
-              if states is not None and pkg.workflows() and _makes_video(pkg) == video
-              and all(states[f"{name}.{w}"] for w in pkg.workflows())]
-    if absent and _install_unavailable() is None:
+        if pkg.timeline:
+            line += (" It makes scenes of several clips (`plan_scene`). "
+                     + _video_facts(pkg, ready))
+            scene_makers += 1
+        others = [w for w in pkg.workflows() if w not in ready
+                  and states is not None and _lacks_package_files(pkg, states[f"{name}.{w}"])]
+        if others and _install_unavailable() is None and not _installing(pkg):
+            line += (f" Not ready yet: {', '.join(others)}; "
+                     f'`install_package(package="{name}")` adds them, once the person '
+                     "agrees to the download.")
+        (extras if pkg.works_on else makers).append(line)
+    missing = [(name, pkg) for name, pkg in packages().items()
+               if states is not None and pkg.workflows()
+               and all(states[f"{name}.{w}"] for w in pkg.workflows())]
+    absent: list[str] = []
+    if missing and _install_unavailable() is None:
         absent = ["", ("Not installed here; `install_package` adds one, once the person "
-                       "agrees to the download:"), *absent]
-    else:
-        absent = []
-    title = "## Video" if video else "## Image tools"
+                       "agrees to the download:"),
+                  *[f"- `{name}`: {pkg.description or pkg.title or name}"
+                    + (" (an extra, not a model)" if pkg.works_on else "")
+                    for name, pkg in missing]]
+    unanswered = ["ComfyUI did not answer, so they may not be ready."] if states is None else []
+    lines: list[str] = []
+    if makers:
+        lines += ["", "## Video", "These make video, with `run_workflow`:", *makers, *unanswered,
+                  *(VIDEO_CHOICE if scene_makers > 1 else [])]
+    if extras:
+        lines += ["", "## Extras",
+                  ("These change a picture or video already made, here or brought by the "
+                   "person, with `run_workflow`. They are not models to choose."),
+                  *extras, *([] if makers else unanswered)]
     if not lines:
-        return absent and ["", title, *absent[1:]]
-    said = ("These make video, with `run_workflow`:" if video else
-            "These make or change an image, with `run_workflow`; they are not image "
-            "models for `render`, and they make no video:")
-    return ["", title, said, *lines,
-            *(["ComfyUI did not answer, so they may not be ready."] if states is None else []),
-            *(VIDEO_CHOICE if makers > 1 else []),
-            *absent, *(_recent_scene_lines() if video else [])]
+        only_extras = all(pkg.works_on for _, pkg in missing)
+        return absent and ["", "## Extras" if only_extras else "## Video", *absent[1:]]
+    return [*lines, *absent, *_recent_scene_lines()]
 
 
 #: How the chat chooses among the packages that make clips, shown when there are two
@@ -928,11 +925,11 @@ def _example(pkg: ModelPackage, name: str) -> str:
 
 
 async def _video_guide(pkg: ModelPackage) -> str:
-    """`get_guide` for a package of workflows (video, or image tools such as
+    """`get_guide` for a package of workflows (video, or an extra such as
     `angles`): each workflow's inputs, the
     values of the recipe, then the package's own guide."""
     states = await _workflow_states()
-    lines = [f"# {'Video' if _makes_video(pkg) else 'Tools'}: {pkg.name}", ""]
+    lines = [f"# Extra: {pkg.title or pkg.name}" if pkg.works_on else f"# Video: {pkg.name}", ""]
     if pkg.description:
         lines += [pkg.description, ""]
     files = [f"`{spec.default}`" for spec in pkg.params.values()
@@ -3612,7 +3609,7 @@ async def _install(key: str, title: str, models: list[dict[str, Any]],
 
 @mcp.tool()
 async def install_package(package: str, confirm: bool = False) -> str:
-    """Install a model package arthouse knows and ComfyUI lacks: its model files and
+    """Install a package arthouse knows and ComfyUI lacks, a model or an extra: its model files and
     the custom nodes it needs, from the package's own list.
 
     Call it first without `confirm`: it answers what would be installed, how large the
@@ -3623,8 +3620,8 @@ async def install_package(package: str, confirm: bool = False) -> str:
     arthouse and ComfyUI on the same disk.
 
     Args:
-        package: A package name from `get_guide` or `check_environment`, such as `wan22`,
-            or an add-on: `areas` (the detectors `edit` uses to find a part by name).
+        package: A package name from `get_guide` or `check_environment`, such as `wan22`
+            or the extra `video`, or an add-on: `areas` (the detectors `edit` uses to find a part by name).
         confirm: True only after the person agreed to what the first call listed.
     """
     await _ask_comfyui_folders()

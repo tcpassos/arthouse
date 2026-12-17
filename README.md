@@ -163,8 +163,18 @@ up such a pod and hand its address to arthouse.
 | `krea2` | Krea 2 | Generate photos, illustrations and designs from a plain description, with text in the image and style LoRAs | tested | 16 GB (12 GB with `krea2_turbo_nvfp4.safetensors`) |
 | `wan22` | Wan 2.2 | Video from an image, in clips of up to 5 seconds that can be continued clip by clip | tested | 24 GB (ComfyUI peaked near 17 GB on a 48 GB card) |
 | `ltx25` | LTX 2.5 | Video with sound (speech, music, effects) from an image or a prompt, up to 10 seconds a call; between two images, in a loop, or continued | tested | 28 GB (ComfyUI peaked near 24 GB on a 48 GB card) |
-| `video` | Video tools | Smooths, upscales, cuts and joins videos, made here or uploaded | tested | 12 GB (ComfyUI peaked near 11 GB on a 48 GB card) |
-| `angles` | Angles of a place | The same place from another side, from above or below, nearer or farther, or one part of it up close, from one picture of it | tested | 24 GB (about 30 GB of weights; about 60 s an image on an A40) |
+
+### Extras
+
+Extras are tools that work on what the models make, or on a file the person brings. They
+make nothing from words and are never a model to choose: the chat lists them apart in
+`get_guide`, and comfyforge.app offers each one beside the models of its kind
+(`works_on` in `model.yaml`).
+
+| Package | Extra | Works on | What the chat can do | Status | Min. VRAM |
+|---|---|---|---|---|---|
+| `video` | Video finishing | video | Make a clip smoother or larger, cut it, or join two, made here or uploaded | tested | 12 GB (ComfyUI peaked near 11 GB on a 48 GB card) |
+| `angles` | New angles of a place | images | See the place in a picture from another side, from above or below, nearer or farther, or one part of it up close | tested | 24 GB (about 30 GB of weights; about 60 s an image on an A40) |
 
 ### What each package can do
 
@@ -203,7 +213,7 @@ package gains an operation, a control or a param, update the table.
 
 **Video**
 
-| Feature | `wan22` | `ltx25` | `video` |
+| Feature | `wan22` | `ltx25` | `video` (extra) |
 |---|---|---|---|
 | Text to video | — | ✓ | |
 | Image to video | ✓ | ✓ | |
@@ -225,9 +235,9 @@ package gains an operation, a control or a param, update the table.
 | Join | | | ✓ |
 | Keeps the sound when upscaling or smoothing | | | ✓ |
 
-**Image tools**
+**Extras for images**
 
-| Feature | `angles` |
+| Feature | `angles` (extra) |
 |---|---|
 | The same place from another side (left, right, the far corner) | ✓ |
 | From above or below, nearer or farther | ✓ |

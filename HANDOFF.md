@@ -70,7 +70,7 @@ skills/civitai/, skills/huggingface/           busca de LoRAs e modelos pelos se
 models/anima/                                  model.yaml, guide.md, generate.json, comfyforge.json
 models/krea2/                                  o mesmo, mais comfyforge.turbo_nvfp4.json (a outra variante)
 models/wan22/, models/ltx25/, models/video/    pacotes só de workflows (`operations:`), rodados por `run_workflow`
-models/angles/                                 ferramenta de imagem (outro ângulo do lugar), também por `run_workflow`
+models/angles/                                 extra de imagem (outro ângulo do lugar), também por `run_workflow`
 models/index.json                              catálogo dos pacotes, gerado por `python -m arthouse.catalog`
 src/arthouse/                                     server.py, http.py, settings.py, modelpkg.py, catalog.py,
                                                connection.py, install.py, choices.py, images.py,
@@ -1258,6 +1258,14 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     cena regravada pela 0.17.0 não abre nela; elementos abrem, mas perdem o arquivo de
     modelo e o ângulo das vistas ao serem regravados. Plano e teste:
     `release/plano-lancamento-0.17.0.md`, nos arquivos do projeto.
+73. **Extras: `video` e `angles` não são modelos** (17/12/2026). Campo `works_on`
+    (`image` ou `video`) no model.yaml e no catálogo: o pacote trabalha sobre o que os
+    modelos fazem, ou sobre um arquivo da pessoa, e não faz nada a partir de palavras.
+    O `get_guide` os lista em "## Extras" (no lugar de "Image tools"), e o guia de cada
+    um abre com "# Extra: <título>". Títulos novos: Video finishing e New angles of a
+    place. O comfyforge mostra os extras à parte dos modelos no /build e no Início
+    rápido, com o que cada um acrescenta; em catálogo antigo, reconhece `video` e
+    `angles` pelo nome.
 
 ## 6. O que falta
 
