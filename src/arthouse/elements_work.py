@@ -409,8 +409,8 @@ async def _make(item: Item) -> None:
         else:
             wanted = [(e, item.variant if e.id == shown.id and not v else v) for e, v in wanted]
         scene = Scene(id="scene-elements-try", model="")
-        prompt, controls, loras, _ = elements_server._compose(text, wanted, pkg, scene, dims)
-        controls = [c for c in controls if await _can_follow(pkg, c.get("kind"))]
+        prompt, controls, loras, _ = elements_server._compose(
+            text, wanted, pkg, scene, dims, await elements_server.usable_controls(pkg, wanted))
         control = controls[0] if len(controls) == 1 else controls or None
     if _is_cancelled(item):
         return

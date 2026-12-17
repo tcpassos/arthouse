@@ -89,7 +89,10 @@ Only a package that `get_guide` says makes scenes.
    `@Name` ("@Mira waits at the bus stop, rain"), and `scene_keyframe` makes those
    pictures from the elements; write `@` every time. A look that comes back in several
    scenes (winter clothes, hair tied up) is a variant, `@Mira:winter`; a change for one
-   picture goes only in its text. Places and things come back by their words only.
+   picture goes only in its text. A place with an image (the place empty, in the
+   scene's shape) keeps that place and that view in every block on a model that
+   follows places (`scene_keyframe` says "by its image"); another view is a variant
+   with its own image. Things, and places without an image, come back by their words.
 3. **The editor is on screen** when the result says so: the user reorders, retimes
    and generates there. Say in one sentence what you laid out and how long it takes
    (`estimate_seconds`). Call `render_scene` only when they ask; a result with

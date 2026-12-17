@@ -651,6 +651,18 @@ class Suggestion(BaseModel):
     prompt: str = Field(min_length=1)
 
 
+class Follow(BaseModel):
+    """How an element of the scene (see `elements`) keeps its picture on this model: the
+    control that follows it and, when it is not the control's own, how strongly."""
+    model_config = ConfigDict(extra="forbid")
+    control: str
+    strength: float | None = Field(gt=0, le=2, default=None)
+
+
+#: What an element follows when the package does not say: its own control, by name.
+DEFAULT_FOLLOWS = {"character": "character", "style": "style"}
+
+
 class ModelPackage(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str
@@ -688,6 +700,10 @@ class ModelPackage(BaseModel):
     #: The pairs of `controls` one render can follow at once, each measured to work
     #: together on this model. Any other two are refused. Absent means one at a time.
     control_pairs: list[tuple[str, str]] = Field(default_factory=list)
+    #: Which control keeps each kind of element of a scene alike from its picture, by
+    #: kind ("character", "place", "style"). Absent: a character follows `character`
+    #: and a style `style`, where the package has them; a place goes by its words.
+    follows: dict[Literal["character", "place", "style"], Follow] | None = None
     #: Starter prompts that suit this model, for a chat's empty screen. A chat front
     #: end reads them from model.yaml; arthouse itself does not use them.
     suggestions: list[Suggestion] = Field(default_factory=list)
@@ -1049,9 +1065,17 @@ def _validate_library(pkg: ModelPackage, graph: dict) -> None:
             raise PackageError(f"{pkg.name} library '{kind}': {exc}") from None
 
 
+def follows(pkg: ModelPackage) -> dict[str, Follow]:
+    """How each kind of element keeps its picture on this package (see `follows`)."""
+    if pkg.follows is not None:
+        return {str(kind): follow for kind, follow in pkg.follows.items()}
+    return {kind: Follow(control=name) for kind, name in DEFAULT_FOLLOWS.items()
+            if name in pkg.controls}
+
+
 def _validate_controls(pkg: ModelPackage) -> None:
     """Each control finds in the `generate` workflow the wires it replaces and reads."""
-    if not pkg.controls:
+    if not pkg.controls and not pkg.follows:
         return
     op = pkg.operations.get("generate")
     if not isinstance(op, Operation):
@@ -1061,6 +1085,14 @@ def _validate_controls(pkg: ModelPackage) -> None:
             control_mod.check_wires(pkg.graphs["generate"], control, op)
         except slots.SlotError as exc:
             raise PackageError(f"{pkg.name} control '{kind}': {exc}") from None
+    for kind, follow in (pkg.follows or {}).items():
+        followed = pkg.controls.get(follow.control)
+        if followed is None:
+            raise PackageError(f"{pkg.name}: 'follows' {kind} names '{follow.control}', "
+                               "which is not one of its controls")
+        if follow.strength is not None and not control_mod.dialed(followed):
+            raise PackageError(f"{pkg.name}: 'follows' {kind} gives a strength, but control "
+                               f"'{follow.control}' takes none")
     for pair in pkg.control_pairs:
         unknown = [kind for kind in pair if kind not in pkg.controls]
         if unknown or pair[0] == pair[1]:

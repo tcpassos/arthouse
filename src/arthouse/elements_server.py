@@ -26,11 +26,12 @@ from PIL import Image as PILImage
 from PIL import ImageOps
 
 from arthouse import elements as elements_mod
-from arthouse import scene_server, scenes
+from arthouse import modelpkg, scene_server, scenes
 from arthouse import server as srv
 from arthouse.elements import ElementError, Entry
 from arthouse.modelpkg import ModelPackage
 from arthouse.render import generate as gen_mod
+from arthouse.render import library
 from arthouse.render import workflow as workflow_mod
 from arthouse.scenes import Scene, SceneError
 
@@ -44,7 +45,16 @@ KEYFRAMES_MAX = 4
 #: The shapes a scene can have, as width / height.
 ASPECTS = {"16:9": 16 / 9, "9:16": 9 / 16, "1:1": 1.0, "4:3": 4 / 3, "3:4": 3 / 4}
 #: The control kinds that follow a element's picture, by the entry's kind.
-_FOLLOWS = {"character": "character", "style": "style"}
+#: The kinds of element that keep their picture on a model that says how
+#: (`follows` in its model.yaml); an object goes by its words.
+_PICTURED = ("character", "place", "style")
+#: The order the controls are chosen in, when a picture can hold only some: the
+#: character first, then the place, then the style.
+_PRIORITY = {"character": 0, "place": 1, "style": 2}
+#: How far apart the shapes of a place's picture and of the render may be (width over
+#: height, either way round) before the picture is left out: the render crops it to
+#: its own shape from the centre, and a wide room in a tall frame keeps a third of it.
+_SHAPE_APART = 1.6
 
 
 def _cfg():
@@ -273,6 +283,9 @@ Args:
     tags: {"traits", "look"} in the image model's tags, when its guide uses tags.
     generation_id: An image of it. For a character: a square bust portrait on a
         plain background, which is what keeps them alike (make it with render first).
+        For a place: the place empty (no people), in the scene's shape; on a model
+        that keeps places by their image, every block with it shares that place and
+        that view (another view: a variant with its own image).
     variant: A look that comes back in several scenes ("winter"), with its own `look`
         and image: add/update/remove it under the entry. A change for one picture only
         is not a variant: write it in that picture's text.
@@ -386,7 +399,7 @@ def _add(data_dir: Path, name: str, kind: str | None, traits: str | None, look: 
         if kind == "character" and gen.width != gen.height:
             said.append("the image is not square: a square bust portrait on a plain "
                         "background keeps a character best")
-    elif kind in _FOLLOWS:
+    elif kind in _PICTURED:
         said.append("no image: it comes back by its words only")
     elements_mod.save(data_dir, entry)
     return entry, said
@@ -585,32 +598,81 @@ def _size_name(pkg: ModelPackage, aspect: str) -> str:
 
 def _reference(pkg: ModelPackage, entry: Entry, variant: str | None,
                size: tuple[int, int]) -> str:
-    """The entry's picture padded (not cropped) to the render's shape, kept as a
-    generation the control can follow. Cropping a bust to a wide frame cuts the head."""
+    """The entry's picture kept as a generation the control can follow. A character's
+    is padded (not cropped) to the render's shape: cropping a bust to a wide frame cuts
+    the head. A place's goes whole, and the render crops it to its shape from the
+    centre: padding would add a hard edge the lines would draw as a wall."""
     cfg = _cfg()
     pic = elements_mod.anchor(entry, variant)
     path = elements_mod.picture_path(cfg.data_dir, entry, pic)  # type: ignore[arg-type]
-    key = f"{entry.id}|{pic.file}|{size[0]}x{size[1]}"  # type: ignore[union-attr]
+    whole = entry.kind == "place"
+    key = f"{entry.id}|{pic.file}|" + ("whole" if whole else f"{size[0]}x{size[1]}")  # type: ignore[union-attr]
     known = _references.get(key)
     if known and _gen(known) is not None:
         return known
     try:
         with PILImage.open(path) as img:
-            padded = ImageOps.pad(img.convert("RGB"), size, PILImage.Resampling.LANCZOS,
-                                  color=(255, 255, 255))
+            kept = img.convert("RGB") if whole else ImageOps.pad(
+                img.convert("RGB"), size, PILImage.Resampling.LANCZOS, color=(255, 255, 255))
     except OSError as exc:
         raise ElementError(f"the image of {entry.name} cannot be read ({exc}): give it again "
                         "with elements update") from None
     gen_id = gen_mod.new_generation_id()
     cfg.images_dir.mkdir(parents=True, exist_ok=True)
     out = cfg.images_dir / f"{gen_id}.png"
-    padded.save(out, format="PNG")
+    kept.save(out, format="PNG")
     _references[key] = gen_id
     gen = gen_mod.Generation(id=gen_id, model=pkg.name, operation=CAST_REF, status="done",
-                             prompt_id="", prompt="", seed=0, size=f"{size[0]}x{size[1]}",
-                             width=size[0], height=size[1], images=[str(out)])
+                             prompt_id="", prompt="", seed=0, size=f"{kept.width}x{kept.height}",
+                             width=kept.width, height=kept.height, images=[str(out)])
     gen_mod.save_generation(cfg.generations_dir, gen)
     return gen_id
+
+
+def _shape_fits(entry: Entry, variant: str | None, size: tuple[int, int]) -> bool:
+    """Whether a place's picture is near enough the render's shape to be cropped to it.
+    A picture that cannot be read is let through: `_reference` says so."""
+    pic = elements_mod.anchor(entry, variant)
+    try:
+        with PILImage.open(elements_mod.picture_path(_cfg().data_dir, entry, pic)) as img:  # type: ignore[arg-type]
+            ratio = (img.width / img.height) / (size[0] / size[1])
+    except (OSError, ZeroDivisionError):
+        return True
+    return 1 / _SHAPE_APART <= ratio <= _SHAPE_APART
+
+
+async def usable_controls(pkg: ModelPackage,
+                          wanted: list[tuple[Entry, str | None]] | None = None
+                          ) -> set[str] | None:
+    """The controls the elements follow (`follows`) whose files ComfyUI has, so that a
+    picture whose control is missing goes by its words instead of failing the render.
+    A folder ComfyUI cannot list (a node pack it lacks) counts as missing. None: no
+    folder answered (ComfyUI is not there, and the render says so), or nothing in
+    `wanted` has a picture to follow."""
+    if wanted is not None and not any(e.kind in _PICTURED and elements_mod.anchor(e, v)
+                                      for e, v in wanted):
+        return None
+    client = srv._client()
+    names = {f.control for f in modelpkg.follows(pkg).values()}
+    listed: dict[str, list[str] | None] = {}
+    out: set[str] = set()
+    for kind in sorted(names):
+        ok = True
+        for folder, file in pkg.controls[kind].files():
+            if folder not in listed:
+                try:
+                    listed[folder] = await client.model_files(folder)
+                except Exception:  # noqa: BLE001  told below: all failed, or this one
+                    listed[folder] = None
+            files = listed[folder]
+            if files is None or not library.file_installed(files, file):
+                ok = False
+                break
+        if ok:
+            out.add(kind)
+    if listed and all(v is None for v in listed.values()):
+        return None
+    return out
 
 
 #: How an entry's words are introduced when the names are left out of the prompt.
@@ -626,15 +688,17 @@ _rendering: dict[tuple[str, str],
 
 
 def _compose(text: str, wanted: list[tuple[Entry, str | None]], pkg: ModelPackage,
-             scene: Scene, size: tuple[int, int]) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]], list[str]]:
+             scene: Scene, size: tuple[int, int], usable: set[str] | None = None
+             ) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]], list[str]]:
     """The prompt, the controls, the LoRAs and what was said about how each entry went
-    in."""
+    in. `usable`: the controls whose files are there (None: take them all as there).
+
+    The entries that follow a picture are chosen by kind, the first character, then the
+    first place, then the first style, each only where it makes a pair the model takes
+    with those already chosen; the controls go in that order."""
     vocab = pkg.vocabulary
     words = [elements_mod.plain_text(mark_names(text, wanted), wanted).strip()]
     loras: list[dict[str, Any]] = []
-    controls: list[dict[str, Any]] = []
-    said: list[str] = []
-    characters = [(e, v) for e, v in wanted if e.kind == "character"]
     names = elements_mod.named(wanted)
     distinct = {e.id for e, _ in wanted}
     described: set[str] = set()
@@ -648,22 +712,56 @@ def _compose(text: str, wanted: list[tuple[Entry, str | None]], pkg: ModelPackag
             loras.append({"name": lo.name, "strength": lo.strength})
             if lo.trigger:
                 words.insert(1, lo.trigger)
-        follow = _FOLLOWS.get(entry.kind)
-        pic = elements_mod.anchor(entry, variant)
-        how = "by its words"
-        if follow and pic is not None and follow in pkg.controls:
-            taken = {c["kind"] for c in controls}
-            pair_ok = not controls or any(set(p) == taken | {follow} for p in pkg.control_pairs)
-            first_character = entry.kind != "character" or (entry, variant) == characters[0]
-            if follow not in taken and pair_ok and first_character:
-                controls.append({"generation_id": _reference(pkg, entry, variant, size),
-                                 "kind": follow})
-                how = "by its image"
-        said.append(f"{entry.name}{':' + variant if variant else ''} {how}")
+    controls, why = _choose_controls(wanted, pkg, size, usable)
+    said = [f"{e.name}{':' + v if v else ''} {why.get((e.id, v), 'by its words')}"
+            for e, v in wanted]
     if scene.style.strip():
         words.append(scene.style.strip())
     prompt = ". ".join(w.strip().rstrip(".") for w in words if w and w.strip())
     return prompt, controls, loras, said
+
+
+def _choose_controls(wanted: list[tuple[Entry, str | None]], pkg: ModelPackage,
+                     size: tuple[int, int], usable: set[str] | None
+                     ) -> tuple[list[dict[str, Any]], dict[tuple[str, str | None], str]]:
+    """The controls of the picture and how each entry with a picture went in, by
+    (entry id, variant)."""
+    follows = modelpkg.follows(pkg)
+    controls: list[dict[str, Any]] = []
+    why: dict[tuple[str, str | None], str] = {}
+    first: set[str] = set()
+    pictured = [(e, v) for e, v in wanted
+                if e.kind in _PICTURED and elements_mod.anchor(e, v) is not None]
+    for entry, variant in sorted(pictured, key=lambda ev: _PRIORITY[ev[0].kind]):
+        key = (entry.id, variant)
+        follow = follows.get(entry.kind)
+        if entry.kind in first:
+            why[key] = f"by its words (only the first {entry.kind} follows an image)"
+            continue
+        first.add(entry.kind)
+        if follow is None:
+            why[key] = f"by its words ({pkg.name} keeps a {entry.kind} by its words)"
+            continue
+        if usable is not None and follow.control not in usable:
+            why[key] = f"by its words (the {follow.control} control is not installed)"
+            continue
+        taken = {c["kind"] for c in controls}
+        if follow.control in taken or (controls and not any(
+                set(p) == taken | {follow.control} for p in pkg.control_pairs)):
+            held = " and ".join(sorted(taken))
+            why[key] = f"by its words ({pkg.name} cannot add it to {held})"
+            continue
+        if entry.kind == "place" and not _shape_fits(entry, variant, size):
+            why[key] = ("by its words (its image is not the scene's shape: give one "
+                        "nearer the scene's shape)")
+            continue
+        control: dict[str, Any] = {"generation_id": _reference(pkg, entry, variant, size),
+                                   "kind": follow.control}
+        if follow.strength is not None:
+            control["strength"] = follow.strength
+        controls.append(control)
+        why[key] = "by its image"
+    return controls, why
 
 
 def written(text: str, name: str) -> bool:
@@ -789,8 +887,9 @@ async def scene_keyframe(scene_id: str, block: str | None = None, prompt: str | 
                 if loose:
                     warnings.append(f"block {n}: {', '.join(loose)} written without @, so not "
                                     "taken from the elements")
-                if len({e.id for e, _ in wanted if e.kind == "character"}) > 1:
-                    warnings.append(f"block {n}: only the first character follows an image; "
+                if len({e.id for e, v in wanted if e.kind == "character"
+                        and elements_mod.anchor(e, v) is not None}) > 1:
+                    warnings.append(f"block {n}: only the first character with an image follows it; "
                                     "the others come by their words and may look like the "
                                     "first. One character a picture holds best")
                 jobs.append((b.id, text, wanted, b.start))
@@ -800,8 +899,9 @@ async def scene_keyframe(scene_id: str, block: str | None = None, prompt: str | 
                                             [w for _, _, ws, _ in jobs for w in ws], installed)
         size = _size_name(pkg, new_aspect)
         dims = pkg.operation(gen_mod.OPERATION).sizes[size]
+        usable = await usable_controls(pkg, [w for _, _, ws, _ in jobs for w in ws])
         for bid, text, wanted, start_before in jobs:
-            full, controls, loras, how = _compose(text, wanted, pkg, scene, dims)
+            full, controls, loras, how = _compose(text, wanted, pkg, scene, dims, usable)
             params = {"loras": loras} if loras else None
             result = await srv.render(full, size=size, package=pkg.name,
                                       control=(controls[0] if len(controls) == 1 else
@@ -1114,7 +1214,8 @@ async def _make_picture(scene_id: str, bid: str,
         pkg, aspect = _settle_model(scene, None, None, wanted, installed)
     size = _size_name(pkg, aspect)
     dims = pkg.operation(gen_mod.OPERATION).sizes[size]
-    full, controls, loras, how = _compose(text, wanted, pkg, scene, dims)
+    full, controls, loras, how = _compose(text, wanted, pkg, scene, dims,
+                                          await usable_controls(pkg, wanted))
     result = await srv.render(full, size=size, package=pkg.name,
                               control=(controls[0] if len(controls) == 1 else controls or None),
                               params={"loras": loras} if loras else None, scene=text)

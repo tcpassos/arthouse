@@ -349,9 +349,23 @@ controls:
 # Measured on a pod (L40S, a crouching figure turned into a knight in a castle):
 # `lines` with `depth` and `depth` with `pose` both hold the pose and take the
 # prompt's scene, at each one's own default strength and a little below it.
+#
+# `character` with `lines` was measured on an RTX 3070 (Anima Turbo 1.2b, 8 GB): a
+# character's picture with the lines of a place's picture at 1.0 keeps both the room
+# and the face, about 11 s and 7.4 GB at 1344x768. With lines at 0.5 or 0.35, or with
+# `depth` up to 1.0, the face takes over and the place is lost.
 control_pairs:
   - [lines, depth]
   - [depth, pose]
+  - [character, lines]
+
+# How the elements of a scene keep their pictures (see `elements`): a place by the
+# lines of its picture at 1.0, the strength at which a layout falls into place (as
+# `lines`' drawing_strength), so every block with it shares the place and its view.
+follows:
+  character: {control: character}
+  place: {control: lines, strength: 1.0}
+  style: {control: style}
 
 # Starter prompts for a chat's empty screen.
 suggestions:

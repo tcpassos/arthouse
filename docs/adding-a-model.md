@@ -185,6 +185,22 @@ List a pair only after measuring it: two controls that each work alone can blur 
 picture together. Two that both replace a wire besides the model's (the prompt,
 say) are refused at load.
 
+A scene's elements (see the `elements` tool) keep their pictures through these
+controls. Without `follows`, a character follows the control named `character` and a
+style the one named `style`, where the package has them, and a place goes by its
+words. `follows` says it outright, with a strength where the control's own does not
+suit (it must be a control that takes a strength):
+
+```yaml
+follows:
+  character: {control: character}
+  place: {control: lines, strength: 1.0}
+  style: {control: style}
+```
+
+The character is chosen first, then the place, then the style, each only where it
+makes one of `control_pairs` with those already in; the others go by their words.
+
 A kind's name is a key you choose, and nothing in the code checks that a control
 called `pose` follows a pose. That is why the promise is written here: **use one of
 these names only for a control that keeps this promise**, so the chat can ask any
