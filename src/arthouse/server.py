@@ -743,13 +743,30 @@ async def _workflow_states() -> dict[str, dict[str, list[Any]]] | None:
     return {full: workflow_mod.missing(pkg, name, info) for full, (pkg, name) in known.items()}
 
 
+def _makes_video(pkg: ModelPackage) -> bool:
+    """Whether a package of workflows gives a video from any of them. One whose
+    workflows all give images (such as `angles`) is an image tool, not a video model."""
+    return any(op.output is not None and op.output.type == "video"
+               for op in pkg.workflows().values())
+
+
 async def _video_lines() -> list[str]:
-    """The video part of `get_guide()`: one line per package with a workflow that is
-    ready on this machine. Empty when there is none."""
+    """The workflow parts of `get_guide()`: "Video" for the packages whose workflows
+    give a video, "Image tools" for those whose workflows all give images. Empty when
+    there is none."""
     states = await _workflow_states()
+    return [*_workflow_part(states, video=True), *_workflow_part(states, video=False)]
+
+
+def _workflow_part(states: dict[str, dict[str, list[Any]]] | None, *,
+                   video: bool) -> list[str]:
+    """One part of `_video_lines`: one line per package with a workflow that is ready
+    on this machine, then those with none ready. Empty when there is none."""
     lines = []
     makers = 0  # ready packages that make clips (not the tools that cut, join, improve)
     for name, pkg in packages().items():
+        if not pkg.workflows() or _makes_video(pkg) != video:
+            continue
         ready = [w for w in pkg.workflows() if states is None or not states[f"{name}.{w}"]]
         if ready:
             line = (f"- `{name}`: {pkg.description or pkg.title or name} "
@@ -767,19 +784,23 @@ async def _video_lines() -> list[str]:
             lines.append(line)
     absent = [f"- `{name}`: {pkg.description or pkg.title or name}"
               for name, pkg in packages().items()
-              if states is not None and pkg.workflows()
+              if states is not None and pkg.workflows() and _makes_video(pkg) == video
               and all(states[f"{name}.{w}"] for w in pkg.workflows())]
     if absent and _install_unavailable() is None:
         absent = ["", ("Not installed here; `install_package` adds one, once the person "
                        "agrees to the download:"), *absent]
     else:
         absent = []
+    title = "## Video" if video else "## Image tools"
     if not lines:
-        return absent and ["", "## Video", *absent[1:]]
-    return ["", "## Video", "These make video, with `run_workflow`:", *lines,
+        return absent and ["", title, *absent[1:]]
+    said = ("These make video, with `run_workflow`:" if video else
+            "These make or change an image, with `run_workflow`; they are not image "
+            "models for `render`, and they make no video:")
+    return ["", title, said, *lines,
             *(["ComfyUI did not answer, so they may not be ready."] if states is None else []),
             *(VIDEO_CHOICE if makers > 1 else []),
-            *absent, *_recent_scene_lines()]
+            *absent, *(_recent_scene_lines() if video else [])]
 
 
 #: How the chat chooses among the packages that make clips, shown when there are two
@@ -907,10 +928,11 @@ def _example(pkg: ModelPackage, name: str) -> str:
 
 
 async def _video_guide(pkg: ModelPackage) -> str:
-    """`get_guide` for a package of video workflows: each workflow's inputs, the
+    """`get_guide` for a package of workflows (video, or image tools such as
+    `angles`): each workflow's inputs, the
     values of the recipe, then the package's own guide."""
     states = await _workflow_states()
-    lines = [f"# Video: {pkg.name}", ""]
+    lines = [f"# {'Video' if _makes_video(pkg) else 'Tools'}: {pkg.name}", ""]
     if pkg.description:
         lines += [pkg.description, ""]
     files = [f"`{spec.default}`" for spec in pkg.params.values()
