@@ -1,6 +1,6 @@
 # arthouse — passagem de bastão
 
-Estado em 16 de dezembro de 2026 (versão 0.15.0). Este arquivo resume o projeto, o que foi feito, o que
+Estado em 17 de dezembro de 2026 (versão 0.16.0). Este arquivo resume o projeto, o que foi feito, o que
 falta e o que é preciso para continuar em outra máquina ou em outra sessão.
 
 ## 1. O que é
@@ -43,10 +43,10 @@ a fonte das regras de pose e de roupa.
 
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
-| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.15.0`; o motor |
+| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.16.0`; o motor |
 | mcp-danbooru-characters | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru-characters | `master`; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
-| comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge (privado) | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.15.0`) |
+| comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge (privado) | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.16.0`) |
 | comfyui-docker | `C:\dev\comfyui-docker` | github.com/tcpassos/comfyui-docker | `master`; a imagem base e, em `chat/`, a imagem do chat |
 | comfyforge-plugin | — | github.com/tcpassos/comfyforge-plugin (público) | plugin de agente que sobe um pod com os pacotes escolhidos de `models/index.json`; `DEFAULT_REF` em `catalog.mjs` |
 | mcp-canvas | `C:\dev\mcp-canvas` | github.com/tcpassos/mcp-canvas | a página de pintar e desenhar no chat; o arthouse a fixa por commit no `pyproject.toml` |
@@ -61,7 +61,7 @@ mudaram) e o template do chat no Runpod.
 ### Estrutura do arthouse
 
 ```
-.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.15.0)
+.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.16.0)
 .mcp.json                                      registra o arthouse, o mcp-danbooru, o civitai e o huggingface
 skills/generate-image/SKILL.md                 ciclo: pedido, ficha da cena, prompt, render, correção
 skills/generate-video/SKILL.md                 vídeo a partir de uma imagem, clipe por clipe
@@ -73,11 +73,15 @@ models/wan22/, models/video/                   pacotes só de workflows (`operat
 models/index.json                              catálogo dos pacotes, gerado por `python -m arthouse.catalog`
 src/arthouse/                                     server.py, http.py, settings.py, modelpkg.py, catalog.py,
                                                connection.py, install.py, choices.py, images.py,
-                                               imports.py, jobs.py, nodes.py, profiles.py, sources.py, video.py
+                                               imports.py, jobs.py, nodes.py, profiles.py, sources.py, video.py,
+                                               scenes.py e scene_server.py (cena e editor), finishing.py,
+                                               elements*.py (elementos e a página deles), i18n.py,
+                                               lora_layout.py (LoRA do Anima no 2.9B), comfy_paths.py
+src/arthouse/locales/                             textos das páginas por idioma (en, pt-BR)
 src/arthouse/render/                              slots.py, client.py, generate.py, library.py, edit.py,
                                                control.py, pnginfo.py, workflow.py
 src/arthouse/canvas.py                            máscara, desenho e foto vindos do chat (a página é o mcp-canvas)
-tests/                                         712 testes (`uv run python -m pytest`)
+tests/                                         850 testes (`uv run python -m pytest`)
 data/                                          ignorado pelo git (imagens, datasets, cópias)
 ```
 
@@ -167,12 +171,12 @@ As imagens geradas pelo plugin instalado ficam em
   de teste do chat (`3ctbupfv6hspgc`) já não existem.
 - **Templates públicos do Runpod**: `9q2fj7ovm4` ("ComfyUI One-Click Deploy", imagem
   `tcpassos/comfyui-cloud:cu130`, volume de 50 GB) e `ga9y5isj3z` ("ComfyUI One-Click
-  Deploy with Chat", imagem `tcpassos/comfyui-cloud-chat:0.15.0`, portas 8080 e 8188,
-  `ARTHOUSE_REF=v0.15.0`, `CONFIG_URL` no config do Anima da mesma tag, sem
+  Deploy with Chat", imagem `tcpassos/comfyui-cloud-chat:0.16.0`, portas 8080 e 8188,
+  `ARTHOUSE_REF=v0.16.0`, `CONFIG_URL` no config do Anima da mesma tag, sem
   `ARTHOUSE_MODEL`, disco do contêiner de 40 GB e volume de 60 GB). O volume fica em
   60 GB por decisão do Tiago de 13/12; o texto do template avisa que vídeo (`wan22` ou `ltx25`,
   cerca de 40 GB cada) pede um pod com 110 GB, e os dois juntos cerca de 150 GB.
-  Regravado para a 0.15.0 no lançamento (item 69, imagem do chat 0.15.0), sem
+  Regravado para a 0.16.0 no lançamento (item 71, imagem do chat 0.16.0), sem
   `COMFYUI_TOKEN` nem senha no env. O texto do template está em
   `chat/TEMPLATE_README.md` do `comfyui-docker`; o template inteiro pode ser regravado
   pela API GraphQL do Runpod (`saveTemplate`).
@@ -189,7 +193,8 @@ As imagens geradas pelo plugin instalado ficam em
   - `tcpassos/comfyui-cloud`: `latest` e `cu130` (mesma imagem, ComfyUI v0.47.1, refeitas
     em 14/12 com a tela de login da 8188), `bake-v1` (ComfyUI v0.47.1, de 2/12) e `cu128` (aposentada
     em 14/12: congelada com ComfyUI v0.21.1, de maio, sem novas construções).
-  - `tcpassos/comfyui-cloud-chat`: `0.15.0` (16/12, regras do chat: página na tela é
+  - `tcpassos/comfyui-cloud-chat`: `0.16.0` (17/12, páginas do arthouse mandam mensagem ao
+    chat sem o diálogo "Confirm Prompt from Embed"; sobre a base de 14/12), `0.15.0` (16/12, regras do chat: página na tela é
     mostrada e `needs_yes` espera o sim; sobre a base de 14/12), `0.14.0` (15/12, anexo do chat para o arthouse, páginas
     sem o diálogo "Tool call", regras do chat para `next`; sobre a base de 14/12), `0.12.0`
     (14/12, com a tela de login da 8188, a linha de progresso e a compactação em 65%), `0.11.0` e `0.10.0`, construídas do
@@ -1210,6 +1215,25 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     os Turbo 1.1, 1.2 e 1.2b. Sem leitura do `.metadata.json` do LoRA Manager (decisão do
     Tiago: nada de depender de um nó opcional). Upload de teste no Civitai confirmou o
     vínculo do checkpoint pelo `Civitai resources`.
+
+71. **Versão 0.16.0** (17/12/2026). Junta o que entrou desde a 0.15.0: elementos
+    (personagens, lugares, objetos e estilos guardados entre cenas, ferramenta `elements`,
+    quadros da cena feitos deles por `scene_keyframe`, `plan_scene(elements, start_plan,
+    aspect)`; #39, nasceu `cast` e virou `elements` antes da tag); a página de Elementos
+    (`elements_studio`: criar e editar à mão, retratos, provas numa cena, modelo e LoRAs
+    por elemento; #44, #45); elementos no editor da cena, quadro de cada bloco pelo texto e
+    por quem aparece, `show_scene`, ritmo e qualidade da cena no rodapé, aviso ao chat
+    quando o vídeo fica pronto, `improve_video` com opções numeradas, cena com o arquivo do
+    `use_file` e `render_scene` conferindo arquivos antes de enfileirar (#43); sem modelo de
+    imagem, as páginas não oferecem desenhar (#46); textos das páginas em
+    `locales/<idioma>.json` (#47); vídeo de anime ampliado pelo 2x-AnimeSharpV4 em vez do
+    SeedVR2 (#48); Anima Turbo 1.2b como padrão (#41; instalação só com o 1.1 precisa
+    baixar o 1.2b); LoRA do Anima no Anima 2.9B com blocos renumerados (#42); metadados do
+    Civitai no ComfyUI local (#40, item 70). Imagem do chat `comfyui-cloud-chat:0.16.0`
+    (comfyui-docker #19: páginas do arthouse mandam mensagem ao chat sem o diálogo), sobre a
+    mesma base de 14/12. `ARTHOUSE_REF` do site, `DEFAULT_REF` do plugin e o template vão
+    para `v0.16.0`. 850 testes. Volta para a 0.15.0 não abre cenas gravadas pela 0.16.0.
+    Plano e teste: `release/plano-lancamento-0.16.0.md`, nos arquivos do projeto.
 
 ## 6. O que falta
 
