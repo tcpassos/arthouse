@@ -18,7 +18,6 @@ import math
 import re
 import secrets
 import time
-from importlib import resources
 from pathlib import Path
 from typing import Any
 
@@ -587,7 +586,8 @@ def _seen(scene: Scene) -> None:
               mime_type=mcp_media.RESOURCE_MIME)
 def timeline_page() -> str:
     srv.page_fetched()
-    return resources.files("arthouse").joinpath("timeline.html").read_text(encoding="utf-8")
+    from arthouse import i18n
+    return i18n.page("timeline.html", "timeline")
 
 
 #: When an editor last read each scene (in memory): one read lately is an editor that
