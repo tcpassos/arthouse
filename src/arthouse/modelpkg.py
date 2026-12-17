@@ -491,6 +491,9 @@ class Control(BaseModel):
     def _nodes_can_be_placed(self) -> Control:
         _check_file(self.folder, self.file)
         control_mod.check_nodes(self.nodes, self.extract)
+        if control_mod.second(self) and (self.extract or self.drawing_strength is not None):
+            raise ValueError("a control that reads '$second_image' follows no drawing: "
+                             "no 'extract' or 'drawing_strength'")
         for extra in self.also:
             if extra.node not in self.nodes or extra.node == self.extract:
                 raise ValueError(f"'also' names a node of 'nodes' that is always placed, "
@@ -528,6 +531,8 @@ class Instruct(BaseModel):
     def _nodes_can_be_placed(self) -> Instruct:
         _check_file(self.folder, self.file)
         control_mod.check_nodes(self.nodes)
+        if control_mod.SECOND in control_mod.used(self.nodes):
+            raise ValueError("an instruct reads one image: no '$second_image'")
         for extra in self.also:
             if extra.node not in self.nodes:
                 raise ValueError(f"'also' names a node of 'nodes', not '{extra.node}'")
@@ -702,7 +707,9 @@ class ModelPackage(BaseModel):
     control_pairs: list[tuple[str, str]] = Field(default_factory=list)
     #: Which control keeps each kind of element of a scene alike from its picture, by
     #: kind ("character", "place", "style"). Absent: a character follows `character`
-    #: and a style `style`, where the package has them; a place goes by its words.
+    #: and a style `style`, where the package has them; a place goes by its words. A
+    #: place's control that reads a second image (`$second_image`) takes the chosen
+    #: character's picture as that image, in place of the character's own control.
     follows: dict[Literal["character", "place", "style"], Follow] | None = None
     #: Starter prompts that suit this model, for a chat's empty screen. A chat front
     #: end reads them from model.yaml; arthouse itself does not use them.
@@ -1073,6 +1080,13 @@ def follows(pkg: ModelPackage) -> dict[str, Follow]:
             if name in pkg.controls}
 
 
+def place_needs_character(pkg: ModelPackage) -> bool:
+    """Whether a place follows its picture on this package only in a picture where a
+    character follows theirs: its control reads the character's as a second image."""
+    place = follows(pkg).get("place")
+    return place is not None and control_mod.second(pkg.controls[place.control])
+
+
 def _validate_controls(pkg: ModelPackage) -> None:
     """Each control finds in the `generate` workflow the wires it replaces and reads."""
     if not pkg.controls and not pkg.follows:
@@ -1093,6 +1107,11 @@ def _validate_controls(pkg: ModelPackage) -> None:
         if follow.strength is not None and not control_mod.dialed(followed):
             raise PackageError(f"{pkg.name}: 'follows' {kind} gives a strength, but control "
                                f"'{follow.control}' takes none")
+        if control_mod.second(followed) and (kind != "place" or "character" not in follows(pkg)):
+            raise PackageError(f"{pkg.name}: 'follows' {kind} names '{follow.control}', which "
+                               "reads a second image: only a place follows such a control, "
+                               "with the character's picture as that image, where a "
+                               "character follows one too")
     for pair in pkg.control_pairs:
         unknown = [kind for kind in pair if kind not in pkg.controls]
         if unknown or pair[0] == pair[1]:

@@ -936,7 +936,9 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
         control: Make the new image follow an earlier one: `{"generation_id": ...}`,
             optionally with `strength` and `kind`. Only for models whose guide has
             "Following an earlier image". A list of two such objects, each with its
-            `kind`, where that guide says which two go together.
+            `kind`, where that guide says which two go together. A kind that follows
+            two images (the guide says which) takes the second as
+            `second_generation_id`.
         count: 2 to 4 for that many versions of the same prompt, each with its own
             seed (with `seed`: seed, seed+1, ...), to show side by side with
             compare_images. For an open request ("some ideas for...") or when the
@@ -1102,16 +1104,58 @@ async def _follow(client: ComfyClient, pkg: ModelPackage, asked: dict[str, Any],
             raise RenderInputError(
                 f"control '{asked['kind']}' needs the file {file} in ComfyUI's {folder} "
                 "folder, and it is not there (check_environment has the link)")
+    other = None
+    if control_mod.second(spec):
+        other = _done_generation(asked["second_generation_id"])
+        refused = {SKETCH: "a drawing", BOARD: "a board", modelpkg.CUTOUT: "a cut-out"}
+        if other.operation in refused:
+            raise RenderInputError(f"control '{asked['kind']}': the second image is "
+                                   f"{refused[other.operation]}; pass a picture of who goes "
+                                   "in (the picture it was cut from, for a cut-out)")
+        await _check_second_image_nodes(client, spec, asked["kind"])
     if drawing:
         data = await asyncio.to_thread(control_mod.drawn, source.images[0], sizes[size],
                                        spec.thin_drawing)
     else:
         data = await asyncio.to_thread(control_mod.fitted, source.images[0], sizes[size])
     name = await client.upload_image(f"arthouse-{source.id}-{secrets.token_hex(3)}.png", data)
+    second_name = None
+    if other is not None:
+        second_name = await client.upload_image(
+            f"arthouse-{other.id}-{secrets.token_hex(3)}.png",
+            await asyncio.to_thread(control_mod.whole, other.images[0], sizes[size]))
     operation = pkg.operation(gen_mod.OPERATION)
     return size, {"edit": lambda graph: control_mod.apply(graph, spec, name, asked["strength"],
-                                                          drawing=drawing, operation=operation),
+                                                          drawing=drawing, operation=operation,
+                                                          second_name=second_name),
                   "record": {"control": asked}}
+
+
+async def _check_second_image_nodes(client: ComfyClient, spec: Any, kind: str) -> None:
+    """Refuse a control that reads a second image when a node of its piece does not
+    declare the input that image goes to: ComfyUI drops an input a node does not know,
+    so an older node pack would leave the second image out without a word. A ComfyUI
+    that says nothing of the inputs (or cannot be asked) is let through."""
+    try:
+        info = await _object_info(client)
+    except (ComfyError, ValueError):
+        return
+    if not isinstance(info, dict):
+        return
+    for node in spec.nodes.values():
+        for input_name, value in (node.get("inputs") or {}).items():
+            if value != control_mod.SECOND:
+                continue
+            about = info.get(node["class_type"])
+            known = about.get("input") if isinstance(about, dict) else None
+            if not isinstance(known, dict) or not known:
+                continue
+            declared = {**(known.get("required") or {}), **(known.get("optional") or {})}
+            if input_name not in declared:
+                raise RenderInputError(
+                    f"control '{kind}' needs a newer {node['class_type']} node (it has no "
+                    f"'{input_name}' input): update the custom node that has it "
+                    "(check_environment has the link)")
 
 
 def _workflows() -> dict[str, tuple[ModelPackage, str]]:
@@ -2263,6 +2307,12 @@ _CONTROL_HELP = {
                  "the framing and the clothes. Describe the character in the prompt as "
                  "well. Pass the `size` the new picture should have. To change "
                  "something in the earlier image itself, use `edit` instead.",
+    "character_in_place": "puts who is in a second image into the place of the earlier "
+                          "one: the place and its view stay, the face and clothes come "
+                          "from the second image, and the prompt says what they do and "
+                          "how far from the camera. Pass the place as `generation_id` "
+                          "and a portrait of who goes in as the second image. The place "
+                          "should be empty of people.",
     "style": "carries over how the earlier image is drawn or shot (the medium, the "
              "line, the palette, the light) and nothing of what it shows: the prompt "
              "decides who and what. A strongly marked style carries best. Pass the "
@@ -2282,6 +2332,8 @@ def _control_lines(pkg: ModelPackage) -> list[str]:
                      "is used otherwise.")
     for kind, control in pkg.controls.items():
         lines.append(f"- `{kind}`: {_CONTROL_HELP.get(kind, 'follows the earlier image.')} "
+                     + ("It follows two images: pass the second as "
+                        '`"second_generation_id"`. ' if control_mod.second(control) else "")
                      + (f"Strength defaults to {control.strength:g}."
                         if control_mod.dialed(control) else "It takes no `strength`."))
     if pkg.control_pairs:
@@ -4187,7 +4239,8 @@ def _made_from(gen: Generation, earlier: str) -> bool:
     """Whether `gen` was made from the generation `earlier`: an edit of it, an edit of
     an edit of it (an upscale after a change), or a render that followed it."""
     controls = gen.control if isinstance(gen.control, list) else [gen.control]
-    if any(isinstance(c, dict) and c.get("generation_id") == earlier for c in controls):
+    if any(isinstance(c, dict) and earlier in (c.get("generation_id"), c.get("second_generation_id"))
+           for c in controls):
         return True
     cfg = settings()
     step: Generation | None = gen

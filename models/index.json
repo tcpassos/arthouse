@@ -172,6 +172,7 @@
         "pose",
         "lines",
         "character",
+        "character_in_place",
         "style"
       ],
       "vocabulary": null,
