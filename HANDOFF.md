@@ -1288,7 +1288,8 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
   `first_frame` e a junção lê o arquivo do ComfyUI dali (uma codificação de som só). O
   `extend` do LTX recebe só os últimos 2 s do bloco anterior (`_tail_of`). O
   `text_to_video` recebe o `aspect` mais perto do formato da cena. `first_last`, `loop` e
-  `extend` ficam em 5 s numa cena (`timeline.op_max_seconds`) até serem medidos a 10 s. O
+  `extend` vão a 10 s numa cena (medidos no pod em 17/12; `timeline.op_max_seconds` segura
+  uma operação mais curta quando um pacote precisar). O
   upscale em pedaços junta só a imagem e põe a trilha original (`sound_from`). "Mais
   fluido" não aparece para vídeo de 24 qps ou mais. A página toca os blocos mudos e, com a
   cena juntada e sem mudanças, toca o vídeo juntado com som (botão de tirar o som).

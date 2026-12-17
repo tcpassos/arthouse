@@ -179,16 +179,28 @@ def test_ltx_makes_scenes_with_sound(ltx):
     assert tl.carries == "last_frames" and tl.blend_frames == 0
 
 
-def test_ltx_scene_blocks_not_measured_at_10_s_stay_at_5(ltx):
+def test_ltx_scene_blocks_run_10_s(ltx):
     s = scenes.Scene(id="s1", model="ltx25", blocks=[
         scenes.Block(id="a", kind="gen", start="i1", end="i2", seconds=10),
         scenes.Block(id="b", kind="gen", prompt="then she runs", seconds=10),
         scenes.Block(id="c", kind="gen", start="i3", seconds=10, joined=False),
     ])
     pl = scenes.plans(s, ltx)
-    assert pl[0]["op"] == "first_last" and pl[0]["max_seconds"] == 5
-    assert pl[1]["op"] == "extend" and pl[1]["max_seconds"] == 5 and pl[1]["trim_before"] == 0
+    assert pl[0]["op"] == "first_last" and pl[0]["max_seconds"] == 10
+    assert pl[1]["op"] == "extend" and pl[1]["max_seconds"] == 10 and pl[1]["trim_before"] == 0
     assert pl[2]["op"] == "image_to_video" and pl[2]["max_seconds"] == 10
+
+
+def test_an_operation_cap_holds_its_blocks_shorter(ltx):
+    capped = ltx.model_copy(update={"timeline": ltx.timeline.model_copy(
+        update={"op_max_seconds": {"first_last": 5, "extend": 5}})})
+    s = scenes.Scene(id="s1", model="ltx25", blocks=[
+        scenes.Block(id="a", kind="gen", start="i1", end="i2", seconds=10),
+        scenes.Block(id="b", kind="gen", prompt="then she runs", seconds=10),
+        scenes.Block(id="c", kind="gen", start="i3", seconds=10, joined=False),
+    ])
+    pl = scenes.plans(s, capped)
+    assert [p["max_seconds"] for p in pl] == [5, 5, 10]
 
 
 def test_a_block_from_the_prompt_takes_the_scenes_shape(ltx):

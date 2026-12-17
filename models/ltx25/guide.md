@@ -21,7 +21,7 @@
 Each makes up to 10 seconds, picture and sound together. Show the person each clip
 before going on. A result that comes back "running" is collected with
 `get_generation`, which is the usual case here. On a 48 GB card, with the
-package's own model, 5 seconds take 2 to 3 minutes and 10 seconds about 3.5, the
+package's own model, 5 seconds take 2 to 3 minutes and 10 seconds 3.5 to 5, the
 model's loading included; a LoRA adds about half a minute, and a GGUF or a dev
 file with its LoRA takes 3.5 to 4 minutes for 5 seconds.
 

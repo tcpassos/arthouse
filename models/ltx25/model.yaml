@@ -20,9 +20,10 @@
 # Measured on an A40 48 GB (15/12/2026, every operation, each rendered and looked
 # at; times include loading the model): 5 seconds at 0.9 MP in 141-186 s, 10 seconds
 # in 203 s; text_to_video 152 s, first_last 162 s, loop 157 s, extend +5 s 182 s;
-# a Civitai LoRA adds about 30 s. Not rendered: 6 of the 8 aspects, 10 seconds
-# outside image_to_video, 0.3 MP, extend on a silent video or near its 30 s / 1664 px
-# limits, fp8/bf16 distilled files, QuantStack's GGUF, and check_same_family against
+# a Civitai LoRA adds about 30 s. At 10 s (17/12/2026): first_last 254 s, extend +10 s
+# 299 s, three guides in one pass 267 s, extend on a silent video works (the new part
+# gets sound). Not rendered: 6 of the 8 aspects, 0.3 MP, extend near its 30 s /
+# 1664 px limits, fp8/bf16 distilled files, QuantStack's GGUF, and check_same_family against
 # the official int8. The values below are the template's.
 name: ltx25
 title: LTX 2.5
@@ -99,9 +100,8 @@ library:
 
 # The scene editor (plan_scene). Each block is one call; its sound goes into the joined
 # video (arthouse.montage). A block that continues another is the extend of the last
-# 2 s of that block, guided by their last 17 frames. 10 s was measured for
-# image_to_video only (15/12/2026): first_last, loop and extend stay at 5 s in a scene
-# until they are rendered at 10.
+# 2 s of that block, guided by their last 17 frames. Every operation was rendered at
+# 10 s on an A40 (17/12/2026): about 4 to 5 minutes each, the model's loading included.
 timeline:
   max_seconds: 10
   fps: 24
@@ -112,7 +112,6 @@ timeline:
   size_default: 0.9
   size_allowed: [0.5, 0.9, 1.5]
   audio: true
-  op_max_seconds: {first_last: 5, loop: 5, extend: 5}
 
 # No negative prompt in any of them: the distilled model runs at cfg 1, where the
 # guider skips it.
