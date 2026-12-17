@@ -48,9 +48,11 @@ QUEUE_MAX = 12
 POLL = 3.0
 PATIENCE = 900.0
 #: How a place's picture is asked for: empty (people in it would come back in every
-#: scene) and wide, by the model's vocabulary.
-SCENERY = {"danbooru": "scenery, no humans, wide shot",
-           None: "an empty place with no people, wide shot"}
+#: scene), at eye level, by the model's vocabulary. Measured on Anima 1.2b: "wide shot"
+#: or "perspective" added nothing (the latter a dark vignette); what keeps a square from
+#: coming out as an isometric diorama is its words naming what is around it.
+SCENERY = {"danbooru": "scenery, no humans, eye level, background",
+           None: "an empty place with no people, seen at eye level, as a scene's background"}
 #: What makes a picture a bust portrait, in tags or in words.
 BUST = {"danbooru": "upper body, looking at viewer, simple background, white background, "
                     "solo",
@@ -383,7 +385,7 @@ async def _make(item: Item) -> None:
     pkg = await _package(entry)
     started = time.monotonic()
     if item.kind == PORTRAIT and entry.kind == "place":
-        # The place empty and wide, as a scene frames it: what its picture is for.
+        # The place empty, at eye level, in the scene's wide shape: what its picture is for.
         size = elements_server._size_name(pkg, "16:9")
         about = elements_mod.describe(shown, None, pkg.vocabulary)
         prompt = ", ".join(p for p in (SCENERY.get(pkg.vocabulary, SCENERY[None]), about) if p)

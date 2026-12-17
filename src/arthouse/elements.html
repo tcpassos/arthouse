@@ -369,6 +369,7 @@ function placePane(e){
  const notWide=saved&&!pend&&fits&&!fits.includes('16:9');
  const noModel=MODELS&&(MODELS.packages||[]).length&&!(MODELS.packages||[]).some(x=>x.follows_place);
  return `<div class="solo place">${head(e,items)}${field('f-traits',T('elements.what_it_is_like'),'',val(e,'traits'),2,T('elements.e_g_small_wooden_cafe_large'))}${conflictBox(e,'traits')}
+  <span class="hint mu">${T('elements.place_words_tip')}</span>
   ${pills}${v?`<label class="f"><span class="l">${T('elements.place_view_name')}</span><input class="t" id="f-vname" value="${esc(vval(e,v,'name'))}" placeholder="${T('elements.place_view_name_eg')}" autocomplete="off" maxlength="60"></label>${field('f-vlook',T('elements.place_view_shows'),T('elements.optional'),vval(e,v,'look'),2,T('elements.place_view_shows_eg'))}${conflictBox(e,'variant:'+v)}`:''}
   ${pic}<div class="un">${v?placeViewActions(e,v):placeActions(e)}</div>
   ${notWide?`<span class="hint">${T('elements.place_not_wide')}</span>`:''}${noModel?`<span class="hint">${T('elements.place_no_model_follows')}</span>`:''}
