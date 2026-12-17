@@ -340,6 +340,12 @@ Args:
         word ("side", "full_body") adds one.
     lora: {name, strength, trigger, package}: a LoRA of the image model it is drawn
         with. strength 0 takes it off.
+    model: {file, package?, params?}: a character's own image model file (a version
+        or fine-tune of the package's model, as list_library('model') names it), only
+        when the user asks. Its portraits use it, and so do the scenes it is the first
+        character of (a scene's pictures all use one file). `params` are the values
+        the file needs, such as {"steps": 28, "cfg": 5}, kept with the file; a file
+        with none kept is refused until the user says them. file "" takes it off.
     scene_id: Also put the entry in this scene (with "remove": only take it out of it).
     show: With "list": show the pictures too."""
 
@@ -351,6 +357,7 @@ def elements(action: str = "list", name: str | None = None, kind: str | None = N
          variant: str | None = None, view: str | None = None,
          lora: dict[str, Any] | None = None, new_name: str | None = None,
          scene_id: str | None = None, show: bool = False,
+         model: dict[str, Any] | None = None,
          ctx: Context | None = None) -> list[Any]:
     cfg = _cfg()
     try:
@@ -367,8 +374,12 @@ def elements(action: str = "list", name: str | None = None, kind: str | None = N
             if action == "add" and variant is None:
                 if found is not None:
                     raise ElementError(f"{found.name} is in the elements already: use update")
+                # Checked before anything is saved: a refused file leaves no entry.
+                change = _model_change(None, kind, model, None) if model is not None else None
                 entry, said = _add(cfg.data_dir, name, kind, traits, look, tags,
                                    generation_id, lora)
+                if change is not None:
+                    said.append(_set_model(cfg.data_dir, entry, change))
             else:
                 if found is None:
                     raise ElementError(f"no one called {name} in the elements"
@@ -377,8 +388,12 @@ def elements(action: str = "list", name: str | None = None, kind: str | None = N
                 entry = found
                 if action == "remove":
                     return _remove(cfg.data_dir, entry, variant, scene_id)
+                change = _model_change(entry, kind, model, variant) if model is not None \
+                    else None
                 said = _change(cfg.data_dir, entry, everyone, action, kind, traits, look,
                                tags, generation_id, variant, view, lora, new_name)
+                if change is not None:
+                    said.append(_set_model(cfg.data_dir, entry, change))
             if scene_id:
                 _join_scene(cfg.data_dir, scene_id, entry)
                 said.append("put in the scene")
@@ -556,6 +571,94 @@ def _change(data_dir: Path, entry: Entry, everyone: list[Entry], action: str,
     return said
 
 
+def model_package(entry: Entry, package: str | None) -> ModelPackage:
+    """The image package a character's own model file is for: the one named, else its
+    portraits' or its picture's, else the first that keeps a character by its image."""
+    known = srv.image_packages()
+    if package:
+        if package not in known:
+            raise ElementError(f"'{package}' makes no images. These do: {', '.join(known)}")
+        return known[package]
+    follows = [n for n, p in known.items() if "character" in modelpkg.follows(p)]
+    for name in (entry.portrait_model, entry.made_with, *follows, *known):
+        if name in known:
+            return known[name]
+    raise ElementError("no image model package here")
+
+
+def check_model_file(pkg: ModelPackage, file: str) -> None:
+    """Refuse a file that is plainly not one of the package's model files, where
+    arthouse can read ComfyUI's disk; elsewhere the render says it."""
+    if not srv.model_param(pkg):
+        raise ElementError(f"{pkg.name} has no model files to choose from")
+    if any(c in file for c in "\n\r") or file.startswith(("/", "\\")) or ".." in file.split("/"):
+        raise ElementError("give the file name as list_library('model') names it")
+    entry = next(e for e in pkg.library.values() if e.param == srv.model_param(pkg))
+    root = srv._models_dir()
+    if root is not None and srv._model_file(root, entry.folder, file) is None:
+        raise ElementError(f"'{file}' is not in ComfyUI's {entry.folder} folder; "
+                           "list_library('model') names the installed ones")
+    if srv._fits_on_disk(pkg, entry, file) == "no":
+        raise ElementError(f"'{file}' is not a {pkg.name} model: its weights say another one")
+
+
+def _model_change(entry: Entry | None, kind: str | None, model: Any,
+                  variant: str | None) -> tuple[ModelPackage, str | None, dict[str, Any] | None]:
+    """Check a character's own model file before anything is saved: (package, file or
+    None to take it off, the values to keep with the file or None)."""
+    if variant is not None:
+        raise ElementError("a model file is the entry's, not a variant's")
+    if not isinstance(model, dict) or not isinstance(model.get("file", ""), str) \
+            or not isinstance(model.get("package") or "", str):
+        raise ElementError("model is {file, package?, params?}")
+    if (kind or (entry.kind if entry else "character")) != "character":
+        raise ElementError("only a character has a model file of its own")
+    pkg = model_package(entry or Entry(id="x", name="x"), model.get("package"))
+    file = model.get("file", "").strip()
+    if not file:
+        return pkg, None, None
+    check_model_file(pkg, file)
+    params = model.get("params")
+    if params is not None:
+        if not isinstance(params, dict):
+            raise ElementError("model params are {name: value}, such as {\"steps\": 28}")
+        specs = srv._recipe_specs(pkg)
+        bad = [k for k in params if k not in specs]
+        if bad:
+            raise ElementError(f"model params has no value named {', '.join(bad)}. The values: "
+                               + ", ".join(specs))
+        for key, value in params.items():
+            try:
+                specs[key].coerce(value)
+            except ValueError as exc:
+                raise ElementError(f"{key}: {exc}") from None
+    elif not srv.has_recipe(pkg, file):
+        raise ElementError(f"no values are kept for '{file}': ask the user the steps and cfg "
+                           f"it needs (its page may say; {pkg.name}'s own file takes "
+                           "different ones) and send them in model.params")
+    return pkg, file, params
+
+
+def _set_model(data_dir: Path, entry: Entry,
+               change: tuple[ModelPackage, str | None, dict[str, Any] | None]) -> str:
+    """Apply a checked `_model_change` and save the entry."""
+    pkg, file, params = change
+    if file is None:
+        entry.models.pop(pkg.name, None)
+        said = f"no model file of its own for {pkg.name}"
+    else:
+        if params:
+            try:
+                srv.keep_recipe(pkg, file, params)
+            except ValueError as exc:
+                raise ElementError(str(exc)) from None
+        entry.models[pkg.name] = file
+        said = f"drawn with {file} on {pkg.name}"
+    elements_mod.touch(entry)
+    elements_mod.save(data_dir, entry)
+    return said
+
+
 def _remove(data_dir: Path, entry: Entry, variant: str | None, scene_id: str | None) -> list[Any]:
     if scene_id:
         with scenes.lock():
@@ -644,6 +747,95 @@ def _settle_model(scene: Scene, aspect: str | None, package: str | None,
         scene.aspect, scene.image_model = new_aspect, pkg.name
         scenes.save(_cfg().data_dir, scene)
     return pkg, new_aspect
+
+
+def _file_title(pkg: ModelPackage, file: str | None) -> str:
+    """How a model file is shown: the package's title for its own file, else the
+    file's name without folder and extension."""
+    param = srv.model_param(pkg)
+    spec = pkg.operation(gen_mod.OPERATION).params.get(param) if param else None
+    if not file or (spec is not None and spec.default == file):
+        return pkg.title or pkg.name
+    stem = file.replace("\\", "/").rsplit("/", 1)[-1]
+    return stem.rsplit(".", 1)[0] if "." in stem else stem
+
+
+def _characters_in_order(scene: Scene, everyone: list[Entry]) -> list[Entry]:
+    """The scene's characters in the order the scene meets them: each block's (who it
+    puts in, then whom its picture text names), then the rest of the scene's elements."""
+    by_id = {e.id: e for e in everyone}
+    seen: list[Entry] = []
+    for b in scene.blocks:
+        if b.kind != "gen":
+            continue
+        ids = [w.id for w in b.who]
+        named, _ = elements_mod.resolve(scenes.picture_text(b), everyone)
+        ids += [e.id for e, _ in named]
+        for i in ids:
+            e = by_id.get(i)
+            if e is not None and e.kind == "character" and e not in seen:
+                seen.append(e)
+    for i in scene.elements:
+        e = by_id.get(i)
+        if e is not None and e.kind == "character" and e not in seen:
+            seen.append(e)
+    return seen
+
+
+def scene_file(scene: Scene, pkg: ModelPackage, everyone: list[Entry] | None = None
+               ) -> dict[str, Any]:
+    """The image model file of the scene's pictures: the one the user chose for the
+    scene, else the one of its first character (in the order of the blocks) that has
+    its own, else None (the file every render uses). One file for every block, so the
+    look does not jump at a cut. {"file", "by" (the character whose file it is, or None),
+    "chosen" (the user chose it for the scene), "choices" ([{name, file}] of each
+    character with a file of its own, first ones first)}."""
+    if everyone is None:
+        everyone = elements_mod.entries(_cfg().data_dir)
+    choices = [{"name": e.name, "id": e.id, "file": e.models[pkg.name]}
+               for e in _characters_in_order(scene, everyone) if e.models.get(pkg.name)]
+    if scene.image_file and scene.image_model in (None, pkg.name):
+        by = next((c["name"] for c in choices if c["file"] == scene.image_file), None)
+        # Only while one of its characters still has it: a character that changed its
+        # file (or left the scene) sends the scene back to the rule below.
+        if by is not None:
+            return {"file": scene.image_file, "by": by, "chosen": True, "choices": choices}
+    if choices:
+        return {"file": choices[0]["file"], "by": choices[0]["name"], "chosen": False,
+                "choices": choices}
+    return {"file": None, "by": None, "chosen": False, "choices": []}
+
+
+async def installed_file(pkg: ModelPackage, file: str | None) -> str | None:
+    """`file` when ComfyUI has it (or cannot say), else None: a character's file taken
+    out of ComfyUI leaves its pictures to the file every render uses, not failing."""
+    param = srv.model_param(pkg)
+    entry = next((e for e in pkg.library.values() if e.param == param), None) if param else None
+    if not file or entry is None:
+        return file
+    try:
+        files = await srv._entry_files(entry)
+    except Exception:  # noqa: BLE001  ComfyUI not there: the render says it
+        return file
+    return file if library.file_installed(files, file) else None
+
+
+def _picture_params(pkg: ModelPackage, file: str | None,
+                    loras: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """A picture's render params: its model file (the render adds the file's recipe)
+    and its LoRAs."""
+    params: dict[str, Any] = {}
+    param = srv.model_param(pkg)
+    if file and param:
+        params[param] = file
+    if loras:
+        params["loras"] = loras
+    return params or None
+
+
+def file_conflict(found: dict[str, Any]) -> list[str]:
+    """The characters of the scene whose own file is not the one its pictures use."""
+    return [c["name"] for c in found["choices"] if c["file"] != found["file"]]
 
 
 def _size_name(pkg: ModelPackage, aspect: str) -> str:
@@ -745,11 +937,13 @@ _rendering: dict[tuple[str, str],
 
 def _compose(text: str, wanted: list[tuple[Entry, str | None]], pkg: ModelPackage,
              scene: Scene, size: tuple[int, int], usable: set[str] | None = None,
-             words_only: set[str] | None = None
+             words_only: set[str] | None = None, file: str | None = None
              ) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]], list[str]]:
     """The prompt, the controls, the LoRAs and what was said about how each entry went
     in. `usable`: the controls whose files are there (None: take them all as there);
-    `words_only`: the places chosen to go by their words (free framing).
+    `words_only`: the places chosen to go by their words (free framing); `file`: the
+    image model file it is drawn with (None: the one every render uses), whose size
+    may leave some controls out.
 
     The entries that follow a picture are chosen by kind, the first character, then the
     first place, then the first style, each only where it makes a pair the model takes
@@ -770,7 +964,7 @@ def _compose(text: str, wanted: list[tuple[Entry, str | None]], pkg: ModelPackag
             loras.append({"name": lo.name, "strength": lo.strength})
             if lo.trigger:
                 words.insert(1, lo.trigger)
-    controls, why = _choose_controls(wanted, pkg, size, usable, words_only)
+    controls, why = _choose_controls(wanted, pkg, size, usable, words_only, file)
     said = [f"{e.name}{':' + v if v else ''} {why.get((e.id, v), 'by its words')}"
             for e, v in wanted]
     if scene.style.strip():
@@ -781,7 +975,7 @@ def _compose(text: str, wanted: list[tuple[Entry, str | None]], pkg: ModelPackag
 
 def _choose_controls(wanted: list[tuple[Entry, str | None]], pkg: ModelPackage,
                      size: tuple[int, int], usable: set[str] | None,
-                     words_only: set[str] | None = None
+                     words_only: set[str] | None = None, file: str | None = None
                      ) -> tuple[list[dict[str, Any]], dict[tuple[str, str | None], str]]:
     """The controls of the picture and how each entry with a picture went in, by
     (entry id, variant). A place chosen to go by its words (or a view of it with no
@@ -791,6 +985,8 @@ def _choose_controls(wanted: list[tuple[Entry, str | None]], pkg: ModelPackage,
     controls: list[dict[str, Any]] = []
     why: dict[tuple[str, str | None], str] = {}
     first: set[str] = set()
+    used = file or srv.model_file(pkg)
+    on_file = srv.file_controls(pkg, used)
     for e, v in wanted:
         if e.kind != "place":
             continue
@@ -814,6 +1010,12 @@ def _choose_controls(wanted: list[tuple[Entry, str | None]], pkg: ModelPackage,
         first.add(entry.kind)
         if follow is None:
             why[key] = f"by its words ({pkg.name} keeps a {entry.kind} by its words)"
+            continue
+        if on_file is not None and follow.control not in on_file:
+            # Measured: a control made for a smaller model changes nothing on a larger
+            # one, with no error (see `controls` under block_maps).
+            why[key] = (f"by its words ({_file_title(pkg, used)} keeps a {entry.kind} by "
+                        "its words)")
             continue
         if usable is not None and follow.control not in usable:
             why[key] = f"by its words (the {follow.control} control is not installed)"
@@ -986,18 +1188,30 @@ async def scene_keyframe(scene_id: str, block: str | None = None, prompt: str | 
             pkg, new_aspect = _settle_model(scene, aspect, package,
                                             [w for _, _, ws, _, _ in jobs for w in ws],
                                             installed)
+            found = scene_file(scene, pkg, everyone)
+            file = found["file"]
+            if other := file_conflict(found):
+                warnings.append(f"{', '.join(other)} {'has' if len(other) == 1 else 'have'} "
+                                "an image model file of their own, but a scene's pictures "
+                                f"use one: {_file_title(pkg, file)}"
+                                + (f" ({found['by']}'s)" if found["by"] else "")
+                                + ". The user can pick another in the editor")
+        if file and await installed_file(pkg, file) is None:
+            warnings.append(f"{file} is not installed in ComfyUI any more: the pictures use "
+                            "the default model file")
+            file = None
         size = _size_name(pkg, new_aspect)
         dims = pkg.operation(gen_mod.OPERATION).sizes[size]
         usable = await usable_controls(pkg, [w for _, _, ws, _, _ in jobs for w in ws])
         for bid, text, wanted, start_before, words in jobs:
             full, controls, loras, how = _compose(text, wanted, pkg, scene, dims, usable,
-                                                  words)
+                                                  words, file)
             reason = place_reason(wanted, how)
             if reason == "shape":
                 warnings.append(f"block {_number(scene_id, bid)}: the place goes by its words: "
                                 "its image is not the scene's shape (give one nearer the "
                                 "scene's shape, or a view of the place that fits)")
-            params = {"loras": loras} if loras else None
+            params = _picture_params(pkg, file, loras)
             result = await srv.render(full, size=size, package=pkg.name,
                                       control=(controls[0] if len(controls) == 1 else
                                                controls or None),
@@ -1152,17 +1366,30 @@ def _keyframe_next(scene: Scene, left: int, made: list[dict[str, Any]],
 
 def keyframe_stale(scene: Scene, block: scenes.Block) -> str | None:
     """Why the block's start picture no longer matches the elements, if it does not."""
-    why = stale_reasons(block, scene.elements)
+    why = stale_reasons(block, scene.elements, scene_model(scene))
     return "; ".join(text for _, _, text in why) or None
 
 
-def stale_reasons(block: scenes.Block, in_scene: list[str] | None = None
+def scene_model(scene: Scene, everyone: list[Entry] | None = None
+                ) -> tuple[str, str, str] | None:
+    """(package, file, how it is shown) the scene's next picture would be drawn with,
+    for telling a picture made with another file; None before its first picture."""
+    pkg = srv.image_packages().get(scene.image_model or "")
+    if pkg is None:
+        return None
+    file = scene_file(scene, pkg, everyone)["file"] or srv.model_file(pkg)
+    return (pkg.name, file, _file_title(pkg, file)) if file else None
+
+
+def stale_reasons(block: scenes.Block, in_scene: list[str] | None = None,
+                  model_now: tuple[str, str, str] | None = None
                   ) -> list[tuple[str, str | None, str]]:
     """Why the block's start picture no longer matches what it is made from: (code,
     entry name or None, in words). Codes: "changed" (an element was changed), "gone"
     (taken out of the elements), "who" (someone put in or taken out of the block, or wearing
     another look), "where" (a place now goes by its words, or by its picture again),
-    "text" (what the picture shows changed)."""
+    "text" (what the picture shows changed), "model" (made with another image model
+    file than the scene's pictures use now: `model_now`, from scene_model)."""
     if not block.keyframes or not block.start:
         return []
     kf = next((k for k in reversed(block.keyframes) if k.generation_id == block.start), None)
@@ -1170,6 +1397,15 @@ def stale_reasons(block: scenes.Block, in_scene: list[str] | None = None
         return []
     data_dir = _cfg().data_dir
     out: list[tuple[str, str | None, str]] = []
+    if model_now is not None and kf.package == model_now[0]:
+        gen = _gen(kf.generation_id)
+        # A picture made with the package's own file has no `model` in its params.
+        used = srv._render_model(srv.image_packages()[model_now[0]], gen.params) \
+            if gen is not None else None
+        made = used[1] if used else None
+        if made and made != model_now[1]:
+            said = f"made with another image model (the scene's pictures now use {model_now[2]})"
+            out.append(("model", model_now[2], said))
     used_ids = {u.get("id"): u.get("variant") for u in kf.used}
     used_words = {u.get("id") for u in kf.used if u.get("words")}
     names: dict[str, str] = {}
@@ -1325,13 +1561,15 @@ async def _make_picture(scene_id: str, bid: str,
             raise SceneError("; ".join(wrong))
         words = by_words(b)
         pkg, aspect = _settle_model(scene, None, None, wanted, installed)
+        file = scene_file(scene, pkg, everyone)["file"]
+    file = await installed_file(pkg, file)
     size = _size_name(pkg, aspect)
     dims = pkg.operation(gen_mod.OPERATION).sizes[size]
     full, controls, loras, how = _compose(text, wanted, pkg, scene, dims,
-                                          await usable_controls(pkg, wanted), words)
+                                          await usable_controls(pkg, wanted), words, file)
     result = await srv.render(full, size=size, package=pkg.name,
                               control=(controls[0] if len(controls) == 1 else controls or None),
-                              params={"loras": loras} if loras else None, scene=text)
+                              params=_picture_params(pkg, file, loras), scene=text)
     summary = _summary(result)
     gen_id = summary.get("generation_id")
     deadline = time.monotonic() + PICTURE_WAIT
@@ -1355,31 +1593,63 @@ def _summary(result: list[Any]) -> dict[str, Any]:
     return out if isinstance(out, dict) else {"status": "failed", "error": "no answer"}
 
 
-def picture_with(scene: Scene) -> dict[str, Any] | None:
+def shown_package(scene: Scene, everyone: list[Entry] | None = None) -> ModelPackage | None:
+    """The image package the scene's next picture would most likely take, without asking
+    ComfyUI: the scene's, else its elements', else the first installed, as last told."""
+    known = srv.image_packages()
+    installed = srv.last_available()
+    if installed is not None:
+        known = {n: p for n, p in known.items() if n in installed}
+    by_id = {e.id: e for e in everyone} if everyone is not None else None
+    order = [scene.image_model]
+    for entry_id in scene.elements:
+        if by_id is not None:
+            order.append(by_id[entry_id].made_with if entry_id in by_id else None)
+            continue
+        try:
+            order.append(elements_mod.load(_cfg().data_dir, entry_id).made_with)
+        except ElementError:
+            continue
+    return next((known[n] for n in order if n and n in known), None) \
+        or next(iter(known.values()), None)
+
+
+def picture_with(scene: Scene, everyone: list[Entry] | None = None) -> dict[str, Any] | None:
     """The image model and size the scene's next picture is made with, for the editor
     to say under its button, without asking ComfyUI: the scene's model, else the first
     image package (what a first picture would most likely take). {"none": True} when
     ComfyUI, last asked, had no image model: the editor offers no picture to draw."""
     known = srv.image_packages()
     installed = srv.last_available()
-    if installed is not None:
-        known = {n: p for n, p in known.items() if n in installed}
-        if not known:
-            return {"none": True}
-    order = [scene.image_model]
-    for entry_id in scene.elements:
-        try:
-            order.append(elements_mod.load(_cfg().data_dir, entry_id).made_with)
-        except ElementError:
-            continue
-    pkg = next((known[n] for n in order if n and n in known), None) \
-        or next(iter(known.values()), None)
+    if installed is not None and not any(n in installed for n in known):
+        return {"none": True}
+    pkg = shown_package(scene, everyone)
     if pkg is None:
         return None
     try:
         dims = pkg.operation(gen_mod.OPERATION).sizes[_size_name(pkg, _aspect(scene, None))]
     except (KeyError, SceneError):
         return None
-    return {"model": pkg.title or pkg.name,
-            "size": f"{dims[0]} \u00d7 {dims[1]}",
-            "follows_place": "place" in modelpkg.follows(pkg)}
+    found = scene_file(scene, pkg, everyone)
+    used = found["file"] or srv.model_file(pkg)
+    follow = modelpkg.follows(pkg).get("place")
+    on_file = srv.file_controls(pkg, used)
+    out: dict[str, Any] = {
+        "model": _file_title(pkg, used),
+        "size": f"{dims[0]} \u00d7 {dims[1]}",
+        "follows_place": follow is not None and (on_file is None or follow.control in on_file)}
+    if found["by"]:
+        out["by"] = found["by"]
+    if found["chosen"]:
+        out["chosen"] = True
+    if file_conflict(found) or (found["chosen"] and found["choices"]):
+        # Who has a file of their own, for the editor to offer each one in a click.
+        seen: set[str] = set()
+        out["choices"] = []
+        for c in found["choices"]:
+            if c["file"] not in seen:
+                seen.add(c["file"])
+                out["choices"].append({"name": c["name"], "file": c["file"],
+                                       "title": _file_title(pkg, c["file"])})
+        out["file"] = found["file"]
+    return out

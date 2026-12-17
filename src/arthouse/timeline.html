@@ -195,6 +195,8 @@ textarea:focus{border-color:var(--ac);outline:none}
 .wsel b{font-weight:600;font-size:13.5px}.wsel small{font-size:12px;color:var(--mu)}
 .wsel .chev{color:var(--mu);margin-left:6px}
 .whint{margin:0;font-size:12px;color:var(--mu)}
+.cast .mc{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin:8px 0 0;font-size:12px;color:var(--mu)}
+.cast .mc .lk{text-decoration:underline}
 .pop.menu2 button i.fr{display:grid;place-items:center;background:var(--b2);color:var(--mu)}
 .pop.menu2 button:disabled{opacity:.45;cursor:default}
 .pop.menu2 .mh{margin:6px 10px 2px;font-size:11.5px;color:var(--mu)}
@@ -958,13 +960,20 @@ const drawingOf=b=>!!(SVB(b.id)||{}).drawing;
 const inBlocks=id=>B.map((b,i)=>(b.who||[]).some(w=>w.id===id)?i+1:0).filter(Boolean);
 const andList=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+T('timeline.and')+a[a.length-1];
 let CF=null,POPC=null;
+/* the characters of the scene have model files of their own that differ: the scene's
+   pictures use one (its first character's), and each other one is a click away */
+function modelChoice(w){
+ if(!w||!w.choices||!w.choices.length)return '';
+ const others=w.choices.filter(c=>c.file!==w.file);if(!others.length)return '';
+ return `<p class="mc"><span>${esc(w.by?T('timeline.models_differ_by',{name:w.by}):T('timeline.models_differ'))}</span>${others.map(c=>`<button type="button" class="lk" data-mfile="${esc(c.file)}">${esc(T('timeline.use_model_of',{name:c.name}))}</button>`).join('')}</p>`}
 function castStrip(){
  const el=$('cast'),all=CASTE().filter(ofScene);el.hidden=!all.length;if(!all.length){el.innerHTML='';return}
  const card=c=>{const im=castPic(c,null),st=c.kind==='style',n=c.looks.length;
   const badge=im&&n&&c.kind!=='place'?`<b class="n">${n+1}</b>`:'';
   return `<button type="button" class="cc" data-c="${esc(c.id)}" aria-expanded="${POPC===c.id}">${im?`<div class="av${st?' st':''}" style="background-image:url(&quot;${esc(CU(im))}&quot;)">${badge}</div>`:`<div class="av tx${st?' st':''}">${esc(c.name[0])}</div>`}<span>${esc(st?c.name:c.name)}</span>${im||st?'':`<small>${T('timeline.no_photo')}</small>`}</button>`};
  const ps=all.filter(c=>c.kind!=='style'),ss=all.filter(c=>c.kind==='style');
- el.innerHTML=`<p class="ct">${T('timeline.elements')}</p><div class="rw">${ps.map(card).join('')}${ss.length?`<span class="sep"></span>${ss.map(card).join('')}`:''}</div>`;
+ el.innerHTML=`<p class="ct">${T('timeline.elements')}</p><div class="rw">${ps.map(card).join('')}${ss.length?`<span class="sep"></span>${ss.map(card).join('')}`:''}</div>${modelChoice(SV&&SV.picture_with)}`;
+ el.querySelectorAll('[data-mfile]').forEach(x=>x.onclick=e=>{e.stopPropagation();act({action:'image_file',image_file:x.dataset.mfile})});
  el.querySelectorAll('[data-c]').forEach(x=>x.onclick=e=>{e.stopPropagation();if(POPC===x.dataset.c){closeCast();return}sheet(x.dataset.c,x)});
 }
 function placePop(p,anchor){const ed=$('ed').getBoundingClientRect(),a=anchor.getBoundingClientRect();p.hidden=false;
@@ -1061,7 +1070,7 @@ function staleSay(b){
  if(base&&base.m===b.m&&JSON.stringify(base.who||[])!==JSON.stringify(b.who||[])){const pl=w=>(entryOf(w.id)||{}).kind==='place',ppl=a=>JSON.stringify((a||[]).filter(w=>!pl(w)));return ppl(base.who)===ppl(b.who)?T('timeline.the_place_changed'):T('timeline.who_is_in_it_changed')}
  if(CH[i])return '';
  const why=(SVB(b.id)||{}).keyframe_stale_why||[];if(!why.length)return '';const x=why[0];
- return x.code==='changed'?T('timeline.changed',{name:x.name}):x.code==='gone'?T('timeline.someone_left_the_elements'):x.code==='text'?T('timeline.the_text_changed'):x.code==='where'?T('timeline.the_place_changed'):T('timeline.who_is_in_it_changed')}
+ return x.code==='changed'?T('timeline.changed',{name:x.name}):x.code==='gone'?T('timeline.someone_left_the_elements'):x.code==='text'?T('timeline.the_text_changed'):x.code==='where'?T('timeline.the_place_changed'):x.code==='model'?T('timeline.made_with_other_model'):T('timeline.who_is_in_it_changed')}
 /* start and end under the monitor: two picture cards that open their choices */
 const LINKI='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>';
 const PENI='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>';

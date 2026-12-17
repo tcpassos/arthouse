@@ -188,6 +188,9 @@ class Scene(BaseModel):
             value = {k: v for k, v in value.items() if k != "cast"}
         return value
     image_model: str | None = None
+    #: The image model file of its pictures, when the user chose one (else
+    #: elements_server.scene_file finds it from its characters each time).
+    image_file: str | None = None
     aspect: str | None = None
     blocks: list[Block] = Field(default_factory=list)
     #: Every take of a block, oldest first, and the one chosen (an index), by block id.

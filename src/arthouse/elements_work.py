@@ -225,8 +225,13 @@ def state(entry_id: str) -> dict[str, Any]:
     return out
 
 
-def seconds(package: str) -> float | None:
-    return _seconds.get(package)
+def seconds(package: str, file: str | None = None) -> float | None:
+    """How long the last portrait or try took with that model file of the package
+    (None: the one every render uses); a larger file can take several times as long."""
+    pkg = srv.image_packages().get(package)
+    if file is None and pkg is not None:
+        file = srv.model_file(pkg)
+    return _seconds.get(f"{package}|{file}")
 
 
 # --- candidates ---------------------------------------------------------------------------
@@ -383,6 +388,9 @@ async def _make(item: Item) -> None:
         return
     shown = with_draft(entry, item.draft, item.variant)
     pkg = await _package(entry)
+    # A character's own model file draws its portraits and tries (a place has none).
+    file = await elements_server.installed_file(
+        pkg, entry.models.get(pkg.name) if entry.kind == "character" else None)
     started = time.monotonic()
     if item.kind == PORTRAIT and entry.kind == "place":
         # The place empty, at eye level, in the scene's wide shape: what its picture is for.
@@ -430,14 +438,16 @@ async def _make(item: Item) -> None:
             wanted = [(e, item.variant if e.id == shown.id and not v else v) for e, v in wanted]
         scene = Scene(id="scene-elements-try", model="")
         prompt, controls, loras, _ = elements_server._compose(
-            text, wanted, pkg, scene, dims, await elements_server.usable_controls(pkg, wanted))
+            text, wanted, pkg, scene, dims, await elements_server.usable_controls(pkg, wanted),
+            file=file)
         control = controls[0] if len(controls) == 1 else controls or None
     if _is_cancelled(item):
         return
     client = srv._client()
-    run, _ = await srv.active_package(None, package=pkg.name)
-    params = {**srv._chosen(run), **srv._profile_values(run),
-              **({"loras": loras} if loras else {})}
+    picked = elements_server._picture_params(pkg, file, loras)
+    # The file decides the variant too, where a package's variants are by file (krea2).
+    run, _ = await srv.active_package(picked, package=pkg.name)
+    params = srv.file_values(run, picked)
     follow: dict[str, Any] = {}
     asked = control_mod.parse_all(control, run.controls)
     if asked:
@@ -463,7 +473,9 @@ async def _collect(item: Item, client: Any, gen: gen_mod.Generation,
         _set_pending(item, None)
         return
     if started is not None:
-        _seconds[gen.model] = round(time.monotonic() - started)
+        pkg = srv.image_packages().get(gen.model)
+        used = srv.model_file(pkg, gen.params) if pkg is not None else None
+        _seconds[f"{gen.model}|{used}"] = round(time.monotonic() - started)
     await _finish(item, gen)
 
 

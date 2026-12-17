@@ -357,6 +357,10 @@ class BlockMap(BaseModel):
     source: int = Field(alias="from", gt=0)
     target: int = Field(alias="to", gt=0)
     map: list[int]
+    #: The controls that still work on the larger model (None: all of them). A
+    #: control trained on the smaller one can change nothing there, with no error:
+    #: an element it would follow goes by its words instead.
+    controls: list[str] | None = None
 
     @model_validator(mode="after")
     def _a_map_of_the_blocks(self) -> BlockMap:
@@ -1075,6 +1079,12 @@ def follows(pkg: ModelPackage) -> dict[str, Follow]:
 
 def _validate_controls(pkg: ModelPackage) -> None:
     """Each control finds in the `generate` workflow the wires it replaces and reads."""
+    for entry in pkg.library.values():
+        for bm in entry.block_maps:
+            unknown = [kind for kind in bm.controls or [] if kind not in pkg.controls]
+            if unknown:
+                raise PackageError(f"{pkg.name}: block_maps 'controls' names "
+                                   f"{', '.join(unknown)}, not among its controls")
     if not pkg.controls and not pkg.follows:
         return
     op = pkg.operations.get("generate")

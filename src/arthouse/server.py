@@ -950,7 +950,7 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
         return _fail(ValueError(f"count is 1 to {VERSIONS_MAX}"))
     try:
         pkg, _ = await active_package(params, package=package)
-        merged = {**_chosen(pkg), **_profile_values(pkg), **(params or {})}
+        merged = file_values(pkg, params)
         client = _client()
         follow: dict[str, Any] = {}
         asked = control_mod.parse_all(control, pkg.controls)
@@ -3743,14 +3743,130 @@ def _trigger_notes(pkg: ModelPackage, values: dict[str, Any], prompt: str | None
     return notes
 
 
-def _profile_values(pkg: ModelPackage) -> dict[str, Any]:
-    """The values kept with the image model file chosen with `use_file`."""
-    file = next((file for param, file in _chosen(pkg).items()), None)
+def _profile_values(pkg: ModelPackage, file: str | None = None) -> dict[str, Any]:
+    """The values kept with an image model file: `file`, else the one chosen with
+    `use_file`. Nothing for a file with no profile (the package's own, say)."""
+    if file is None:
+        file = next((file for param, file in _chosen(pkg).items()), None)
     if file is None or gen_mod.OPERATION not in pkg.operations:
         return {}
     params = pkg.operation(gen_mod.OPERATION).params
     found = (profiles.read(settings().data_dir, pkg.name, file) or {}).get("params") or {}
     return {k: v for k, v in found.items() if k in params}
+
+
+def model_param(pkg: ModelPackage) -> str | None:
+    """The render param that names the image model file (`model`), if the package has one."""
+    if gen_mod.OPERATION not in pkg.operations:
+        return None
+    params = pkg.operation(gen_mod.OPERATION).params
+    return next((e.param for e in pkg.library.values()
+                 if e.insert is None and not e.single and e.param in params), None)
+
+
+def file_values(pkg: ModelPackage, params: dict[str, Any] | None) -> dict[str, Any]:
+    """The params a render of `pkg` runs with: the file chosen with `use_file` and its
+    recipe, then `params`. When `params` names another model file (an element's own),
+    that file's recipe goes in instead of the chosen one's, so that neither carries
+    the other's steps and cfg; the package's own file has none of its own."""
+    asked = dict(params or {})
+    param = model_param(pkg)
+    chosen = _chosen(pkg)
+    named = asked.get(param) if param else None
+    if isinstance(named, str) and named and named != chosen.get(param):  # type: ignore[arg-type]
+        base = {param: named, **_profile_values(pkg, named)}
+    else:
+        base = {**chosen, **_profile_values(pkg)}
+    return {**base, **asked}
+
+
+def model_file(pkg: ModelPackage, params: dict[str, Any] | None = None) -> str | None:
+    """The image model file a render of `pkg` with `params` uses (after `file_values`)."""
+    used = _render_model(pkg, file_values(pkg, params))
+    return used[1] if used else None
+
+
+def _models_dir_known() -> Path | None:
+    """`_models_dir` without asking ComfyUI: only what is configured, or what it said
+    when last asked. For what a page reads every few seconds."""
+    url, source = comfyui_url()
+    same = source != "connect" or url.rstrip("/") == settings().comfyui_url.rstrip("/")
+    root = settings().comfyui_models_dir
+    if root is None:
+        known = comfy_paths._cache.get(url)
+        root = known[1].models if known and known[1] is not None else None
+    elif not same:
+        return None
+    return root if root is not None and root.is_dir() else None
+
+
+def file_blocks(pkg: ModelPackage, file: str | None) -> int | None:
+    """How many blocks the image model file has, read from its weights when arthouse
+    reads ComfyUI's disk and the package can tell sizes apart (`block_maps`). Never
+    asks ComfyUI (its folders as last told): pages read this every few seconds."""
+    maps = _block_maps(pkg)
+    if not maps:
+        return None
+    root = _models_dir_known()
+    used = _render_model(pkg, {model_param(pkg) or "": file} if file else None)
+    if root is None or used is None:
+        return None
+    path = _model_file(root, used[0].folder, used[1])
+    shapes = _shapes_on_disk(path) if path else None
+    return weights.model_blocks(shapes) if shapes else None
+
+
+def file_controls(pkg: ModelPackage, file: str | None) -> set[str] | None:
+    """The controls that work on the image model file (None: every one of the
+    package's), by the `controls` of the block map its size matches."""
+    count = file_blocks(pkg, file)
+    if count is None:
+        return None
+    bm = next((m for m in _block_maps(pkg) if m.target == count), None)
+    return None if bm is None or bm.controls is None else set(bm.controls)
+
+
+def keep_recipe(pkg: ModelPackage, file: str, params: dict[str, Any]) -> dict[str, Any]:
+    """Keep the steps, cfg and such that a model file needs (its profile), without
+    making it the file every render uses (as `use_file` does). Returns what is kept;
+    ValueError says what is wrong with `params`."""
+    profile, problems = _image_profile(pkg, file, params, _recipe_specs(pkg), None)
+    if problems:
+        raise ValueError("; ".join(problems))
+    if profile is None:
+        return {}
+    profiles.write(settings().data_dir, pkg.name, file, profile)
+    return profile["params"]
+
+
+def has_recipe(pkg: ModelPackage, file: str) -> bool:
+    """Whether a model file is the package's own or has values kept for it."""
+    param = model_param(pkg)
+    spec = pkg.operation(gen_mod.OPERATION).params.get(param) if param else None
+    if spec is not None and spec.default == file:
+        return True
+    if param and _chosen(pkg).get(param) == file:
+        return True  # the file every render uses, with the package's values or its own
+    return profiles.read(settings().data_dir, pkg.name, file) is not None
+
+
+async def model_fits(pkg: ModelPackage, file: str) -> str | None:
+    """Why `file` cannot be an image model file of `pkg`, or None: not installed, or
+    its weights or page say it was made for another model."""
+    param = model_param(pkg)
+    entry = next((e for e in pkg.library.values() if e.param == param), None)
+    if entry is None:
+        return f"{pkg.name} has no model files to choose from"
+    try:
+        files = await _entry_files(entry)
+    except ComfyError as exc:
+        return str(exc)
+    if not library.file_installed(files, file):
+        return f"'{file}' is not in ComfyUI's {entry.folder} folder"
+    page = await _read_page(_page_key(entry.folder, file))
+    if await asyncio.to_thread(_fits, pkg, entry, file, page) == "no":
+        return f"'{file}' is not a {pkg.name} model: its weights or its page say another one"
+    return None
 
 
 @mcp.tool()
