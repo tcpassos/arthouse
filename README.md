@@ -47,12 +47,14 @@ the player and the comparison from [mcp-media](https://github.com/tcpassos/mcp-m
 
 ## Status
 
-Version 0.16.0, still young. Images (Anima, Krea 2), video (Wan 2.2) and video
-finishing render against a real ComfyUI on Runpod pods, and a local LLM in the chat
-image has driven them from plain requests, including installing a missing model package
-from the chat. Video with sound (LTX 2.5) renders on a pod in every workflow, but the
-chat has not driven it yet. Each guide was corrected from those renders, but only a
-limited set of prompts has been tried.
+Version 0.17.0, still young. Images (Anima, Krea 2), video (Wan 2.2, LTX 2.5 with
+sound), video finishing and views of a place (`angles`) render against a real ComfyUI on
+Runpod pods, and a local LLM in the chat image has driven them from plain requests,
+including installing a missing model package from the chat. Scenes of several clips
+keep characters and places by their picture, and their sound through the montage. With
+more than one image or video model installed, the chat chooses between them by rules
+the server gives it. Each guide was corrected from those renders, but only a limited set
+of prompts has been tried.
 
 ## Quick start
 
@@ -167,6 +169,8 @@ package gains an operation, a control or a param, update the table.
 | Style from a reference | ✓ | ✓ |
 | LoRAs | ✓ | ✓ |
 | Another version of the model (`use_file`) | ✓ | ✓ |
+| A place kept by its picture in a scene's frames (`krea2`: with a character in the frame) | ✓ | ✓ |
+| A character's own model file (`elements`) | ✓ | ✓ |
 | Text inside the image | — | ✓ |
 | Negative prompt | ✓ | — |
 | Several variations in one call | — | — |
@@ -184,6 +188,7 @@ package gains an operation, a control or a param, update the table.
 | Extend | ✓ | ✓ | |
 | Extend without drift (SVI) | ✓ | — | |
 | Sound | — | ✓ | |
+| In the scene timeline (`plan_scene`), with the sound kept through cuts and joins | ✓ | ✓ | |
 | Natural pace, about 3 times as long (not in loop or between two images) | ✓ | — | |
 | Negative prompt (off by default: needs `nag` or a checkpoint that is not distilled) | ✓ | — | |
 | LoRAs | ✓ | ✓ | |
@@ -194,6 +199,16 @@ package gains an operation, a control or a param, update the table.
 | Upscale | | | ✓ |
 | Trim | | | ✓ |
 | Join | | | ✓ |
+| Keeps the sound when upscaling or smoothing | | | ✓ |
+
+**Image tools**
+
+| Feature | `angles` |
+|---|---|
+| The same place from another side (left, right, the far corner) | ✓ |
+| From above or below, nearer or farther | ✓ |
+| One part of the place up close | ✓ |
+| From any picture of a place (the Elements page uses its main picture) | ✓ |
 
 [Image capabilities arthouse does not have yet](docs/capability-gaps.md) says what could
 fill the image gaps.
@@ -205,7 +220,16 @@ fill the image gaps.
 | `get_guide` | Start here: the model's prompt guide, sizes and params |
 | `render` | Render one image; returns the file path, the seed and a preview. With `control`, the new image follows an earlier one (its outlines, its pose, its character or its style, for a package that declares `controls`) |
 | `run_workflow` | Run one of the workflows `get_guide` lists (a clip from an image, continuing a clip, cutting, joining, smoothing, enlarging, or another view of a place from its picture), with the inputs in one object; an image or a video goes in by its `generation_id`. A video comes back as a file, with a contact sheet to look at |
-| `get_generation` | Collect a slow render, or reopen an earlier generation with its prompt and scene |
+| `plan_scene` | Lay out a video of several clips as blocks on a track and open the scene editor in the chat, where the user reorders, cuts, retimes, swaps pictures and generates. Blocks name the elements in them; their start pictures are drawn from those |
+| `get_scene` | Read a scene as it is now, including what the user changed in the editor |
+| `scene_update` | Change a scene or act on it (blocks, pace, quality, joining) |
+| `render_scene` | Generate the blocks that have no video yet or changed, block by block, in the background; more than a draft waits for the user's yes |
+| `scene_keyframe` | Make the start picture of scene blocks from the elements they name (`@Name`, `@Name:variant`): their words, picture, LoRAs and model file |
+| `show_scene` | Show the scene editor again at the end of the chat, when the chat changed the scene while the user worked in it |
+| `improve_video` | Make a finished video sharper (larger) or smoother (more frames a second) without generating it again. With no choice it returns numbered options with their size and time; it always waits for the user's yes. Anime videos are enlarged with 2x-AnimeSharpV4, others with SeedVR2 |
+| `elements` | Keep the user's characters, places, things and styles, with fixed traits, looks, pictures (and views of a place), LoRAs and a model file, to use in any scene by name |
+| `elements_studio` | Open the Elements page in the chat, where the user makes and edits elements by hand: words, looks, pictures, views of a place, portraits and tries in a scene |
+| `get_generation` | Collect a slow render, or reopen an earlier generation with its prompt and scene. `model_read` is the text the model actually read (the prompt or the instruction, and the negative only when it counted); the picture view, gallery, comparison and player show it on request |
 | `check_environment` | Verify the package loads, ComfyUI answers and the workflow's nodes are installed; also reports what a machine needs to run the model |
 | `connect` | Point arthouse at another ComfyUI, effective immediately and remembered across restarts |
 | `edit` | Change an earlier image with the model that made it: `inpaint` (repaint an area the user marked, or a part named in `area` that arthouse finds itself: SAM 3 for any part, and optional YOLO detectors for faces and nudity), `redraw` (the whole image again, starting from it), `upscale`, `expand` (wider or taller, with the new area painted), `cutout` (the subject on a transparent background), or `instruct` (change what a written instruction says, where the package declares how). A package lists the ones it has under `operations` |
@@ -311,7 +335,7 @@ cannot be opened, renders work as before, without progress.
 | Part | Where | What it holds |
 |---|---|---|
 | Skill | `skills/generate-image/` | The working loop: when to ask, the scene sheet, rendering, comparing, revising. Names no model. |
-| Skill | `skills/generate-video/` | Video from an image: one prompt per clip, showing a clip before continuing it, collecting a slow run. Names no model. Driven by a local LLM in the chat image on a Runpod pod. |
+| Skill | `skills/generate-video/` | Video from an image or a prompt, and scenes of several clips: one prompt per clip, showing a clip before continuing it, collecting a slow run. Names no model. Driven by a local LLM in the chat image on a Runpod pod. |
 | Skill | `skills/setup-environment/` | Connecting arthouse to a ComfyUI (an address, or one on the user's computer), installing what a model lacks, proving it with a test render. Bringing up a cloud pod is the [comfyforge plugin](https://github.com/tcpassos/comfyforge-plugin)'s job. |
 | Skills | `skills/civitai/`, `skills/huggingface/` | Searching Civitai and Hugging Face for LoRAs and model versions, through their own MCP servers. See [Searching](#searching-civitai-and-hugging-face). |
 | Model package | `models/<name>/` | `guide.md` (how to prompt this model), `model.yaml` (slots, sizes, params), and the workflows. |
@@ -376,8 +400,14 @@ Nothing names the model in arthouse's configuration. arthouse loads every packag
 asks ComfyUI which model files it has: with the files of one package installed, that
 package is used. With more than one, `get_guide` lists them, and the agent passes
 `package` to `get_guide`, `render` and the other tools, choosing by what the user asked
-for. With none, `check_environment` lists the files each package needs. Naming a
-`package` also works before a ComfyUI exists, to read what a machine needs.
+for. An image package says what it is good at, weak at and which characters it knows by
+name (`choose` in `model.yaml`); a video package's line gives its facts (sound, longest
+call, a loop or a clip between two images, how long a draft takes). `get_guide` adds the
+order to choose by, so the rule lives in the server and not in the skills. With no
+package installed, `check_environment` lists the files each package needs. Naming a
+`package` also works before a ComfyUI exists, to read what a machine needs. A package
+whose files sit in a Hugging Face repository with terms to accept lists it in `gated`:
+when those files are missing, arthouse sends the person to the terms page.
 
 The table of supported models mirrors each package's
 `model.yaml` (`title`, `description`, `status`, `operations`, `requirements`); a test
