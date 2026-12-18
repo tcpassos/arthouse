@@ -167,6 +167,7 @@ async def test_a_scene_from_the_cast_not_from_its_portrait(world, monkeypatch): 
     _, cfg, source = world
     asked = []
     monkeypatch.setattr(elements_server, "ask_picture", lambda s, b: asked.append(b))
+    monkeypatch.setattr(scene_server, "_editor_offered", lambda ctx: True)
     monkeypatch.setattr(scene_server, "_editor_shown", lambda ctx: True)
     elements_server.elements("add", name="Mira", traits="green eyes", generation_id=source.id)
     mira = elements_mod.find(cfg.data_dir, "Mira").id

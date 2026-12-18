@@ -828,7 +828,7 @@ async def improve_video(video: str, sharper: bool = False, smoother: bool = Fals
     from arthouse import scene_server
 
     found_scene = scene_server.improving(source.id)
-    if found_scene is not None and srv._shows_pages(ctx) \
+    if found_scene is not None and srv._page_seen(ctx, srv.TIMELINE) \
             and scene_server._editor_shown(ctx):
         scene_id, watched = found_scene
         if not watched:
@@ -854,7 +854,7 @@ async def _offer(source: Generation, ctx: Context | None) -> dict[str, Any]:
     the user's yes."""
     out = _with_next(source, state(source))
     request = asking.request_for(srv._request_headers(ctx), f"final:{source.id}")
-    if srv._shows_pages(ctx) and request.message is None:
+    if srv._page_seen(ctx, srv.TIMELINE) and request.message is None:
         # A pick in words cannot be told from the assistant's own here: no list.
         if not out.get("next"):
             out["next"] = ("The user picks the quality in the scene editor (beside its "
@@ -927,7 +927,7 @@ def _picked(source: Generation, want: dict[str, bool], ctx: Context | None,
     if not (user_confirmed or "").strip():
         return False
     request = asking.request_for(srv._request_headers(ctx), f"final:{source.id}")
-    if srv._shows_pages(ctx) and request.message is None:
+    if srv._page_seen(ctx, srv.TIMELINE) and request.message is None:
         return False
     _, asked, _, _ = _question(source, want)
     return asking.answered(srv.settings().data_dir, request, asked)
@@ -950,7 +950,7 @@ def _asks(source: Generation, want: dict[str, bool], ctx: Context | None,
     # The question is for this video, this result and this round: a yes said before
     # an earlier start (by a page's button) does not start it again.
     what, asked, to, minutes = _question(source, want)
-    pages = srv._shows_pages(ctx)
+    pages = srv._page_seen(ctx, srv.TIMELINE)
     # Where the chat does not say which message a call comes from, a yes in words
     # cannot be told from the assistant's own: with a page there, only its control.
     if not (pages and request.message is None) and words \

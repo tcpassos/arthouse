@@ -203,7 +203,8 @@ async def test_a_quality_chosen_before_generating_runs_after_the_join(video_pkg)
 async def test_with_a_page_on_screen_and_no_message_ids_only_its_control_says_yes(
         video_pkg, monkeypatch):
     _, video = await _scene(1)
-    monkeypatch.setattr(server, "_shows_pages", lambda ctx: True)
+    monkeypatch.setattr(server, "_offers_pages", lambda ctx: True)
+    monkeypatch.setattr(server, "_page_seen", lambda ctx, kind: True)
     assert _out(await finishing.improve_video(video, smoother=True))["status"] == "needs_yes"
     out = _out(await finishing.improve_video(video, smoother=True, user_confirmed="yes"))
     assert out["status"] == "needs_yes" and "scene editor" in out["next"]
@@ -594,7 +595,9 @@ async def test_an_improvement_the_chat_starts_is_the_scenes_and_its_editor_tells
     await scene_server.scene_edit(sid, action="tell", block=video)
     said = {"x-arthouse-chat-id": "chat1", "x-arthouse-user-message-id": "m1"}
     monkeypatch.setattr(server, "_request_headers", lambda ctx: dict(said))
-    monkeypatch.setattr(server, "_shows_pages", lambda ctx: True)
+    monkeypatch.setattr(server, "_offers_pages", lambda ctx: True)
+    monkeypatch.setattr(server, "_page_seen", lambda ctx, kind: True)
+    monkeypatch.setattr(scene_server, "_editor_offered", lambda ctx: True)
     monkeypatch.setattr(scene_server, "_editor_shown", lambda ctx: True)
     scene_server._read_at.pop(sid, None)
     video_pkg.slow["on"] = True
