@@ -311,7 +311,28 @@ All through environment variables.
 | `ARTHOUSE_COMFYUI_OUTPUT_DIR` | empty | ComfyUI's `output` folder, when arthouse runs on the same disk (e.g. `/workspace/output`). The image ComfyUI saved there gets the same Civitai metadata as arthouse's copy. Unset, and with ComfyUI at a local address, arthouse uses the folder ComfyUI's command line names, or `output` beside its `models`. Either way a file there is only rewritten when it is the same image arthouse received |
 | `ARTHOUSE_INSTALL_MAX_MB` | `8192` | Largest file `install_file` downloads, where the package sets no limit of its own for the kind |
 | `ARTHOUSE_COMFYUI_RESTART` | empty | Command that restarts ComfyUI, run after a custom node is installed and ComfyUI is idle. Unset, arthouse asks ComfyUI-Manager when ComfyUI has it, and otherwise tells the person to restart ComfyUI |
-| `HF_TOKEN`, `CIVITAI_TOKEN` | empty | Tokens `install_file` sends to huggingface.co and to civitai.com or civitai.red (gated or login-only files), and the plugin gives to their MCP servers. Read from the environment only, never taken from chat |
+| `HF_TOKEN`, `CIVITAI_TOKEN` | empty | Keys `install_file` and `install_package` send to huggingface.co and to civitai.com or civitai.red (gated or login-only files), and the plugin gives to their MCP servers. When set they win over a key saved on the key page (see [Your Civitai and Hugging Face keys](#your-civitai-and-hugging-face-keys)). Never taken from chat |
+
+### Your Civitai and Hugging Face keys
+
+Some downloads need your key: a gated Hugging Face repository, a Civitai file that
+needs a login, and Civitai searches that should show what your account sees. arthouse
+asks for the key the first time one is needed, never in the chat:
+
+1. It opens a small page on your computer (`http://127.0.0.1:<port>/...`, a one-time
+   address that closes after you save, or after 10 minutes). Where the app can open a
+   link for you (MCP URL-mode elicitation: Claude Code, Open WebUI), the app shows it;
+   elsewhere the agent shows you the link.
+2. You paste the key there. arthouse checks it with the site, saves it in its data
+   folder (`keys/civitai.key`, `keys/huggingface.key`) and the download goes on.
+
+To change or remove a key later, ask the agent (tool `manage_keys`).
+`check_environment` reports under `keys` whether each key is set and where from.
+
+`CIVITAI_TOKEN` and `HF_TOKEN` in arthouse's environment still work and win over a
+saved key: that is how a pod gets them (Runpod secrets), and in Cursor you set them as
+the plugin's variables (Plugins > Configure). On a pod there is no key page, since your
+browser cannot reach it: the agent names the secret to set instead.
 
 ### Remote ComfyUI
 
@@ -521,7 +542,7 @@ skill that tells the agent how to find a file, show examples and hand the link t
 
 | Server | What the agent does with it | Token |
 |---|---|---|
-| `civitai` (`vendor/civitai-mcp-server.mjs`, run with node) | Search LoRAs and model versions, show example images, read the prompt of a Civitai image | `CIVITAI_TOKEN` |
+| `civitai` (`vendor/civitai-mcp-server.mjs`, run with node) | Search LoRAs and model versions, show example images, read the prompt of a Civitai image | `CIVITAI_TOKEN`, or the key saved on the key page |
 | `huggingface` (`https://huggingface.co/mcp`) | Read a repository's card and list its files | `HF_TOKEN` |
 
 Both work without a token.
@@ -529,7 +550,8 @@ Both work without a token.
 The Civitai server is Civitai's own, built into one file from a small fork (see
 [vendor/README.md](vendor/README.md)) and started on your machine. It offers only the
 seven tools that search and read: the ones that post, comment and send messages are
-not there. With `CIVITAI_TOKEN` set, results follow the browsing level saved in that
+not there. With a Civitai key (`CIVITAI_TOKEN`, or the one saved on the key page, which
+the server reads through `CIVITAI_API_KEY_FILE` on each request), results follow the browsing level saved in that
 account, mature content included when the account allows it; without a token they are
 what anyone sees.
 

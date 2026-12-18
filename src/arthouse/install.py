@@ -12,7 +12,8 @@ Every rule lives here, not in the skill: the chat model may ignore a skill.
   downloaded;
 - a sanitized file name, written straight into the kind's folder, never a path;
 - an existing file is never replaced;
-- tokens come from HF_TOKEN / CIVITAI_TOKEN in the environment, and are sent only to
+- keys come from arthouse.keys (HF_TOKEN / CIVITAI_TOKEN in the environment, else the
+  one the person saved on the key page), and are sent only to
   the host they belong to, never to the storage a link redirects to;
 - a `.pt` file (a pickle, which runs code when it loads) only from a package's own list
   that pins its sha256 (`install_pinned`), never from a link given in chat; a zip only
@@ -46,15 +47,11 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 import httpx
 
-from arthouse import weights
+from arthouse import keys, weights
 
-#: Host → environment variable holding its token. Subdomains are not accepted as the
-#: starting point; a redirect to the host's storage is followed without the token.
-ALLOWED_HOSTS: dict[str, str] = {
-    "huggingface.co": "HF_TOKEN",
-    "civitai.com": "CIVITAI_TOKEN",
-    "civitai.red": "CIVITAI_TOKEN",
-}
+#: Host → the service whose key it takes (arthouse.keys). Subdomains are not accepted as
+#: the starting point; a redirect to the host's storage is followed without the key.
+ALLOWED_HOSTS: dict[str, str] = keys.HOSTS
 #: Civitai's two sites: the same models, files and accounts. civitai.red also shows
 #: the mature ones, so a link copied from there names that host.
 CIVITAI_HOSTS = frozenset({"civitai.com", "civitai.red"})
@@ -142,10 +139,11 @@ def gated_refusal(status: int, url: str, with_token: bool) -> str:
     page = f"https://huggingface.co/{unquote(match.group(1))}" if match else "the repository's page"
     if not with_token:
         return (f"Hugging Face refused the download (HTTP {status}): the repository is gated. "
-                f"Set HF_TOKEN in arthouse's environment to a token of an account that "
-                f"accepted its terms at {page}.")
+                f"It needs the person's Hugging Face key, of an account that accepted its "
+                f"terms at {page}.")
     return (f"Hugging Face refused the download (HTTP {status}): the repository is gated. "
-            f"Open {page} signed in with the account of HF_TOKEN and accept its terms, then "
+            f"Open {page} signed in with the account of the Hugging Face key and accept its "
+            "terms, then "
             "try again. A fine-grained token also needs read access to public gated "
             "repositories.")
 
@@ -205,10 +203,18 @@ def _disposition_name(header: str | None) -> str | None:
     return plain.group(1).strip() if plain else None
 
 
+class KeyNeeded(InstallError):
+    """The host refused a download that went without the person's key: asking for the
+    key (arthouse.keys.ask) and trying again may get it."""
+
+    def __init__(self, message: str, service: str) -> None:
+        super().__init__(message)
+        self.service = service
+
+
 def _auth(host: str) -> dict[str, str]:
-    token = os.environ.get(ALLOWED_HOSTS[host], "").strip()
-    # A `${...}` the MCP client did not replace is no token.
-    return {"Authorization": f"Bearer {token}"} if token and "${" not in token else {}
+    token = keys.token(ALLOWED_HOSTS[host])
+    return {"Authorization": f"Bearer {token}"} if token else {}
 
 
 @dataclass(frozen=True)
@@ -223,6 +229,7 @@ class _Probe:
 def _probe(client: httpx.Client, url: str, host: str) -> _Probe:
     """Follow redirects by hand, so the token never leaves its own host."""
     current, headers = url, _auth(host)
+    keyless = not headers  # decided by what is sent, not by a key saved meanwhile
     for _ in range(10):
         with client.stream("GET", current, headers={**headers, "Range": "bytes=0-0"}) as r:
             if r.is_redirect:
@@ -234,12 +241,17 @@ def _probe(client: httpx.Client, url: str, host: str) -> _Probe:
                 current = nxt
                 continue
             if r.status_code in (401, 403):
-                env = ALLOWED_HOSTS[host]
+                service = ALLOWED_HOSTS[host]
                 if r.headers.get("x-error-code") == "GatedRepo":
-                    raise InstallError(gated_refusal(r.status_code, current, bool(_auth(host))))
-                hint = (f" Set {env} in arthouse's environment." if not headers and current == url
-                        else "")
-                raise InstallError(f"the host refused the download (HTTP {r.status_code}).{hint}")
+                    message = gated_refusal(r.status_code, current, not keyless)
+                    if keyless:
+                        raise KeyNeeded(message, service)
+                    raise InstallError(message)
+                if keyless and current == url:
+                    raise KeyNeeded(f"the host refused the download (HTTP {r.status_code}): "
+                                    f"it needs the person's {keys.SERVICES[service].title} key.",
+                                    service)
+                raise InstallError(f"the host refused the download (HTTP {r.status_code}).")
             if r.status_code == 404:
                 raise InstallError("the host has no file at that link (HTTP 404)")
             name = _disposition_name(r.headers.get("content-disposition"))
