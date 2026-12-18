@@ -12,7 +12,7 @@ dependencies = [
     "pyyaml>=6.0",
     "pillow>=10.1",
     "mcp-canvas @ https://github.com/tcpassos/mcp-canvas/archive/20159c7121eaec8caaaa5fcbe31a7c065149da9d.tar.gz#subdirectory=python",
-    "mcp-media @ https://github.com/tcpassos/mcp-media/archive/10408bba9452ce7bffc22bced38c23711ee3696c.tar.gz#subdirectory=python",
+    "mcp-media @ https://github.com/tcpassos/mcp-media/archive/a51fc33d1dba45fe1d614fe223175bb82a9f224f.tar.gz#subdirectory=python",
     "av>=14",
     "websockets>=15",
 ]
