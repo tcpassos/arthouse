@@ -273,7 +273,9 @@ async def test_a_later_change_of_an_instruct_result_goes_back_to_the_image_cfg(a
     _summary(await server.edit(second["generation_id"], "redraw", params={"cfg": 3.0}))
     assert _sampler(fake.submitted[-1])["cfg"] == 3.0
     (cfg.generations_dir / f"{base.id}.json").unlink()
-    _summary(await server.edit(second["generation_id"], "upscale"))
+    fake.files = [*fake.files, "2x-AnimeSharpV4_RCAN.safetensors"]
+    fake.types = [*fake.types, "UpscaleModelLoader", "ImageUpscaleWithModel", "ImageScale"]
+    _summary(await server.edit(second["generation_id"], "upscale", strength=0.2))
     assert _sampler(fake.submitted[-1])["cfg"] == 4.5
 
 

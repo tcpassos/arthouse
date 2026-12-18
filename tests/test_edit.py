@@ -232,16 +232,102 @@ async def test_inpaint_needs_a_marked_area_then_keeps_the_mask(world):
     assert len(set(names)) == 2
 
 
+UPSCALER = "2x-AnimeSharpV4_RCAN.safetensors"
+
+
+def _upscaler_ready(fake):
+    fake.files = [*fake.files, UPSCALER]
+    fake.types = list(edit.UPSCALER_NODES)
+
+
+def test_anima_upscales_with_animesharp_and_krea2_without():
+    spec = load_package(MODELS / "anima").edit("upscale")
+    assert spec.upscaler.files() == [("upscale_models", UPSCALER)]
+    assert load_package(MODELS / "krea2").edit("upscale").upscaler is None
+    listed = json.loads((MODELS / "anima" / "comfyforge.json").read_text())["models"]
+    assert any(m["url"].endswith("/" + UPSCALER) and m["category"] == "upscale_models"
+               for m in listed)
+
+
+def test_the_upscale_graph_enlarges_by_the_model_then_resizes():
+    graph = edit.upscale_graph("in.png", UPSCALER, (1344, 1728))
+    by_type = {node["class_type"]: node["inputs"] for node in graph.values()}
+    assert by_type["UpscaleModelLoader"]["model_name"] == UPSCALER
+    assert (by_type["ImageScale"]["width"], by_type["ImageScale"]["height"]) == (1344, 1728)
+    resize = graph[by_type["SaveImage"]["images"][0]]
+    assert resize["class_type"] == "ImageScale"
+    assert graph[resize["inputs"]["image"][0]]["class_type"] == "ImageUpscaleWithModel"
+
+
+def test_an_upscale_with_a_strength_redraws_what_the_model_enlarged():
+    _, graph, anchors = _filled("anima")
+    edit.apply(graph, anchors, "upscale", "in.png", 0.2, (UPSCALER, (1344, 1728)))
+    by_type = {node["class_type"]: node for node in graph.values()}
+    pixels = graph[by_type["VAEEncode"]["inputs"]["pixels"][0]]
+    assert pixels["class_type"] == "ImageScale" and pixels["inputs"]["width"] == 1344
+    assert by_type["KSampler"]["inputs"]["denoise"] == 0.2
+
+
+def test_upscaler_belongs_to_upscale_only(tmp_path):
+    def change(root):
+        text = (root / "model.yaml").read_text()
+        (root / "model.yaml").write_text(text.replace(
+            "  redraw:\n    strength: 0.6",
+            f"  redraw:\n    upscaler:\n      file: {UPSCALER}"))
+    with pytest.raises(PackageError, match="for upscale"):
+        load_package(_copy(tmp_path, change))
+
+
 @pytest.mark.asyncio
-async def test_upscale_keeps_the_prompt_and_records_the_new_size(world):
-    fake, _, source = world
+async def test_upscale_keeps_the_picture_and_records_the_new_size(world):
+    fake, cfg, source = world
+    _upscaler_ready(fake)
     done = _summary(await server.edit(source.id, "upscale"))
-    assert done["status"] == "done" and done["strength"] == 0.2
+    assert done["status"] == "done" and "strength" not in done
     assert (done["width"], done["height"], done["size"]) == (1344, 1728, "1344x1728")
-    assert fake.uploaded[0].size == (1344, 1728)
+    assert fake.uploaded[0].size == (896, 1152)       # the model enlarges it, not PIL
+    types = [node["class_type"] for node in fake.submitted[0].values()]
+    assert "KSampler" not in types and set(edit.UPSCALER_NODES) <= set(types)
+    kept = gen_mod.load_generation(cfg.generations_dir, done["generation_id"])
+    assert kept.prompt == "1girl, hat" and kept.negative_prompt == "bad"
+    assert kept.params == source.params and kept.seed == source.seed
+    assert kept.strength is None and kept.source_id == source.id
+    refused = _summary(await server.edit(source.id, "upscale", seed=3))
+    assert refused["status"] == "error" and "runs no sampler" in refused["error"]
+
+
+@pytest.mark.asyncio
+async def test_upscale_with_a_strength_also_redraws(world):
+    fake, _, source = world
+    _upscaler_ready(fake)
+    done = _summary(await server.edit(source.id, "upscale", strength=0.3))
+    assert done["status"] == "done" and done["strength"] == 0.3
+    assert (done["width"], done["height"]) == (1344, 1728)
+    assert fake.uploaded[0].size == (896, 1152)
     graph = fake.submitted[0]
     assert graph["4"]["inputs"]["text"] == "1girl, hat" and graph["5"]["inputs"]["text"] == "bad"
-    assert graph["7"]["inputs"]["denoise"] == 0.2 and graph["7"]["inputs"]["steps"] == 10
+    assert graph["7"]["inputs"]["denoise"] == 0.3 and graph["7"]["inputs"]["steps"] == 10
+    assert any(node["class_type"] == "ImageUpscaleWithModel" for node in graph.values())
+
+
+@pytest.mark.asyncio
+async def test_upscale_says_what_this_comfyui_lacks(world):
+    fake, _, source = world
+    fake.types = list(edit.UPSCALER_NODES)
+    for strength in (None, 0.3):
+        told = _summary(await server.edit(source.id, "upscale", strength=strength))
+        assert told["status"] == "error" and f"needs the file {UPSCALER}" in told["error"]
+    fake.files, fake.types = [*fake.files, UPSCALER], ["UpscaleModelLoader"]
+    told = _summary(await server.edit(source.id, "upscale"))
+    assert "ImageUpscaleWithModel" in told["error"] and "update it" in told["error"]
+    assert fake.submitted == []
+
+
+@pytest.mark.asyncio
+async def test_the_guide_says_upscale_keeps_the_picture():
+    guide = await server.get_guide(package="anima")
+    line = next(l for l in guide.splitlines() if l.startswith("- `upscale`:"))
+    assert UPSCALER in line and "leave `strength`" in line
 
 
 @pytest.mark.asyncio

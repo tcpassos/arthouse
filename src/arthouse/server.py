@@ -498,7 +498,7 @@ def _report(gen: Generation, *, with_inputs: bool = False, compare: bool = False
     if gen.source_id:
         summary["operation"] = gen.operation
         summary["source_generation_id"] = gen.source_id
-        if gen.operation != modelpkg.CUTOUT:
+        if gen.operation != modelpkg.CUTOUT and gen.strength is not None:
             summary["strength"] = gen.strength
         if gen.instruction:
             summary["instruction"] = gen.instruction
@@ -2110,6 +2110,10 @@ async def _package_report(pkg: ModelPackage, installed: set[str] | None) -> dict
         absent = sorted(set(edit_mod.CUTOUT_NODES) - installed)
         if absent:
             detail.setdefault("edits_unavailable", {})[modelpkg.CUTOUT] = absent
+    if "upscale" in pkg.edits() and pkg.edit("upscale").upscaler:
+        absent = sorted(set(edit_mod.UPSCALER_NODES) - installed)
+        if absent:
+            detail.setdefault("edits_unavailable", {})["upscale"] = absent
     absent_types = {t for types in missing.values() for t in types}
     for part in ("controls_unavailable", "edits_unavailable"):
         absent_types.update(t for types in detail.get(part, {}).values() for t in types)
@@ -2296,6 +2300,8 @@ async def _weight_report(pkg: ModelPackage) -> tuple[list[dict[str, Any]], str |
         pieces[f"edit:{modelpkg.INSTRUCT}"] = pkg.instruct()
     if pkg.cutout():
         pieces[f"edit:{modelpkg.CUTOUT}"] = pkg.cutout()
+    if "upscale" in pkg.edits() and pkg.edit("upscale").upscaler:
+        pieces["edit:upscale"] = pkg.edit("upscale").upscaler
     for label, piece in pieces.items():
         for folder, file in piece.files():
             try:
@@ -2363,6 +2369,15 @@ def _edit_lines(pkg: ModelPackage, finds: dict[str, str] | None = None) -> list[
         by_name = name == "inpaint" and bool(finds) and "sam3" in finds
         helped = ("repaint only one area: a part found by its name (`area`), or an area "
                   "the user paints after `mark_area`." if by_name else _EDIT_HELP[name])
+        if name == "upscale" and spec.upscaler is not None:
+            lines.append(
+                f"- `upscale`: enlarge it with the upscale model {spec.upscaler.file}{extra}. "
+                "No sampler runs: the picture stays as it is, only larger and sharper. "
+                "This is the usual upscale: leave `strength` and `prompt` out. Pass "
+                f"`strength` (about {spec.strength:g}) only when the user asks for more "
+                "detail or texture: then it is also redrawn at that strength, which adds "
+                "fine detail and can shift small colours (the eyes).")
+            continue
         lines.append(f"- `{name}`: {helped} Default strength {spec.strength:g}{extra}.")
         if by_name:
             lines.append(_area_line(finds))
@@ -4566,7 +4581,15 @@ def _media_image(gen: Generation, label: str | None) -> dict[str, Any]:
 
 def _read(gen: Generation) -> list[readtext.ReadText]:
     cfg = settings()
-    return readtext.read_texts(gen, lambda gid: gen_mod.load_generation(cfg.generations_dir, gid), _preset_slots)
+
+    def load(gid: str) -> Generation | None:
+        # A broken record up the chain ends it, as a missing one does.
+        try:
+            return gen_mod.load_generation(cfg.generations_dir, gid)
+        except (OSError, ValueError):
+            return None
+
+    return readtext.read_texts(gen, load, _preset_slots)
 
 
 def _preset_slots(gen: Generation) -> dict[str, Any]:
@@ -5393,12 +5416,59 @@ async def _cutout(pkg: ModelPackage, source: Generation, strength: float | None)
                                 timeout=cfg.render_wait)
 
 
+async def _check_upscaler(client: ComfyClient, upscaler: modelpkg.Upscaler) -> None:
+    """Raise when this ComfyUI cannot run the package's upscale model: its file or the
+    nodes that run it are missing."""
+    for folder, file in upscaler.files():
+        if not library.file_installed(await client.model_files(folder), file):
+            raise RenderInputError(
+                f"'upscale' needs the file {file} in ComfyUI's {folder} folder, and it is "
+                "not there (check_environment has the link)")
+    absent = sorted(set(edit_mod.UPSCALER_NODES) - set(await client.node_types()))
+    if absent:
+        raise RenderInputError(
+            f"'upscale' needs nodes ComfyUI does not have: {', '.join(absent)}. "
+            "They come with a recent ComfyUI: update it")
+
+
+async def _upscale_plain(pkg: ModelPackage, source: Generation, spec: modelpkg.Edit,
+                         kept: dict[str, Any], prompt: str | None = None,
+                         negative_prompt: str | None = None) -> Generation:
+    """`source` enlarged by the package's upscale model, with no sampler: the same
+    picture, larger. It keeps the source's params and sampler, so a later edit of it
+    uses the same model files and the image's text says how the picture was made (not
+    for a picture another package made: its sampler is not this package's). A `prompt`
+    is not read; it is kept as the picture's description, as for `instruct`."""
+    cfg = settings()
+    client = _client()
+    await _check_upscaler(client, spec.upscaler)
+    size = edit_mod.enlarged_size((source.width, source.height), spec.scale, spec.max_side)
+    # Through a PNG of its own size, as a cut-out: a picture with transparency is
+    # flattened the way every other edit sees it.
+    data = await asyncio.to_thread(edit_mod.enlarged, source.images[0],
+                                   (source.width, source.height))
+    name = await client.upload_image(f"arthouse-{source.id}-{secrets.token_hex(3)}.png", data)
+    gen = await gen_mod.start_graph(
+        client, cfg.generations_dir, edit_mod.upscale_graph(name, spec.upscaler.file, size),
+        source=source, operation="upscale", size=f"{size[0]}x{size[1]}", width=size[0],
+        height=size[1], params=kept,
+        sampler=source.sampler if source.model == pkg.name else None,
+        **({"prompt": prompt} if (prompt or "").strip() else {}),
+        **({"negative_prompt": negative_prompt}
+           if negative_prompt is not None and pkg.negative else {}))
+    return await _finish_noting(client, gen, cfg.generations_dir, cfg.images_dir,
+                                timeout=cfg.render_wait, **_tagging(pkg))
+
+
 def _edit_image(kind: str, source: Generation, size: tuple[int, int],
-                mask_file: Path | Any) -> bytes:  # Any: a PIL image
+                mask_file: Path | Any, by_model: bool = False) -> bytes:  # Any: a PIL image
     """The file ComfyUI works on for `kind`. Runs off the event loop: it is image work.
-    For `inpaint` the mask is the painted file, or the picture of a found area."""
+    For `inpaint` the mask is the painted file, or the picture of a found area. An
+    image an upscale model enlarges (`by_model`) goes at its own size."""
     if kind == "inpaint":
         return canvas.masked_image(source.images[0], mask_file)
+    if by_model:
+        return edit_mod.enlarged(source.images[0], (source.width, source.height))
     return edit_mod.enlarged(source.images[0], size)
 
 
@@ -5422,7 +5492,9 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
             can be found here), or else the area the user painted (call `mark_area`
             first and wait for them). `redraw` makes the whole
             image again starting from it: same composition, new details. `upscale`
-            enlarges it and redoes the fine detail. `expand` makes the picture wider
+            enlarges it: with the model's upscale model (get_guide says) it stays
+            the same picture, and `strength` then also redraws the fine detail;
+            without one it is resized and redrawn at the default strength. `expand` makes the picture wider
             or taller on the `sides` given and paints the new area; the old picture
             stays. `instruct` changes what `instruction` says and keeps the rest, with
             no area marked. `cutout` cuts the subject out of its background and gives
@@ -5481,11 +5553,23 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
         if operation == modelpkg.CUTOUT:
             return _report(await _cutout(pkg, source, strength), compare=_shows_pages(ctx),
                            show=_shows_pages(ctx))
-        if (source.operation == IMPORT or made_apart) and not (prompt or "").strip():
+        if operation == "upscale" and strength is None and pkg.edit("upscale").upscaler:
+            if instruction is not None or sides is not None:
+                raise RenderInputError("'instruction' and 'sides' are not for 'upscale'")
+            if seed is not None or params:
+                raise RenderInputError(
+                    "this upscale runs no sampler, so 'seed' and 'params' do nothing: leave "
+                    "them out, or pass `strength` to also redraw the detail")
+            return _report(await _upscale_plain(pkg, source, pkg.edit("upscale"), kept,
+                                                prompt, negative_prompt),
+                           compare=_shows_pages(ctx), show=_shows_pages(ctx))
+        if not (prompt or "").strip() and (source.operation == IMPORT or made_apart
+                                           or not (source.prompt or "").strip()):
             raise RenderInputError(
                 ("this image was brought in" if source.operation == IMPORT
-                 else "this image was made from another picture")
-                + " and has no prompt: pass `prompt` with a full description of it as it "
+                 else "this image was made from another picture" if made_apart
+                 else "this image")
+                + " has no prompt: pass `prompt` with a full description of it as it "
                 "should be, written the way get_guide says")
         if operation == modelpkg.INSTRUCT:
             return _report(compare=_shows_pages(ctx), show=_shows_pages(ctx), gen=await _instruct(pkg, source, instruction, prompt, negative_prompt, seed,
@@ -5508,10 +5592,14 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
         elif operation == "inpaint" and not mask_file.is_file():
             raise canvas.MaskError("no area is marked on this image yet: call mark_area "
                                    "and wait for the user to paint it")
+        client = _client()
+        upscaler = spec.upscaler if operation == "upscale" else None
         if operation == "upscale":
             size = edit_mod.enlarged_size(size, spec.scale, spec.max_side)
-        data = await asyncio.to_thread(_edit_image, operation, source, size, mask_file)
-        client = _client()
+        if upscaler is not None:
+            await _check_upscaler(client, upscaler)
+        data = await asyncio.to_thread(_edit_image, operation, source, size, mask_file,
+                                       upscaler is not None)
         name = await client.upload_image(f"arthouse-{source.id}-{secrets.token_hex(3)}.png", data)
         anchors = pkg.operation(gen_mod.OPERATION).anchors
         same_size = size == (source.width, source.height)
@@ -5520,7 +5608,9 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
             negative_prompt=(source.negative_prompt if negative_prompt is None
                              else negative_prompt) if pkg.negative else None,
             seed=seed, params=merged or None, scene=source.scene, operation=operation,
-            edit=lambda graph: edit_mod.apply(graph, anchors, operation, name, used),
+            edit=lambda graph: edit_mod.apply(
+                graph, anchors, operation, name, used,
+                (upscaler.file, size) if upscaler is not None else None),
             record={"size": source.size if same_size else f"{size[0]}x{size[1]}",
                     "width": size[0], "height": size[1],
                     "source_id": source.id, "strength": used})
