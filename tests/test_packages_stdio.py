@@ -190,4 +190,4 @@ async def test_with_two_models_installed_the_caller_chooses(comfy, tmp_path):
         assert {gen["model"] for gen in listed["generations"]} == {"anima", "krea2"}
 
         unknown = json.loads(await _call(session, "render", prompt="x", package="flux"))
-        assert "no model package 'flux'" in unknown["error"] and "anima, krea2" in unknown["error"]
+        assert "no model package 'flux'" in unknown["error"] and "anima" in unknown["error"] and "krea2" in unknown["error"]

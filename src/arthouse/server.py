@@ -806,8 +806,9 @@ VIDEO_CHOICE = [
     "", "Choose the video model by the first of these that decides:",
     "1. The model the user named.",
     ("2. Going on from a video or a scene: its model (each continues only videos at "
-     "its own fps). A video the user brought: the model at its fps; at neither, none "
-     "can continue it: say so, and go on from its last frame as a new clip."),
+     "its own fps). A video the user brought: the model at its fps (two at that fps: go on to 3); "
+     "at none, none can continue it: say so, and go on from its last frame as a new "
+     "clip."),
     ("3. What the request needs that only one can do: sound, speech or music; no "
      "picture to start from; a loop or a clip between two images longer than the "
      "other's longest call; a LoRA made for it. A longer shot alone is not one of "
@@ -829,6 +830,9 @@ def _video_facts(pkg: ModelPackage, ready: list[str]) -> str:
     facts = ["Sound: always (write \"silence\" in the prompt for none)." if tl.audio
              else "Sound: none.",
              f"Up to {_number(tl.max_seconds)} s a call, {_number(tl.fps)} fps."]
+    shortest = _shortest_clip(pkg)
+    if shortest:
+        facts.append(f"No clip shorter than {_number(shortest)} s.")
     if tl.ops.text in can:
         facts.append("Also from a prompt alone.")
     if tl.ops.loop not in can:
@@ -839,6 +843,17 @@ def _video_facts(pkg: ModelPackage, ready: list[str]) -> str:
         facts.append(f"A draft clip of {_number(tl.max_seconds)} s from an image: about "
                      f"{_number(tl.draft_minutes)} min.")
     return " ".join(facts)
+
+
+def _shortest_clip(pkg: ModelPackage) -> float | None:
+    """The least seconds a clip from an image can have, when that is more than 1 s (a
+    model trained on longer clips only, such as h3's 5 s)."""
+    op = pkg.timeline.ops.image if pkg.timeline else None
+    if not op or op not in pkg.workflows():
+        return None
+    spec = workflow_mod.inputs_of(pkg, op).get("seconds")
+    low = spec.min if spec is not None else None
+    return low if low is not None and low > 1 else None
 
 
 def _recent_scene_lines(found: list[Any] | None = None) -> list[str]:

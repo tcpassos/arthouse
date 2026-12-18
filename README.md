@@ -167,6 +167,7 @@ up such a pod and hand its address to arthouse.
 | `krea2` | Krea 2 | Generate photos, illustrations and designs from a plain description, with text in the image and style LoRAs | tested | 16 GB (12 GB with `krea2_turbo_nvfp4.safetensors`) |
 | `wan22` | Wan 2.2 | Video from an image, in clips of up to 5 seconds that can be continued clip by clip | tested | 24 GB (ComfyUI peaked near 17 GB on a 48 GB card) |
 | `ltx25` | LTX 2.5 | Video with sound (speech, music, effects) from an image or a prompt, up to 10 seconds a call; between two images, in a loop, or continued | tested | 28 GB (ComfyUI peaked near 24 GB on a 48 GB card) |
+| `h3` | MiniMax H3 | Video with stereo sound (speech, music, effects) from an image or a prompt, 5 to 15 seconds a call; between two images, or continued. Read its licence first (in `model.yaml`) | experimental | 24 GB (with the chat's LLM, an A40 48 GB peaked at 41 to 47 GB) |
 
 ### Extras
 
@@ -217,27 +218,27 @@ package gains an operation, a control or a param, update the table.
 
 **Video**
 
-| Feature | `wan22` | `ltx25` | `video` (extra) |
-|---|---|---|---|
-| Text to video | — | ✓ | |
-| Image to video | ✓ | ✓ | |
-| Between two images | ✓ | ✓ | |
-| Loop | ✓ | ✓ | |
-| Extend | ✓ | ✓ | |
-| Extend without drift (SVI) | ✓ | — | |
-| Sound | — | ✓ | |
-| In the scene timeline (`plan_scene`), with the sound kept through cuts and joins | ✓ | ✓ | |
-| Natural pace, about 3 times as long (not in loop or between two images) | ✓ | — | |
-| Negative prompt (off by default: needs `nag` or a checkpoint that is not distilled) | ✓ | — | |
-| LoRAs | ✓ | ✓ | |
-| Another version of the model, GGUF included (`use_file`) | ✓ | ✓ | |
-| A checkpoint that is not distilled (`speed_lora` set for it) | ✓ | ✓ | |
-| Single-file checkpoint | ✓ | — | |
-| Interpolate frames | | | ✓ |
-| Upscale | | | ✓ |
-| Trim | | | ✓ |
-| Join | | | ✓ |
-| Keeps the sound when upscaling or smoothing | | | ✓ |
+| Feature | `wan22` | `ltx25` | `h3` | `video` (extra) |
+|---|---|---|---|---|
+| Text to video | — | ✓ | ✓ | |
+| Image to video | ✓ | ✓ | ✓ | |
+| Between two images | ✓ | ✓ | ✓ | |
+| Loop | ✓ | ✓ | — | |
+| Extend | ✓ | ✓ | ✓ | |
+| Extend without drift (SVI) | ✓ | — | — | |
+| Sound | — | ✓ | ✓ | |
+| In the scene timeline (`plan_scene`), with the sound kept through cuts and joins | ✓ | ✓ | ✓ | |
+| Natural pace, about 3 times as long (not in loop or between two images) | ✓ | — | — | |
+| Negative prompt (off by default: needs `nag` or a checkpoint that is not distilled) | ✓ | — | — | |
+| LoRAs | ✓ | ✓ | — | |
+| Another version of the model, GGUF included (`use_file`) | ✓ | ✓ | ✓ | |
+| A checkpoint that is not distilled (`speed_lora` set for it) | ✓ | ✓ | — | |
+| Single-file checkpoint | ✓ | — | — | |
+| Interpolate frames | | | | ✓ |
+| Upscale | | | | ✓ |
+| Trim | | | | ✓ |
+| Join | | | | ✓ |
+| Keeps the sound when upscaling or smoothing | | | | ✓ |
 
 **Extras for images**
 
