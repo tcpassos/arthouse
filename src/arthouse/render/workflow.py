@@ -22,7 +22,7 @@ from pydantic import ValidationError
 
 from arthouse import video
 from arthouse.modelpkg import ModelPackage, Operation, PackageError, ParamSpec, targets
-from arthouse.render import library, slots
+from arthouse.render import library, runinfo, slots
 from arthouse.render.client import (
     ComfyClient,
     ComfyExecutionFailed,
@@ -500,7 +500,7 @@ async def start(client: ComfyClient, pkg: ModelPackage, name: str, generations_d
         size=size, width=width, height=height,
         params={key: value for key, value in values.items()
                 if key not in ("prompt", "negative_prompt", "seed", "size")},
-        comfyui_url=client.base_url, notes=notes)
+        run=runinfo.read_run(graph), comfyui_url=client.base_url, notes=notes)
     save_generation(generations_dir, gen)
     return gen
 
