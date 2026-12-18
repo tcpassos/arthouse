@@ -1284,6 +1284,19 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     reserva), `off` desliga as páginas. Sem relato ao Cursor e sem a página buscar a
     configuração quando falta `_meta`, por decisão do Tiago.
 
+75. **Imagem inteira sem endereço público vai no próprio resultado** (18/12/2026). Na
+    aba Code do app do Claude (19.39161) a página não lê `arthouse://image/{id}` (só o
+    `ui://` da página) e, na conta do Tiago, não pode chamar ferramentas (liberação
+    gradual da Anthropic). Ficou um caminho só, que todo cliente mostra: `show_images` e
+    `compare_images` põem a imagem inteira em `full` (mcp-media 0.6.0), WebP q90 no
+    tamanho original ou o próprio JPEG/WebP até 1,5 MB, na ordem, até `INLINE_TOTAL`
+    (8 milhões de caracteres, uns 6 MB) por resultado; as demais vão só com a miniatura
+    (aviso de cópia reduzida). O recurso `arthouse://image/{id}` saiu. A máscara e o
+    desenho na aba Code continuam sem salvar enquanto a página não puder chamar
+    ferramentas: lá, a página diz que não salvou e o `next` manda descrever em palavras.
+    Com isso a página de mídia não pede nada ao arthouse e nunca fica "vista" (item 74):
+    os resultados dela sempre levam o caminho em texto.
+
 ## 6. O que falta
 
 ### Depende de decisão sua
