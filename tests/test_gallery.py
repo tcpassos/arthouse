@@ -181,3 +181,26 @@ async def test_a_picture_too_large_for_a_tool_answer_goes_as_webp_of_the_same_si
     small = server.media_image(gen_id).content[0]
     with Image.open(__import__("io").BytesIO(base64.b64decode(small.data))) as webp:
         assert webp.width < 400 and len(small.data) <= 20_000
+
+
+async def test_the_whole_pictures_go_along_as_far_as_the_budget_allows(comfy, monkeypatch):  # noqa: F811
+    """In the Code tab of the Claude app the page may neither read the resource nor call
+    a tool: only what comes in the result shows whole."""
+    import io as _io
+
+    ids = [_image(96, seed=n) for n in range(3)]
+    server._page_images.clear()
+    items = server.show_images(ids).meta["mcp-media"]["items"]
+    assert all(item["full"].startswith("data:image/webp;base64,") for item in items)
+    with Image.open(_io.BytesIO(base64.b64decode(items[0]["full"].split(",", 1)[1]))) as whole:
+        assert whole.size == (96, 96), "at its own size"
+    assert all("resource" in item and "tool" in item for item in items), "the other ways stay"
+    one = len(items[0]["full"])
+    monkeypatch.setattr(server, "INLINE_TOTAL", one * 2 + 10)
+    items = server.compare_images(ids).meta["mcp-media"]["items"]
+    assert ["full" in item for item in items] == [True, True, False]
+
+
+async def test_no_whole_picture_with_a_link(comfy, public):  # noqa: F811
+    items = server.show_images([_image(32)]).meta["mcp-media"]["items"]
+    assert "full" not in items[0] and items[0]["src"].startswith("https://pod.test/")

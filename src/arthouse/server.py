@@ -4521,7 +4521,7 @@ def compare_images(generation_ids: list[str], labels: list[str] | None = None,
                     (_result_next(gens, result) if result is not None else
                      "Say in a line how they differ from what you saw, and ask which to "
                      "keep.")}, ensure_ascii=False))
-    pictures = [_media_image(gen, name) for gen, name in zip(gens, names)]
+    pictures = _media_images(gens, names)
     models = {gen.model for gen in gens}
     pkg = packages().get(next(iter(models))) if len(models) == 1 else None
     subtitle = (pkg.title if pkg and pkg.title else next(iter(models))) if len(models) == 1 else None
@@ -4628,7 +4628,45 @@ def _numbered(gens: list[Generation], names: list[str | None], *,
     return numbered
 
 
-def _media_image(gen: Generation, label: str | None) -> dict[str, Any]:
+#: The most characters of whole pictures one result of show_images or compare_images
+#: carries (see `_media_images`): about 6 MB of pictures, kept with the conversation.
+INLINE_TOTAL = 8_000_000
+
+
+def _media_images(gens: list[Generation], names: list[str | None]) -> list[dict[str, Any]]:
+    """The images for the media page. Where arthouse has no public address, the first
+    ones also carry the whole picture (`full`), as long as `INLINE_TOTAL` allows: the Code
+    tab of the Claude app lets the page neither read `arthouse://image/...` nor call
+    `media_image`, so only what comes in the result shows there whole."""
+    left = INLINE_TOTAL
+    out = []
+    for gen, name in zip(gens, names):
+        full = None
+        if left > 0 and not _image_url(gen.images[0]):
+            full = _inline_full(gen)
+            if full is not None and len(full) > left:
+                full, left = None, 0  # in order: the rest come by resource or tool
+            elif full is not None:
+                left -= len(full)
+        out.append(_media_image(gen, name, full))
+    return out
+
+
+def _inline_full(gen: Generation) -> str | None:
+    """The whole picture of `gen` as a `data:` URL for `full`: a WebP at its own size
+    (or the file itself when that is a smaller JPEG or WebP). None when it cannot be
+    made: the page then tries the resource and the tool."""
+    try:
+        data, kind = _page_image(_shown_image_path(gen.id), inline=True)
+        return mcp_media.full_url(data, kind) if data else None
+    except _NoImage as exc:
+        logger.warning("not sending the whole picture of %s: %s", gen.id, exc)
+    except Exception:  # noqa: BLE001 - the whole picture is a convenience
+        logger.exception("could not send the whole picture of %s", gen.id)
+    return None
+
+
+def _media_image(gen: Generation, label: str | None, full: str | None = None) -> dict[str, Any]:
     """An image for the media page: by its link, or, where arthouse has no public address
     (on the user's computer), as bytes the page reads from `arthouse://image/...`, or
     asks `media_image` for where the chat reads no such resource. A small
@@ -4642,7 +4680,7 @@ def _media_image(gen: Generation, label: str | None) -> dict[str, Any]:
         # Claude app), the page asks this tool instead.
         tool=None if url else "media_image",
         tool_arguments=None if url else {"generation_id": gen.id},
-        thumb=thumb, meta=f"{size[0]} × {size[1]}" if size else None,
+        thumb=thumb, full=full, meta=f"{size[0]} × {size[1]}" if size else None,
         width=size[0] if size else None, height=size[1] if size else None,
         filename=Path(gen.images[0]).name, details=_read_details(gen))
 
@@ -4802,8 +4840,9 @@ _PAGE_QUALITIES = (92, 85, 75)
 _WEBP_SIDE = 16383
 #: The last few pictures made for the page, by file, size and time: going back to one
 #: does not encode it again.
-_page_images: dict[tuple[str, int, int], tuple[bytes, str]] = {}
-_PAGE_IMAGES_KEPT = 4
+_page_images: dict[tuple[str, int, int, bool], tuple[bytes, str]] = {}
+_PAGE_IMAGES_KEPT = 30
+_PAGE_IMAGES_BYTES = 48 * 2**20
 _page_images_lock = threading.Lock()
 
 
@@ -4811,13 +4850,20 @@ def _fits_tool_answer(data: bytes) -> bool:
     return (len(data) + 2) // 3 * 4 <= mcp_media.TOOL_IMAGE_MOST
 
 
-def _page_image(path: Path) -> tuple[bytes, str]:
+#: For `full`: a JPEG or WebP file up to this size goes as it is, else a WebP is made
+#: (a PNG nearly always: a WebP of it is several times smaller).
+_INLINE_FILE_MOST = 1_500_000
+#: The WebP quality of `full`.
+_INLINE_QUALITY = 90
+
+
+def _page_image(path: Path, *, inline: bool = False) -> tuple[bytes, str]:
     """The picture of `path` as the media page is sent it by `media_image`: the file
     itself when it is a PNG, JPEG or WebP that fits in a tool answer; else a WebP at
     the same size (a little smaller only for a picture so large and busy that no WebP
     of it fits)."""
     stat = path.stat()
-    key = (str(path), stat.st_size, stat.st_mtime_ns)
+    key = (str(path), stat.st_size, stat.st_mtime_ns, inline)
     with _page_images_lock:
         if key in _page_images:
             _page_images[key] = _page_images.pop(key)  # the most recent goes last
@@ -4828,13 +4874,22 @@ def _page_image(path: Path) -> tuple[bytes, str]:
         kind = _PAGE_TYPES.get(img.format or "")
         if img.width * img.height > IMAGE_MOST_PIXELS:
             raise _NoImage("the image is too large to show in the chat; open the file")
-        data = path.read_bytes() if kind else b""
-        if not (kind and _fits_tool_answer(data)):
-            kind = "image/webp"
-            data = _webp_that_fits(img)
+        if inline:
+            small = kind in ("image/jpeg", "image/webp") and stat.st_size <= _INLINE_FILE_MOST
+            if small:
+                data = path.read_bytes()
+            else:
+                # Only at its own size: a smaller copy is not sent as the whole picture.
+                data, kind = _webp_that_fits(img, qualities=(_INLINE_QUALITY,), shrink=False), "image/webp"
+        else:
+            data = path.read_bytes() if kind else b""
+            if not (kind and _fits_tool_answer(data)):
+                kind = "image/webp"
+                data = _webp_that_fits(img)
     with _page_images_lock:
         _page_images[key] = (data, kind)
-        while len(_page_images) > _PAGE_IMAGES_KEPT:
+        while len(_page_images) > 1 and (len(_page_images) > _PAGE_IMAGES_KEPT or sum(
+                len(kept) for kept, _ in _page_images.values()) > _PAGE_IMAGES_BYTES):
             _page_images.pop(next(iter(_page_images)))
     return data, kind
 
@@ -4844,16 +4899,19 @@ def _page_image(path: Path) -> tuple[bytes, str]:
 _PAGE_MOST_PIXELS = 24_000_000
 
 
-def _webp_that_fits(img: Any) -> bytes:
+def _webp_that_fits(img: Any, qualities: tuple[int, ...] = _PAGE_QUALITIES, *,
+                    shrink: bool = True) -> bytes:
     """A WebP of `img` that fits in a tool answer: at its own size if one of
-    `_PAGE_QUALITIES` gets there, else smaller until the last of them does."""
+    `qualities` gets there, else smaller until the last of them does. With `shrink`
+    false, b"" where it would have to be smaller."""
     from PIL import ImageOps
 
     picture = ImageOps.exif_transpose(img)  # as the browser shows the file itself
     picture = picture.convert("RGBA" if "A" in picture.getbands() or "transparency" in picture.info else "RGB")
     pixels = picture.width * picture.height
     scale = min(1.0, _WEBP_SIDE / max(picture.size), (_PAGE_MOST_PIXELS / pixels) ** 0.5)
-    qualities = _PAGE_QUALITIES
+    if not shrink and scale < 1.0:
+        return b""
     while True:
         sized = picture if scale >= 1.0 else picture.resize(
             (max(1, round(picture.width * scale)), max(1, round(picture.height * scale))))
@@ -4865,6 +4923,8 @@ def _webp_that_fits(img: Any) -> bytes:
             over = (buffer.tell() + 2) // 3 * 4 / mcp_media.TOOL_IMAGE_MOST
             if over > 1.6:  # a lower quality will not save that much: make it smaller
                 break
+        if not shrink:
+            return b""
         # Smaller, about as much as the last try was over, and no longer trying the
         # higher qualities: they did not fit at the larger size.
         scale *= min(0.9, (1 / over) ** 0.5 * 0.95)
@@ -4935,7 +4995,7 @@ def show_images(generation_ids: list[str], labels: list[str] | None = None,
                     "list item: its `link` exactly as given (it opens the image), else its "
                     "`image_url` or `image_path`."},
             ensure_ascii=False))
-    pictures = [_media_image(gen, name) for gen, name in zip(gens, names)]
+    pictures = _media_images(gens, names)
     models = {gen.model for gen in gens}
     pkg = packages().get(next(iter(models))) if len(models) == 1 else None
     subtitle = (pkg.title if pkg and pkg.title else next(iter(models))) if len(models) == 1 \

@@ -1277,7 +1277,13 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     cerca de 3 MB) e senão um WebP do mesmo tamanho (qualidade 92, 85, 75; só reduz se
     nem assim couber). Sem endereço público, a página de Elementos também depende de
     `resources/read` e não funciona na aba Code: conserto à parte (a resposta `view`
-    pode passar de 4 MiB).
+    pode passar de 4 MiB). Testado no app do Tiago (18/12): a página NÃO pôde chamar
+    a ferramenta ("Couldn't run that from the widget here"): no app 19.39161 a chamada
+    de ferramenta pela página na aba Code depende de uma função que a Anthropic liga
+    por conta (quietOrchard), desligada na dele. Por isso as imagens também levam a
+    imagem inteira no próprio resultado (`full`, WebP no tamanho original, q90), até
+    `INLINE_TOTAL` (8 milhões de caracteres, uns 6 MB) por resultado, na ordem; as que
+    passarem disso ficam com recurso e ferramenta.
 
 ## 6. O que falta
 
