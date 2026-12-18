@@ -69,14 +69,16 @@ A scene's blocks on a timeline (`plan_scene`):
 <img src="docs/examples/chat-timeline.jpg" alt="The scene editor with who is in the block, where, what happens, and two blocks on a timeline" width="760">
 
 Ask what the model read, and the chat shows the exact prompt of a render (`get_generation`).
+The gallery, the comparison and the player show it too, with a Settings tab: the model,
+LoRAs, sampler, steps, CFG, seed and size ComfyUI actually ran with.
 
 The drawing and masking pages come from [mcp-canvas](https://github.com/tcpassos/mcp-canvas),
 the player and the comparison from [mcp-media](https://github.com/tcpassos/mcp-media).
 
 ## Status
 
-Version 0.17.0, still young. Images (Anima, Krea 2), video (Wan 2.2, LTX 2.5 with
-sound), video finishing and views of a place (`angles`) render against a real ComfyUI on
+Version 0.18.0, still young. Images (Anima, Krea 2), video (Wan 2.2, LTX 2.5 and
+MiniMax H3 with sound), video finishing and views of a place (`angles`) render against a real ComfyUI on
 Runpod pods, and a local LLM in the chat image has driven them from plain requests,
 including installing a missing model package from the chat. Scenes of several clips
 keep characters and places by their picture, and their sound through the montage. With
@@ -309,6 +311,7 @@ All through environment variables.
 | `ARTHOUSE_COMFYUI_MODELS_DIR` | empty | ComfyUI's `models` folder, when arthouse runs on the same disk (e.g. `/workspace/models`). Turns on `install_file`, `install_package` and `install_node`, and lets arthouse identify the files there on Civitai by their hash. Unset, and with ComfyUI at a local address, arthouse asks that ComfyUI where its folders are (`/internal/folder_paths`) and uses them when the files it lists are on this disk; otherwise installing is not available |
 | `ARTHOUSE_PAGES` | empty | `on` or `off` forces arthouse's pages (comparison, gallery, player, canvas, scene editor) for every client of this process; `on` also trusts that they appear, so results leave out the way in words. Empty: pages when the client says it shows them (MCP Apps); until a page of that kind has run on the connection, each result also says what to do in words if no page appears |
 | `ARTHOUSE_COMFYUI_OUTPUT_DIR` | empty | ComfyUI's `output` folder, when arthouse runs on the same disk (e.g. `/workspace/output`). The image ComfyUI saved there gets the same Civitai metadata as arthouse's copy. Unset, and with ComfyUI at a local address, arthouse uses the folder ComfyUI's command line names, or `output` beside its `models`. Either way a file there is only rewritten when it is the same image arthouse received |
+| `ARTHOUSE_SCRATCH_DIR` | empty | A folder on a local disk for downloads into an object store (a Runpod Global volume): each file is put together there and copied over in one pass, so it needs room for the largest file. Unset, a download is written beside its destination. The chat image sets it when its models are on a Global volume |
 | `ARTHOUSE_INSTALL_MAX_MB` | `8192` | Largest file `install_file` downloads, where the package sets no limit of its own for the kind |
 | `ARTHOUSE_COMFYUI_RESTART` | empty | Command that restarts ComfyUI, run after a custom node is installed and ComfyUI is idle. Unset, arthouse asks ComfyUI-Manager when ComfyUI has it, and otherwise tells the person to restart ComfyUI |
 | `HF_TOKEN`, `CIVITAI_TOKEN` | empty | Keys `install_file` and `install_package` send to huggingface.co and to civitai.com or civitai.red (gated or login-only files), and the plugin gives to their MCP servers. When set they win over a key saved on the key page (see [Your Civitai and Hugging Face keys](#your-civitai-and-hugging-face-keys)). Never taken from chat |
@@ -333,6 +336,27 @@ To change or remove a key later, ask the agent (tool `manage_keys`).
 saved key: that is how a pod gets them (Runpod secrets), and in Cursor you set them as
 the plugin's variables (Plugins > Configure). On a pod there is no key page, since your
 browser cannot reach it: the agent names the secret to set instead.
+
+### Where your files are
+
+`check_environment` reports under `storage` where the models and arthouse's own data
+(images, records, scenes, elements, keys) are kept: for each, the kind of place (a
+volume, the machine's own disk, a Runpod Global volume, this computer), how full it is
+where the disk says so, and what happens to it when the machine stops or is deleted. The chat answers "where
+are my files?" from it.
+
+arthouse also keeps a list of what the chat installed, `installed.json` in the data
+folder: each package `install_package` started and each file `install_file`
+downloaded, with its link. When the models folder is a new one (a new volume, a Global
+volume Runpod deleted; arthouse tells by a hidden `.arthouse-models-id` file in it),
+`storage` lists for three days what is missing, so the chat can offer to install it
+again.
+
+In the chat image on Runpod, the models can go on a Global volume and the data on a
+small Network volume (see
+[the chat image](https://github.com/tcpassos/comfyui-docker/tree/master/chat)). Give such
+a pod a container disk of 40 GB or more: downloads land there before they are copied to
+the Global volume.
 
 ### Remote ComfyUI
 
@@ -542,7 +566,7 @@ skill that tells the agent how to find a file, show examples and hand the link t
 
 | Server | What the agent does with it | Token |
 |---|---|---|
-| `civitai` (`vendor/civitai-mcp-server.mjs`, run with node) | Search LoRAs and model versions, show example images, read the prompt of a Civitai image | `CIVITAI_TOKEN`, or the key saved on the key page |
+| `civitai` (`vendor/civitai-mcp-server.mjs`, run with node) | Search LoRAs and model versions, show example images, read the prompt of a Civitai image | `CIVITAI_TOKEN`, or the key saved on the key page (Claude Code) |
 | `huggingface` (`https://huggingface.co/mcp`) | Read a repository's card and list its files | `HF_TOKEN` |
 
 Both work without a token.
@@ -550,8 +574,9 @@ Both work without a token.
 The Civitai server is Civitai's own, built into one file from a small fork (see
 [vendor/README.md](vendor/README.md)) and started on your machine. It offers only the
 seven tools that search and read: the ones that post, comment and send messages are
-not there. With a Civitai key (`CIVITAI_TOKEN`, or the one saved on the key page, which
-the server reads through `CIVITAI_API_KEY_FILE` on each request), results follow the browsing level saved in that
+not there. With a Civitai key (`CIVITAI_TOKEN`, or in Claude Code the one saved on the key
+page, which the server reads through `CIVITAI_API_KEY_FILE` on each request; Cursor's
+plugin passes only `CIVITAI_TOKEN`), results follow the browsing level saved in that
 account, mature content included when the account allows it; without a token they are
 what anyone sees.
 
