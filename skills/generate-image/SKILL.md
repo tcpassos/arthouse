@@ -54,7 +54,7 @@ Cast:      who is in the frame
 Action:    what each character is doing, and with which hands
 Layout:    who is where: left, right, foreground, behind
 Contact:   who touches whom, and how
-Wardrobe:  canon outfit, or what differs from it
+Wardrobe:  canon outfit, another's (looked up), or what differs
 Setting:   one place, with two or three concrete details
 Camera:    shot size and angle
 Light:     where it comes from and what kind
@@ -67,10 +67,13 @@ Rules for the sheet:
   against her chest and looks out of the window" is.
 - **Decide left and right** whenever there is more than one character. Leaving it
   open is the most common cause of merged or swapped figures.
-- **Known characters keep their canon look.** Before writing the sheet, look the
-  characters up with the mcp-danbooru tools (`get_character_appearance` and
-  `get_character_outfit`) when they are available, whatever the model: the guide says
-  whether to write the tags or turn them into words. When that returns what the
+- **Known characters keep their canon look.** Before writing the sheet or changing the
+  card, look up every character the request names with the mcp-danbooru tools
+  (`get_character_appearance` and `get_character_outfit`) when they are available,
+  whatever the model, also one named only for a part ("A in B's clothes": look up B's
+  outfit). The guide says whether to write the tags or turn them into words. Name only
+  who is in the picture: from B take only the part asked for, never B's name or looks,
+  and nothing that hides A's face (a blindfold, a mask) unless asked. When that returns what the
   character looks like, take appearance and outfit from there. When it does not, or
   those tools are not available, use only traits you are certain of, and tell the user
   if you are unsure about a character.
