@@ -145,7 +145,8 @@ than from memory:
   twintails, green eyes and pointy ears".
 - `outfit_tags` are what they are usually drawn wearing, most common first. It is a tally,
   not one outfit: pick the pieces that go together for the "wearing ..." part, and
-  what the user asked for always wins over it.
+  what the user asked for always wins over it. Another character's outfit comes from
+  their `outfit_tags` alone, without their `character_tag`, `franchise_tag` or looks.
 
 No result means there is no data for that character. Use only traits you
 are certain of, and tell the user when you are not sure.
