@@ -29,6 +29,8 @@ from urllib.parse import unquote, urlsplit
 
 import httpx
 
+from arthouse import keys
+
 logger = logging.getLogger(__name__)
 
 FILE_NAME = "pages.json"
@@ -78,8 +80,8 @@ def _get(client: httpx.Client, url: str) -> Any | None:
 
 def _client(transport: httpx.BaseTransport | None, host: str) -> httpx.Client:
     headers = {"user-agent": "arthouse"}
-    token = os.environ.get("CIVITAI_TOKEN" if "civitai" in host else "HF_TOKEN", "").strip()
-    if token and "${" not in token:
+    token = keys.token("civitai" if "civitai" in host else "huggingface")
+    if token:
         headers["Authorization"] = f"Bearer {token}"
     return httpx.Client(transport=transport or TRANSPORT, timeout=httpx.Timeout(20.0, connect=5.0),
                         follow_redirects=True, headers=headers)

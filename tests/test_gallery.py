@@ -38,7 +38,8 @@ async def test_one_image_goes_whole_in_the_result(comfy):  # noqa: F811
     assert "data:image" not in result.content[0].text, "the bytes are for the page, not the model"
 
 
-async def test_a_grid_by_link_carries_thumbnails(comfy, public):  # noqa: F811
+async def test_a_grid_by_link_carries_thumbnails(comfy, public, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(server, "_page_seen", lambda ctx, kind: True)  # links only for the fallback
     ids = [_image(64, seed=n) for n in range(5)]
     result = server.show_images(ids, title="Hoje")
     config = result.meta["mcp-media"]

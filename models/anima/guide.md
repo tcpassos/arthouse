@@ -283,8 +283,8 @@ the default (about 55 s an image on an 8 GB card). Their page's quality tags app
   refuses the render. `list_library` shows, in `blocks`, the
   model size each file is for (28 for Anima, 40 for 2.9B). When a LoRA page has both
   versions, install the one for the model in use.
-- `character` and `instruct` work on them (`instruct` runs at cfg 1 whatever the
-  model). `pose`, `lines`, `depth` and `style` were not measured there.
+- `character` works on them. `instruct`, `pose`, `lines`, `depth` and `style` were
+  not measured there.
 
 Leave `sampler` and `scheduler` at their defaults unless the page of the model in
 use asks for others (a fine-tune may name them); pass only names ComfyUI lists.
@@ -361,10 +361,13 @@ Change the green trench coat to a red trench coat.
 - Only the sizes of the list work: change an image before `upscale`, not after.
 - LoRAs the image was made with stay in use. `strength` does not apply. When a result
   is close but not right, try another seed before rewording.
-- It runs at cfg 1, whatever cfg the image was made with: the edit file is made for
-  that, and the base model's cfg 4 to 5 burns the colours and crushes the blacks.
-  Leave `params.cfg` out; a later `redraw` or `upscale` of the result goes back to
-  the image's own cfg by itself.
+- It runs at the image's own `steps`, `cfg` and sampler, as the other edits do.
+  Leave `params.cfg` out. On a model that is not distilled (cfg 4 to 5) that makes
+  it follow the instruction better than cfg 1 would, and take about 70% longer than
+  at cfg 1 on the same model.
+- Above cfg 1 the negative prompt takes effect: the image's own negative is used, so
+  it must not name what the instruction adds (no `hat` in it when adding a hat).
+  When it does, pass `negative_prompt` without that word: it replaces the image's own.
 - It changes the whole picture: in a shot of two people it can give the change to
   the wrong one. To change one person among several, mark the area and `inpaint`.
 

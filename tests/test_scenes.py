@@ -668,19 +668,24 @@ def test_the_wan_guide_says_the_draft_pace_is_natural(wan):
     assert len(wan.guide) < 4096 and "wan22.extend` on the result" not in wan.guide
 
 
+@pytest.mark.parametrize("seen", [True, False])
 @pytest.mark.parametrize("public", [True, False])
-def test_plan_scene_says_the_editor_is_on_screen_only_where_it_works(comfy, monkeypatch, public):
+def test_plan_scene_says_the_editor_is_on_screen_only_where_it_works(comfy, monkeypatch, public,
+                                                                    seen):
     # The real address check (no stub of _image_url): served over HTTP with a public
     # address, to a client that shows pages.
     monkeypatch.setenv("ARTHOUSE_TRANSPORT", "http")
     if public:
         monkeypatch.setenv("ARTHOUSE_PUBLIC_URL", "https://pod.example/")
     monkeypatch.setattr(server, "_settings", None)
-    monkeypatch.setattr(server, "_shows_pages", lambda ctx: True)
+    monkeypatch.setattr(server, "_offers_pages", lambda ctx: True)
+    monkeypatch.setattr(server, "_page_seen", lambda ctx, kind: seen)
     out = _out(scene_server.plan_scene("clips", [
         {"id": "a", "kind": "gen", "start": _image(), "prompt": "it stands", "seconds": 1}]))
     assert out["next"].startswith("The scene editor is on screen" if public
                                   else "This chat shows no editor")
+    # Until the editor ran on this connection, the way in words stays.
+    assert ("no editor appeared" in out["next"]) == (public and not seen)
 
 
 @pytest.mark.asyncio

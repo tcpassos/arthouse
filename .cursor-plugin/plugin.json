@@ -29,7 +29,7 @@
       "ARTHOUSE_PAGES": {
         "type": "string",
         "title": "Pages in the chat",
-        "description": "Optional. on or off to force arthouse's pages (comparison, gallery, player) in the chat. Empty: arthouse decides; in Cursor it sends file links until Cursor shows pages."
+        "description": "Optional. on or off to force arthouse's pages (comparison, gallery, player) in the chat. Empty: pages when the client says it shows them, with a way in words until a page of that kind has run."
       }
     }
   }

@@ -605,10 +605,21 @@ def _cast_names(scene: Scene) -> list[str]:
     return names
 
 
-def _editor_shown(ctx: Context | None) -> bool:
-    """Whether the scene editor works on the user's screen: the client shows pages and
+def _editor_offered(ctx: Context | None) -> bool:
+    """Whether the scene editor is sent to this chat: the client says it shows pages and
     arthouse has a public address the page loads media from."""
-    return srv._shows_pages(ctx) and srv._has_public_url()
+    return srv._offers_pages(ctx) and srv._has_public_url()
+
+
+def _editor_shown(ctx: Context | None) -> bool:
+    """Whether the scene editor works on the user's screen: it is sent, and one of
+    arthouse's pages ran in this chat. Only then may the chat leave a step to it."""
+    return _editor_offered(ctx) and srv._page_seen(ctx, srv.TIMELINE)
+
+
+#: For a chat that says it shows pages before one is seen running there.
+_EDITOR_MAYBE = (" If the person says no editor appeared, describe the blocks to them in "
+                 "words and call render_scene when they agree.")
 
 
 def _told(payload: dict[str, Any], *, error: bool = False, page: bool = False,
@@ -635,7 +646,6 @@ def _seen(scene: Scene) -> None:
                           "track and generates them as one scene.",
               mime_type=mcp_media.RESOURCE_MIME)
 def timeline_page() -> str:
-    srv.page_fetched()
     from arthouse import i18n
     return i18n.page("timeline.html", "timeline")
 
@@ -684,7 +694,8 @@ SCENES_LOOKED_AT = 10
 
 @mcp.resource(SCENE_URI, name="scene", title="Scene", mime_type="application/json",
               description="For the scene editor page, not for the assistant: a scene as it is now.")
-def scene_resource(scene_id: str) -> str:
+def scene_resource(scene_id: str, ctx: Context | None = None) -> str:
+    srv.page_ran(ctx, srv.TIMELINE)
     cfg = _cfg()
     try:
         scene = scenes.load(cfg.data_dir, scene_id)
@@ -698,7 +709,8 @@ def scene_resource(scene_id: str) -> str:
 @mcp.resource(UPLOAD_URI, name="scene-upload", title="Scene upload", mime_type="application/json",
               description="For the scene editor page, not for the assistant: where to send a "
                           "picture or video the user drops.")
-def scene_upload(scene_id: str) -> str:
+def scene_upload(scene_id: str, ctx: Context | None = None) -> str:
+    srv.page_ran(ctx, srv.TIMELINE)
     cfg = _cfg()
     try:
         scenes.safe_id(scene_id)
@@ -879,12 +891,12 @@ def plan_scene(model: str | None = None, blocks: list[dict[str, Any]] | None = N
         if problems:
             raise SceneError("; ".join(problems))
         _seen(scene)
-        if _editor_shown(ctx):
+        if _editor_offered(ctx):
             scene.page_epoch = 1
         elements_server.join_who(scene, Scene(id=scene.id, model=model))
         with scenes.lock():
             scenes.save(cfg.data_dir, scene)
-        drawn = _draw_pictures(scene) if _editor_shown(ctx) else []
+        drawn = _draw_pictures(scene) if _editor_offered(ctx) else []
         out = _for_agent(scene)
     except SceneError as exc:
         return _told({"status": "error", "error": str(exc)}, error=True)
@@ -899,10 +911,10 @@ def plan_scene(model: str | None = None, blocks: list[dict[str, Any]] | None = N
                           "yet: the same prompt twice would repeat or stall. Write what "
                           "happens there from the user's request (ask them only if it is "
                           "not clear) and send scene_update with every block's prompt.")
-    if _editor_shown(ctx):
+    if _editor_offered(ctx):
         out["next"] = ("The scene editor is on screen. Say so in a sentence, with how long "
                        "generating will take; the user generates there, or asks you to "
-                       "(render_scene).")
+                       "(render_scene)." + ("" if _editor_shown(ctx) else _EDITOR_MAYBE))
     else:
         out["next"] = ("This chat shows no editor. Describe the blocks to the user and call "
                        "render_scene when they agree.")
@@ -933,7 +945,7 @@ get_scene."""
 def show_scene(scene_id: str, ctx: Context | None = None) -> CallToolResult:
     cfg = _cfg()
     try:
-        shown = _editor_shown(ctx)
+        shown = _editor_offered(ctx)
         with scenes.lock():
             scene = scenes.load(cfg.data_dir, scene_id)
             if shown:
@@ -942,7 +954,8 @@ def show_scene(scene_id: str, ctx: Context | None = None) -> CallToolResult:
             scenes.save(cfg.data_dir, scene)
             out = _for_agent(scene)
         out["next"] = ("The editor is shown again below, with the scene as it is now: say so "
-                       "in a sentence." if shown else
+                       "in a sentence." + ("" if _editor_shown(ctx) else _EDITOR_MAYBE)
+                       if shown else
                        "This chat shows no editor: describe the scene in words.")
         return _told(out, page=True, epoch=scene.page_epoch if shown else None)
     except SceneError as exc:
@@ -1237,7 +1250,8 @@ async def scene_edit(scene_id: str, version: int | None = None,
                render: list[str] | None = None,
                picks: dict[str, int] | None = None,
                quality: dict[str, bool] | None = None,
-               motion: str | None = None, image_file: str | None = None) -> CallToolResult:
+               motion: str | None = None, image_file: str | None = None,
+               ctx: Context | None = None) -> CallToolResult:
     """For the scene editor page, not for the assistant: save what the user changed and
     act on it in one call (`render` lists the blocks to generate, again with a new seed;
     [] for all that need it; `picks` are the versions the user chose per block;
@@ -1246,6 +1260,7 @@ async def scene_edit(scene_id: str, version: int | None = None,
     new seed when it has one; `motion` the scene's pace, for every block that sets none;
     action "image_file" makes `image_file`, the own file of one of its characters, the
     file of the scene's pictures, and "" goes back to its first character's)."""
+    srv.page_ran(ctx, srv.TIMELINE)
     from arthouse import elements_server  # imports this module
     cfg = _cfg()
     cancel: list[Generation] = []

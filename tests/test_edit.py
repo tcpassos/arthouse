@@ -210,6 +210,40 @@ def test_mark_area_opens_the_canvas_on_the_image(world):
 
 
 @pytest.mark.asyncio
+async def test_a_page_counts_on_itself_only_once_one_ran_in_that_chat(world, monkeypatch):
+    """A chat that says it shows pages gets the canvas, and the text way too, until one
+    of arthouse's pages asks arthouse for something in that same chat (here, the strokes
+    the canvas reads). Another chat starts over; ARTHOUSE_PAGES=on trusts the chat."""
+    from mcp import Client
+
+    from tests.test_player import UI
+
+    _, _, source = world
+    fallback = "If the person says no page appeared"
+    async with Client(server.mcp, extensions=[UI], mode="legacy") as client:
+        first = json.loads((await client.call_tool(
+            "mark_area", {"generation_id": source.id})).content[0].text)
+        assert first["status"] == "waiting" and fallback in first["next"]
+        await client.read_resource(server.canvas.RESOURCE_URI)  # its HTML proves nothing
+        again = json.loads((await client.call_tool(
+            "mark_area", {"generation_id": source.id})).content[0].text)
+        assert fallback in again["next"]
+        await client.read_resource(f"arthouse://strokes/{source.id}")
+        again = json.loads((await client.call_tool(
+            "mark_area", {"generation_id": source.id})).content[0].text)
+        assert fallback not in again["next"]
+    async with Client(server.mcp, extensions=[UI], mode="legacy") as other:
+        told = json.loads((await other.call_tool(
+            "mark_area", {"generation_id": source.id})).content[0].text)
+        assert fallback in told["next"]
+    monkeypatch.setenv("ARTHOUSE_PAGES", "on")
+    async with Client(server.mcp, extensions=[UI], mode="legacy") as client:
+        told = json.loads((await client.call_tool(
+            "mark_area", {"generation_id": source.id})).content[0].text)
+        assert fallback not in told["next"]
+
+
+@pytest.mark.asyncio
 async def test_inpaint_needs_a_marked_area_then_keeps_the_mask(world):
     fake, cfg, source = world
     missing = _summary(await server.edit(source.id, "inpaint", prompt="1girl, straw hat"))
