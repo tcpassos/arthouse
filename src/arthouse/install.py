@@ -19,7 +19,9 @@ Every rule lives here, not in the skill: the chat model may ignore a skill.
   that way too, and only the one file the list names is taken out of it.
 
 The file is fetched in small pieces over parallel connections into a `.part` file
-next to the target, then linked into place. A connection that breaks or turns slow is
+next to the target, then linked into place. When the target is an object store (a
+Runpod global volume), the `.part` is put together on a scratch disk and copied over in
+one pass first (`scratch`). A connection that breaks or turns slow is
 dropped and its piece goes on from where it stopped, so one bad connection cannot
 hold the download.
 """
@@ -31,6 +33,7 @@ import json
 import os
 import queue
 import re
+import shutil
 import struct
 import threading
 import time
@@ -514,16 +517,33 @@ def _place(part: Path, dest: Path) -> None:
     part.unlink()
 
 
+def _land(part: Path, dest: Path) -> None:
+    """`_place`, for a part that may have been put together on a scratch disk: copied
+    beside `dest` in one pass first (under a hidden name ComfyUI does not list)."""
+    if part.parent == dest.parent:
+        _place(part, dest)
+        return
+    staged = dest.parent / part.name
+    try:
+        shutil.copyfile(part, staged)
+        _place(staged, dest)
+    finally:
+        staged.unlink(missing_ok=True)
+
+
 def install(url: str, folder: Path, *, name: str | None, max_bytes: int,
             reference: Path | None = None, lora_of: Path | None = None,
             extensions: tuple[str, ...] = (EXTENSION,),
+            scratch: Path | None = None,
             transport: httpx.BaseTransport | None = None) -> Installed:
     """Download `url` into `folder`. Blocking; run it in a thread.
 
     With `reference` (an installed file of the same kind, such as the package's default
     model), the download must have that file's tensor layout, or it is discarded. With
     `lora_of` (the package's model file), the download is a LoRA that must change that
-    model's layers. `extensions` are the formats the kind takes."""
+    model's layers. `extensions` are the formats the kind takes. With `scratch` (see
+    PluginSettings.scratch_dir), the pieces are written there and the whole file is
+    copied into `folder` at the end."""
     url, host = check_url(url)
     url = resolve_page_link(url, host)
     if name is not None:
@@ -562,7 +582,9 @@ def install(url: str, folder: Path, *, name: str | None, max_bytes: int,
         if ahead is not None and model is not None:
             check_lora_fits(ahead, model, lora_of.name)
         folder.mkdir(parents=True, exist_ok=True)
-        part = folder / f".{name}.{uuid.uuid4().hex[:8]}.part"
+        work = scratch if scratch is not None else folder
+        work.mkdir(parents=True, exist_ok=True)
+        part = work / f".{name}.{uuid.uuid4().hex[:8]}.part"
         try:
             _fetch(client, probe, part)
             header = check_file(part)
@@ -574,7 +596,7 @@ def install(url: str, folder: Path, *, name: str | None, max_bytes: int,
                 check_same_family(header, family, reference.name)
             if model is not None:
                 check_lora_fits(header, model, lora_of.name)
-            _place(part, dest)
+            _land(part, dest)
         finally:
             part.unlink(missing_ok=True)
     return Installed(name=name, path=dest, size=probe.size,
@@ -632,14 +654,14 @@ MAX_PINNED = 4 << 30
 
 def install_pinned(url: str, folder: Path, *, name: str, sha256: str,
                    extract: str | None = None, extract_sha256: str | None = None,
-                   max_bytes: int = MAX_PINNED,
+                   max_bytes: int = MAX_PINNED, scratch: Path | None = None,
                    transport: httpx.BaseTransport | None = None) -> Installed:
     """Download a file a package's own list names, and keep it only if its sha256 is the
     one listed. Blocking; run it in a thread.
 
     With `extract`, the download is a zip (checked against `sha256`) and only its file
     `extract` is kept, as `name`, checked against `extract_sha256`. Only for a package's
-    list: this is the one way a `.pt` file is installed."""
+    list: this is the one way a `.pt` file is installed. `scratch` as in `install`."""
     sha256 = check_sha256(sha256)
     if extract is not None:
         extract_sha256 = check_sha256(extract_sha256)
@@ -661,8 +683,10 @@ def install_pinned(url: str, folder: Path, *, name: str, sha256: str,
                                f"{max_bytes / 2**20:.0f} MB a listed file may have")
         folder.mkdir(parents=True, exist_ok=True)
         tag = uuid.uuid4().hex[:8]
-        part = folder / f".{name}.{tag}.part"
-        unzipped = folder / f".{name}.{tag}.out.part"
+        work = scratch if scratch is not None else folder
+        work.mkdir(parents=True, exist_ok=True)
+        part = work / f".{name}.{tag}.part"
+        unzipped = work / f".{name}.{tag}.out.part"
         try:
             _fetch(client, probe, part)
             if _sha256_of(part) != sha256:
@@ -674,7 +698,7 @@ def install_pinned(url: str, folder: Path, *, name: str, sha256: str,
                 final = unzipped
             if name.lower().endswith(EXTENSION):
                 check_safetensors(final)
-            _place(final, dest)
+            _land(final, dest)
         finally:
             part.unlink(missing_ok=True)
             unzipped.unlink(missing_ok=True)
