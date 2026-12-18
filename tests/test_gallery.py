@@ -134,3 +134,50 @@ async def test_what_the_model_read_goes_with_each_picture(comfy):  # noqa: F811
     assert "details" not in third
     told = json.loads((await server.get_generation(cut))[0])
     assert told["model_read"][0]["text"] == "a cat on a mat" and made in told["model_read"][0]["from"]
+
+
+async def test_the_page_can_ask_a_tool_for_the_image(comfy):  # noqa: F811
+    """The Code tab of the Claude app reads no resource but the page's: the page calls
+    `media_image`, which only the app sees, and gets the file itself."""
+    gen_id = _image(96)
+    async with Client(server.mcp, extensions=[UI]) as client:
+        item = (await client.call_tool("show_images", {"generation_ids": [gen_id]})).meta["mcp-media"]["items"][0]
+        assert item["tool"] == {"name": "media_image", "arguments": {"generation_id": gen_id}}
+        listed = {tool.name: tool for tool in (await client.list_tools()).tools}
+        assert listed["media_image"].meta == {"ui": {"visibility": ["app"]}}
+        answer = await client.call_tool(item["tool"]["name"], item["tool"]["arguments"])
+        refused = await client.call_tool("media_image", {"generation_id": "../../etc/passwd"})
+    assert not answer.is_error and answer.structured_content is None
+    block = answer.content[0]
+    assert block.type == "image" and block.mime_type == "image/png"
+    path = server.gen_mod.load_generation(server.settings().generations_dir, gen_id).images[0]
+    with open(path, "rb") as handle:
+        assert base64.b64decode(block.data) == handle.read()
+    assert refused.is_error and "generation id" in refused.content[0].text
+
+
+async def test_a_picture_too_large_for_a_tool_answer_goes_as_webp_of_the_same_size(comfy, monkeypatch):  # noqa: F811
+    import random
+
+    gen_id = _image(16)
+    cfg = server.settings()
+    gen = server.gen_mod.load_generation(cfg.generations_dir, gen_id)
+    noisy = cfg.images_dir / f"{gen_id}-noisy.png"
+    rng = random.Random(1)
+    Image.frombytes("RGB", (400, 300), bytes(rng.getrandbits(8) for _ in range(400 * 300 * 3))).save(noisy)
+    server.gen_mod.save_generation(cfg.generations_dir, gen.model_copy(update={"images": [str(noisy)]}))
+    # As if the tool answer held far less: the PNG (about 360 KB) no longer fits.
+    monkeypatch.setattr(server.mcp_media, "TOOL_IMAGE_MOST", 300_000)
+    server._page_images.clear()
+    result = server.media_image(gen_id)
+    block = result.content[0]
+    assert not result.is_error and block.mime_type == "image/webp" and len(block.data) <= 300_000
+    with Image.open(__import__("io").BytesIO(base64.b64decode(block.data))) as webp:
+        assert webp.size == (400, 300), "the same size, only compressed"
+    assert server.media_image(gen_id).content[0].data == block.data  # kept, not encoded again
+    # So small a limit that no WebP of that size fits: a smaller one, still a picture.
+    monkeypatch.setattr(server.mcp_media, "TOOL_IMAGE_MOST", 20_000)
+    server._page_images.clear()
+    small = server.media_image(gen_id).content[0]
+    with Image.open(__import__("io").BytesIO(base64.b64decode(small.data))) as webp:
+        assert webp.width < 400 and len(small.data) <= 20_000

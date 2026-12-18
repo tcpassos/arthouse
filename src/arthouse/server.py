@@ -4630,13 +4630,18 @@ def _numbered(gens: list[Generation], names: list[str | None], *,
 
 def _media_image(gen: Generation, label: str | None) -> dict[str, Any]:
     """An image for the media page: by its link, or, where arthouse has no public address
-    (on the user's computer), as bytes the page reads from `arthouse://image/...`. A small
+    (on the user's computer), as bytes the page reads from `arthouse://image/...`, or
+    asks `media_image` for where the chat reads no such resource. A small
     copy goes along either way: a grid of pictures shows that, not the files."""
     size = _picture_size(gen)
     thumb = _thumb(gen.images[0])
     url = _image_url(gen.images[0])
     return mcp_media.compare_image(
         url, label, resource=None if url else IMAGE_URI.format(generation_id=gen.id),
+        # Where the chat reads no resources but the page's own (the Code tab of the
+        # Claude app), the page asks this tool instead.
+        tool=None if url else "media_image",
+        tool_arguments=None if url else {"generation_id": gen.id},
         thumb=thumb, meta=f"{size[0]} × {size[1]}" if size else None,
         width=size[0] if size else None, height=size[1] if size else None,
         filename=Path(gen.images[0]).name, details=_read_details(gen))
@@ -4736,20 +4741,38 @@ IMAGE_URI = "arthouse://image/{generation_id}"
 IMAGE_MOST_BYTES = 16 * 2**20
 
 
+class _NoImage(Exception):
+    """A finished image the page cannot be given: why, in words for the page."""
+
+
+#: The most pixels an image is opened with to show in the chat.
+IMAGE_MOST_PIXELS = 64_000_000
+
+
+def _shown_image_path(generation_id: str) -> Path:
+    """The file of a finished image, for a page to show: only one in arthouse's images
+    folder, of a generation that is done, and not past `IMAGE_MOST_BYTES`."""
+    try:
+        gen = _done_generation(generation_id)
+    except canvas.MaskError as exc:
+        raise _NoImage(str(exc)) from None
+    root = settings().images_dir.resolve()
+    path = Path(gen.images[0]).resolve()
+    if not path.is_relative_to(root) or not path.is_file():
+        raise _NoImage("the image is not in arthouse's images folder")
+    if path.stat().st_size > IMAGE_MOST_BYTES:
+        raise _NoImage("the image is too large to show in the chat; open the file")
+    return path
+
+
 @mcp.resource(IMAGE_URI, name="image", title="A finished image", mime_type="image/png",
               description="For the media page, not for the assistant: the file of a "
                           "finished image, where arthouse has no public address.")
 def image_bytes(generation_id: str) -> bytes:
     try:
-        gen = _done_generation(generation_id)
-    except canvas.MaskError as exc:
+        path = _shown_image_path(generation_id)
+    except _NoImage as exc:
         raise ResourceError(str(exc)) from None
-    root = settings().images_dir.resolve()
-    path = Path(gen.images[0]).resolve()
-    if not path.is_relative_to(root) or not path.is_file():
-        raise ResourceError("the image is not in arthouse's images folder")
-    if path.stat().st_size > IMAGE_MOST_BYTES:
-        raise ResourceError("the image is too large to show in the chat; open the file")
     from PIL import Image as PILImage
 
     try:
@@ -4757,7 +4780,7 @@ def image_bytes(generation_id: str) -> bytes:
             if img.format == "PNG":
                 return path.read_bytes()
             # The resource says PNG: another kind of file is turned into one.
-            if img.width * img.height > 64_000_000:
+            if img.width * img.height > IMAGE_MOST_PIXELS:
                 raise ResourceError("the image is too large to show in the chat; open the file")
             buffer = io.BytesIO()
             img.convert("RGBA" if "A" in img.getbands() else "RGB").save(buffer, format="PNG")
@@ -4768,6 +4791,99 @@ def image_bytes(generation_id: str) -> bytes:
     if buffer.tell() > IMAGE_MOST_BYTES:
         raise ResourceError("the image is too large to show in the chat; open the file")
     return buffer.getvalue()
+
+
+#: The file types sent to the page as they are, when small enough (the browser turns a
+#: JPEG by its EXIF orientation, as `_webp_that_fits` does).
+_PAGE_TYPES = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp", "GIF": "image/gif"}
+#: WebP qualities tried, in order, for a file too large to send as it is.
+_PAGE_QUALITIES = (92, 85, 75)
+#: The longest side WebP holds.
+_WEBP_SIDE = 16383
+#: The last few pictures made for the page, by file, size and time: going back to one
+#: does not encode it again.
+_page_images: dict[tuple[str, int, int], tuple[bytes, str]] = {}
+_PAGE_IMAGES_KEPT = 4
+_page_images_lock = threading.Lock()
+
+
+def _fits_tool_answer(data: bytes) -> bool:
+    return (len(data) + 2) // 3 * 4 <= mcp_media.TOOL_IMAGE_MOST
+
+
+def _page_image(path: Path) -> tuple[bytes, str]:
+    """The picture of `path` as the media page is sent it by `media_image`: the file
+    itself when it is a PNG, JPEG or WebP that fits in a tool answer; else a WebP at
+    the same size (a little smaller only for a picture so large and busy that no WebP
+    of it fits)."""
+    stat = path.stat()
+    key = (str(path), stat.st_size, stat.st_mtime_ns)
+    with _page_images_lock:
+        if key in _page_images:
+            _page_images[key] = _page_images.pop(key)  # the most recent goes last
+            return _page_images[key]
+    from PIL import Image as PILImage
+
+    with PILImage.open(path) as img:  # reads the header only
+        kind = _PAGE_TYPES.get(img.format or "")
+        if img.width * img.height > IMAGE_MOST_PIXELS:
+            raise _NoImage("the image is too large to show in the chat; open the file")
+        data = path.read_bytes() if kind else b""
+        if not (kind and _fits_tool_answer(data)):
+            kind = "image/webp"
+            data = _webp_that_fits(img)
+    with _page_images_lock:
+        _page_images[key] = (data, kind)
+        while len(_page_images) > _PAGE_IMAGES_KEPT:
+            _page_images.pop(next(iter(_page_images)))
+    return data, kind
+
+
+#: Past this many pixels a picture is sent smaller at once: encoding one so large several
+#: times takes longer than the page waits, and it would not fit at its own size.
+_PAGE_MOST_PIXELS = 24_000_000
+
+
+def _webp_that_fits(img: Any) -> bytes:
+    """A WebP of `img` that fits in a tool answer: at its own size if one of
+    `_PAGE_QUALITIES` gets there, else smaller until the last of them does."""
+    from PIL import ImageOps
+
+    picture = ImageOps.exif_transpose(img)  # as the browser shows the file itself
+    picture = picture.convert("RGBA" if "A" in picture.getbands() or "transparency" in picture.info else "RGB")
+    pixels = picture.width * picture.height
+    scale = min(1.0, _WEBP_SIDE / max(picture.size), (_PAGE_MOST_PIXELS / pixels) ** 0.5)
+    qualities = _PAGE_QUALITIES
+    while True:
+        sized = picture if scale >= 1.0 else picture.resize(
+            (max(1, round(picture.width * scale)), max(1, round(picture.height * scale))))
+        for quality in qualities:
+            buffer = io.BytesIO()
+            sized.save(buffer, format="WEBP", quality=quality, method=4 if pixels <= 16_000_000 else 2)
+            if _fits_tool_answer(buffer.getvalue()):
+                return buffer.getvalue()
+            over = (buffer.tell() + 2) // 3 * 4 / mcp_media.TOOL_IMAGE_MOST
+            if over > 1.6:  # a lower quality will not save that much: make it smaller
+                break
+        # Smaller, about as much as the last try was over, and no longer trying the
+        # higher qualities: they did not fit at the larger size.
+        scale *= min(0.9, (1 / over) ** 0.5 * 0.95)
+        qualities = qualities[-1:]
+        if scale * max(picture.size) < 64:
+            raise _NoImage("the image could not be made small enough to show")
+
+
+@mcp.tool(meta={"ui": {"visibility": ["app"]}}, structured_output=False)
+def media_image(generation_id: str) -> CallToolResult:
+    """Used by the image page only; not for the assistant."""
+    try:
+        data, kind = _page_image(_shown_image_path(generation_id))
+    except _NoImage as exc:
+        return CallToolResult(is_error=True, content=[TextContent(type="text", text=str(exc))])
+    except Exception as exc:  # noqa: BLE001 - any picture Pillow cannot read
+        return CallToolResult(is_error=True, content=[TextContent(
+            type="text", text=f"the image could not be read: {exc}")])
+    return CallToolResult(content=[ImageContent(**mcp_media.image_block(data, kind))])
 
 
 @mcp.tool(meta={"ui": {"resourceUri": PLAYER_URI}, "ui/resourceUri": PLAYER_URI},

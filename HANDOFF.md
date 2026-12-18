@@ -1267,6 +1267,18 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     rápido, com o que cada um acrescenta; em catálogo antigo, reconhece `video` e
     `angles` pelo nome.
 
+74. **Imagem inteira na aba Code do app do Claude** (18/12/2026). Ali o app só lê o
+    recurso `ui://` que uma ferramenta declara: `arthouse://image/{id}` volta
+    `read_failed` e a página ficava na miniatura de 320 px. Mas o app deixa a página
+    chamar ferramentas marcadas só do app (resposta até 4 MiB). Agora cada imagem sem
+    URL pública leva também `tool: media_image {generation_id}` (mcp-media 0.6.0): a
+    página tenta o recurso e, se o chat recusar, pede a ferramenta, e daí em diante vai
+    direto a ela. `media_image` manda o próprio arquivo quando cabe (PNG/JPEG/WebP até
+    cerca de 3 MB) e senão um WebP do mesmo tamanho (qualidade 92, 85, 75; só reduz se
+    nem assim couber). Sem endereço público, a página de Elementos também depende de
+    `resources/read` e não funciona na aba Code: conserto à parte (a resposta `view`
+    pode passar de 4 MiB).
+
 ## 6. O que falta
 
 ### Depende de decisão sua

@@ -100,7 +100,7 @@ async def test_render_round_trip_over_stdio(comfy, tmp_path):
         # The tag tools moved to the mcp-danbooru server.
         assert tools == {"get_guide", "render", "get_generation", "check_environment",
                          "connect", "list_library", "list_generations", "install_file",
-                         "use_file", "mark_area", "canvas_image", "save_mask", "edit",
+                         "use_file", "mark_area", "canvas_image", "media_image", "save_mask", "edit",
                          "sketch", "save_sketch", "import_image", "ask_for_image", "run_workflow",
                          "save_picture", "install_package", "install_node", "play_video",
                          "compare_images", "show_images", "make_board", "plan_scene", "get_scene",
