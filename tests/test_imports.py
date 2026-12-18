@@ -165,9 +165,14 @@ async def test_import_image_says_why_it_could_not(world, monkeypatch):
 @pytest.mark.asyncio
 async def test_an_edit_of_an_imported_image_needs_a_prompt(world):
     source = _summary(await server.import_image("https://pics.example/a.jpg", package="anima"))
-    for operation in ("redraw", "upscale", "instruct", "expand"):
+    for operation in ("redraw", "instruct", "expand"):
         told = _summary(await server.edit(source["generation_id"], operation))
         assert told["status"] == "error" and "has no prompt" in told["error"], operation
+    # An upscale by the upscale model alone reads no prompt; with a strength it redraws.
+    told = _summary(await server.edit(source["generation_id"], "upscale"))
+    assert "has no prompt" not in told["error"]
+    told = _summary(await server.edit(source["generation_id"], "upscale", strength=0.2))
+    assert told["status"] == "error" and "has no prompt" in told["error"]
 
 
 @pytest.mark.asyncio
@@ -263,3 +268,22 @@ async def test_import_image_still_asks_which_model_when_comfyui_cannot_tell(worl
     monkeypatch.setattr(server, "available", unknown)
     result = await server.import_image("https://pics.example/a.jpg")
     assert result.is_error and "package" in _summary(result)["error"]
+
+
+@pytest.mark.asyncio
+async def test_an_upscaled_import_still_needs_a_prompt_to_be_redrawn(world, monkeypatch):
+    from arthouse.render import edit as edit_mod
+    from arthouse.render.client import ComfyClient
+    from tests.test_edit import UPSCALER, FakeComfy
+    fake = FakeComfy()
+    fake.files, fake.types = [*fake.files, UPSCALER], list(edit_mod.UPSCALER_NODES)
+    monkeypatch.setattr(server, "_client", lambda: ComfyClient(
+        "http://comfy.test", transport=httpx.MockTransport(fake)))
+    source = _summary(await server.import_image("https://pics.example/a.jpg", package="anima"))
+    up = _summary(await server.edit(source["generation_id"], "upscale"))
+    assert up["status"] == "done", up
+    told = _summary(await server.edit(up["generation_id"], "redraw"))
+    assert told["status"] == "error" and "has no prompt" in told["error"]
+    # A description given with the upscale is kept for the next edit.
+    up = _summary(await server.edit(source["generation_id"], "upscale", prompt="1girl, red coat"))
+    assert gen_mod.load_generation(world.generations_dir, up["generation_id"]).prompt == "1girl, red coat"

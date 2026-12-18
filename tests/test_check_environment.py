@@ -90,7 +90,7 @@ async def test_a_missing_default_weight_does_not_clear_ready(env):
 
     async def model_files(folder):
         assert folder in ("diffusion_models", "model_patches", "geometry_estimation", "loras",
-                          "background_removal")
+                          "background_removal", "upscale_models")
         return [r"ANIMA\other.safetensors"]
 
     client.model_files = model_files

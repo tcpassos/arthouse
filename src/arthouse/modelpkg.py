@@ -258,6 +258,24 @@ class Operation(BaseModel):
     single: str | None = None
 
 
+class Upscaler(BaseModel):
+    """The upscale model `upscale` enlarges an image with (run by ComfyUI's own
+    `ImageUpscaleWithModel`), in place of a plain resize. With one, `upscale` keeps the
+    picture as it is unless the caller passes a strength, which also redraws the detail."""
+    model_config = ConfigDict(extra="forbid")
+    #: The ComfyUI model folder that holds `file`.
+    folder: str = "upscale_models"
+    file: str
+
+    @model_validator(mode="after")
+    def _names_a_file(self) -> Upscaler:
+        _check_file(self.folder, self.file)
+        return self
+
+    def files(self) -> list[tuple[str, str]]:
+        return [(self.folder, self.file)]
+
+
 class Edit(BaseModel):
     """An operation on an earlier image, built on the `generate` workflow: the same
     model, prompt slots and params, with the image put in at `anchors`. Its key under
@@ -269,6 +287,9 @@ class Edit(BaseModel):
     #: `upscale` only: how many times larger, and the longest side it may reach.
     scale: float | None = Field(gt=1, le=4, default=None)
     max_side: int | None = Field(ge=64, default=None)
+    #: `upscale` only: the model that enlarges the image (see `Upscaler`). Without one
+    #: the image is resized and `strength` of it redrawn.
+    upscaler: Upscaler | None = None
 
 
 class Expand(BaseModel):
@@ -827,6 +848,7 @@ class ModelPackage(BaseModel):
             if name == "upscale":
                 values["scale"] = op.scale or UPSCALE_SCALE
                 values["max_side"] = op.max_side or UPSCALE_MAX_SIDE
+                values["upscaler"] = op.upscaler
             found[name] = Edit(**values)
         return found
 
@@ -1192,8 +1214,10 @@ def _validate_edits(pkg: ModelPackage) -> None:
             raise PackageError(f"{pkg.name}: operation '{name}' needs a workflow, or is "
                                f"one of: {', '.join([*EDIT_KINDS, EXPAND])}")
         spec = pkg.operations[name]
-        if name != "upscale" and (spec.scale is not None or spec.max_side is not None):
-            raise PackageError(f"{pkg.name}.{name}: 'scale' and 'max_side' are for upscale")
+        if name != "upscale" and (spec.scale is not None or spec.max_side is not None
+                                  or spec.upscaler is not None):
+            raise PackageError(f"{pkg.name}.{name}: 'scale', 'max_side' and 'upscaler' "
+                               "are for upscale")
     graph, anchors = pkg.graphs["generate"], op.anchors
     try:
         for field in ("latent", "model", "vae", "image"):

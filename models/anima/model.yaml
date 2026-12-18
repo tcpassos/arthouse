@@ -80,8 +80,19 @@ operations:
   redraw:
     strength: 0.6
   upscale:
-    # Measured on a pod from 0.15 to 0.5: every value sharpens, and the higher ones
-    # start to change small things (the colour of an eye, the lines of a face).
+    # Enlarged by 2x-AnimeSharpV4 (RCAN, by Kim2091, CC BY-NC-SA 4.0, 31 MB; the same
+    # file the anime video upscaler uses), then resized to `scale`; no sampler runs.
+    # Measured on an RTX 3070 (Turbo 1.2b, 1024 to 1536, edge sharpness as the variance
+    # of an edge filter): the picture made 2842 by a plain resize, 3218 by the resize
+    # and a redraw at 0.2 (which also turned grey eyes blue and blotched the skin),
+    # 4787 by AnimeSharp alone, with nothing else changed, in 7 s instead of 17 s.
+    # The model is 2x: keep `scale` at 2 or below, or the rest is a plain resize.
+    upscaler:
+      folder: upscale_models
+      file: 2x-AnimeSharpV4_RCAN.safetensors
+    # Only when the caller passes it: the picture enlarged by AnimeSharp is then also
+    # redrawn at this strength, for more texture (lace, hair). Measured on a pod from
+    # 0.15 to 0.5: the higher ones change small things (an eye's colour, a face's lines).
     strength: 0.2
     scale: 1.5
     max_side: 2048

@@ -52,7 +52,10 @@ def own_texts(gen: Generation, presets: Presets | None = None) -> list[ReadText]
     """The texts this generation's own model run read; empty when it read none."""
     if gen.operation == modelpkg.INSTRUCT:
         return [ReadText("instruction", gen.instruction.strip())] if (gen.instruction or "").strip() else []
-    if not gen.prompt_id or gen.operation == modelpkg.CUTOUT or not gen.prompt.strip():
+    # A cut-out, and an upscale by an upscale model alone (no strength), run no sampler.
+    plain_upscale = gen.operation == "upscale" and gen.strength is None
+    if (not gen.prompt_id or gen.operation == modelpkg.CUTOUT or plain_upscale
+            or not gen.prompt.strip()):
         return []
     out = [ReadText("prompt", gen.prompt.strip())]
     negative = (gen.negative_prompt or "").strip()

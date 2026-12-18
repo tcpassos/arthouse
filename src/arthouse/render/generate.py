@@ -293,16 +293,18 @@ async def start(client: ComfyClient, pkg: ModelPackage, generations_dir: Path, *
 
 
 async def start_graph(client: ComfyClient, generations_dir: Path, graph: dict, *,
-                      source: Generation, operation: str) -> Generation:
+                      source: Generation, operation: str, **record: Any) -> Generation:
     """Submit a graph that works on `source` without the image model (a cut-out) and
     persist it as "running". The new generation is the same picture: it keeps the
-    source's model, prompt, seed and size, and no params or sampler of its own."""
+    source's model, prompt, seed and size, and no params or sampler of its own, unless
+    `record` says otherwise (an upscale: a new size, and the source's params)."""
     prompt_id = await client.submit(graph)
+    fields = {"size": source.size, "width": source.width, "height": source.height,
+              "prompt": source.prompt, "negative_prompt": source.negative_prompt, **record}
     gen = Generation(
         id=new_generation_id(), model=source.model, operation=operation, status="running",
-        prompt_id=prompt_id, prompt=source.prompt, negative_prompt=source.negative_prompt,
-        scene=source.scene, seed=source.seed, size=source.size, width=source.width,
-        height=source.height, source_id=source.id)
+        prompt_id=prompt_id, scene=source.scene, seed=source.seed, source_id=source.id,
+        **fields)
     save_generation(generations_dir, gen)
     return gen
 

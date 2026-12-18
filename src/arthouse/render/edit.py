@@ -12,8 +12,11 @@ trip through the VAE costs. The mask comes with a soft edge (see `canvas.soft_ma
 `DifferentialDiffusion` makes the sampler follow that edge gradually, which is what
 removes the seam.
 
-`upscale` is `redraw` at a low strength on the image enlarged beforehand (see
-`enlarged`): the sampler redoes the fine detail at the new size and keeps the picture.
+`upscale` enlarges the image. Where the package names an upscale model, the image is
+enlarged by it and resized to the size asked (see `upscale_graph`), with no sampler, so
+the picture stays as it was; with a strength it is then also redrawn like `redraw`
+(the model's enlargement goes in where the image is loaded, see `apply`). Without one,
+it is `redraw` at a low strength on the image resized beforehand (see `enlarged`).
 
 `expand` is `inpaint` on a larger canvas (see `expanded`): the new area is the mask,
 at full strength, and the old picture is pasted back as it was.
@@ -67,6 +70,35 @@ def cutout_graph(image_name: str, file: str) -> dict:
     }
 
 
+#: The ComfyUI nodes an upscale model takes. They come with ComfyUI itself.
+UPSCALER_NODES = ("UpscaleModelLoader", "ImageUpscaleWithModel", "ImageScale")
+
+
+def _model_enlarged(graph: dict, ids, image: list, file: str, size: tuple[int, int]) -> list:
+    """Add to `graph` the upscale model `file` enlarging the picture at the wire `image`,
+    then a resize to `size` (the model makes its own factor larger, `size` is what was
+    asked). Returns the wire of the result."""
+    loader, upscale, resize = next(ids), next(ids), next(ids)
+    graph[loader] = {"class_type": "UpscaleModelLoader", "inputs": {"model_name": file}}
+    graph[upscale] = {"class_type": "ImageUpscaleWithModel",
+                      "inputs": {"upscale_model": [loader, 0], "image": image}}
+    graph[resize] = {"class_type": "ImageScale",
+                     "inputs": {"image": [upscale, 0], "upscale_method": "lanczos",
+                                "width": size[0], "height": size[1], "crop": "disabled"}}
+    return [resize, 0]
+
+
+def upscale_graph(image_name: str, file: str, size: tuple[int, int]) -> dict:
+    """The whole graph of an `upscale` with no redraw: the uploaded image `image_name`
+    enlarged by the upscale model `file` and saved at `size`."""
+    graph = {"1": {"class_type": "LoadImage", "inputs": {"image": image_name}}}
+    ids = _fresh_ids(graph)
+    out = _model_enlarged(graph, ids, ["1", 0], file, size)
+    graph[next(ids)] = {"class_type": "SaveImage",
+                                  "inputs": {"images": out, "filename_prefix": "arthouse"}}
+    return graph
+
+
 def check_strength(strength: float) -> float:
     if isinstance(strength, bool) or not 0.0 < float(strength) <= 1.0:
         raise ValueError("strength must be above 0 and at most 1")
@@ -101,10 +133,13 @@ def _fresh_ids(graph: dict):
             yield str(candidate)
 
 
-def apply(graph: dict, anchors: Anchors, kind: str, image_name: str, strength: float) -> None:
+def apply(graph: dict, anchors: Anchors, kind: str, image_name: str, strength: float,
+          upscaler: tuple[str, tuple[int, int]] | None = None) -> None:
     """Rewire the filled `generate` graph in place for the operation `kind` on the
     uploaded image `image_name`. For `inpaint` and `expand` that file carries the mask
-    in its alpha channel (transparent is repainted)."""
+    in its alpha channel (transparent is repainted). `upscaler` (an `upscale` only) is
+    the upscale model's file and the size to make: the image is enlarged by it before
+    the sampler redraws it."""
     strength = check_strength(strength)
     latent = library.require_wire(graph, anchors.latent)
     model = library.require_wire(graph, anchors.model)
@@ -113,8 +148,11 @@ def apply(graph: dict, anchors: Anchors, kind: str, image_name: str, strength: f
     ids = _fresh_ids(graph)
     load, encode = next(ids), next(ids)
     graph[load] = {"class_type": "LoadImage", "inputs": {"image": image_name}}
+    pixels = [load, 0]
+    if upscaler is not None:
+        pixels = _model_enlarged(graph, ids, pixels, *upscaler)
     graph[encode] = {"class_type": "VAEEncode",
-                     "inputs": {"pixels": [load, 0], "vae": graph[vae_node]["inputs"][vae_input]}}
+                     "inputs": {"pixels": pixels, "vae": graph[vae_node]["inputs"][vae_input]}}
     source = [encode, 0]
     if kind in MASKED:
         masked, gradual, paste = next(ids), next(ids), next(ids)

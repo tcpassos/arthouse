@@ -282,7 +282,9 @@ the operations `get_guide` lists for the model:
   transparent, render the subject alone on a plain background that contrasts with
   it, then cut it out. Tell the user the file is a PNG with transparency.
 - **"Bigger" / "sharper" / "higher resolution":** `edit` with `upscale`, with no
-  prompt. It runs once per image up to the model's limit.
+  prompt. It runs once per image up to the model's limit. Where `get_guide` says the
+  model has an upscale model, leave `strength` out too: the picture stays as it is.
+  Pass `strength` only when the user asks for more detail or texture.
 - **After any edit:** when the result's `next` says to call `compare_images`, call
   it as it says, before you describe the result (see "Comparing images" below).
 - **"Same pose, another character" / "this drawing, but in watercolour" / "keep the
