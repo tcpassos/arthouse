@@ -98,16 +98,16 @@ async def test_two_video_models_get_their_facts_and_the_order_to_choose_by(monke
             assert f"about {srv._number(tl.draft_minutes)} min" in line
 
 
-def _states_without(package: str):
+def _states_without(*packages: str):
     async def states():
-        return {f"{n}.{w}": (["missing"] if n == package else [])
+        return {f"{n}.{w}": (["missing"] if n in packages else [])
                 for n, p in srv.packages().items() for w in p.workflows()}
     return states
 
 
 @pytest.mark.asyncio
 async def test_a_video_model_that_cannot_run_is_not_one_to_choose(monkeypatch):
-    monkeypatch.setattr(srv, "_workflow_states", _states_without("ltx25"))
+    monkeypatch.setattr(srv, "_workflow_states", _states_without("ltx25", "h3"))
     monkeypatch.setattr(srv, "_lacks_package_files", lambda pkg, missing: False)
     text = "\n".join(await srv._video_lines())
     assert "- `wan22`" in text and "Choose the video model" not in text

@@ -1,0 +1,156 @@
+"""The h3 package (MiniMax H3): its four workflows, the clip cut to the seconds asked
+for, the files it installs, and extend's guide by the video's last frames and sound."""
+import json
+import re
+
+import pytest
+
+from arthouse.modelpkg import load_package
+from arthouse.render import workflow as workflow_mod
+from arthouse.settings import PROJECT_ROOT
+
+DIR = PROJECT_ROOT / "models" / "h3"
+OWN = "minimax_h3_fl2va_pruned_w6a8.safetensors"
+
+
+def _pkg():
+    return load_package(DIR)
+
+
+def _build(name, **values):
+    pkg = _pkg()
+    full = {key: spec.default for key, spec in workflow_mod.inputs_of(pkg, name).items()
+            if spec.default is not None}
+    full.update(prompt="a dog barks", seed=3, **values)
+    full.update({key: "g1" for key in ("image", "end_image", "video")
+                 if key in workflow_mod.inputs_of(pkg, name)})
+    return workflow_mod.build(pkg, name, full, {"image": "a.png", "end_image": "b.png",
+                                                "video": "v.mp4"})
+
+
+def _graph(name):
+    return json.loads((DIR / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def test_the_workflows_and_their_inputs():
+    pkg = _pkg()
+    assert list(pkg.workflows()) == ["image_to_video", "text_to_video", "first_last", "extend"]
+    assert list(workflow_mod.inputs_of(pkg, "text_to_video")) == [
+        "prompt", "seed", "model", "megapixels", "aspect", "seconds"]
+    assert "megapixels" not in workflow_mod.inputs_of(pkg, "extend")
+    assert workflow_mod.inputs_of(pkg, "extend")["video"].fps == 24
+    assert pkg.timeline.fps == 24 and pkg.timeline.audio and pkg.timeline.max_seconds == 15
+    assert "loop" not in pkg.workflows() and len(pkg.guide) < 4096
+
+
+@pytest.mark.parametrize("name", ["image_to_video", "text_to_video", "first_last"])
+def test_megapixels_reaches_the_picture_size(name):
+    graph = _build(name, megapixels=1.0)
+    assert graph["31"]["inputs"]["resize_type.megapixels"] == 1.0
+
+
+@pytest.mark.parametrize("name", ["image_to_video", "text_to_video", "first_last", "extend"])
+def test_the_prompt_seed_and_model_reach_their_nodes(name):
+    graph = _build(name, seconds=7) if name != "extend" else _build(name, add_seconds=7)
+    assert graph["15"]["inputs"]["prompt"] == "a dog barks"
+    assert graph["9"]["inputs"]["noise_seed"] == 3
+    assert graph["1"]["inputs"]["unet_name"] == OWN
+    assert graph["13"]["inputs"]["value"] == 7
+    # the turbo LoRA is always on: 8 steps, res_multistep
+    assert graph["5"]["inputs"]["strength_model"] == 1
+    assert graph["8"]["inputs"]["steps"] == 8
+    assert graph["7"]["inputs"]["sampler_name"] == "res_multistep"
+
+
+@pytest.mark.parametrize("name,low,high", [("image_to_video", 5, 15), ("extend", 4, 14)])
+def test_seconds_stay_in_the_models_range(name, low, high):
+    key = "add_seconds" if name == "extend" else "seconds"
+    spec = workflow_mod.inputs_of(_pkg(), name)[key]
+    assert (spec.min, spec.max) == (low, high)
+
+
+def _frames(expr, a):
+    return eval(expr, {}, {"a": a})  # noqa: S307 - the package's own fixed expressions
+
+
+@pytest.mark.parametrize("name", ["image_to_video", "text_to_video", "first_last"])
+def test_the_clip_is_cut_to_the_seconds_asked_for(name):
+    graph = _graph(name)
+    frames = graph["14"]["inputs"]["expression"]
+    assert _frames(frames, 5) == 121 and _frames(frames, 15) == 361
+    assert graph["16"]["inputs"]["length"] == ["14", 1]
+    assert graph["16"]["inputs"]["batch_index"] == 0
+    # the sound is cut to the same length, at 24 frames a second
+    assert _frames(graph["17"]["inputs"]["expression"], 5) == pytest.approx(121 / 24)
+    assert graph["19"]["inputs"]["fps"] == 24
+
+
+def test_extend_guides_the_new_clip_by_the_last_frames_and_their_sound():
+    graph = _graph("extend")
+    assert graph["52"]["inputs"]["batch_index"] == -22 and graph["52"]["inputs"]["length"] == 22
+    guide = graph["60"]["inputs"]
+    assert guide["frame_idx"] == 0
+    assert guide["image"] == ["52", 0] and guide["audio"] == ["59", 0]
+    assert graph["6"]["inputs"]["conditioning"] == ["60", 0]
+    # the new clip is the added seconds plus the 22 frames it continues from
+    assert _frames(graph["14"]["inputs"]["expression"], 4) == 4 * 24 + 22
+    assert graph["62"]["inputs"]["batch_index"] == 22
+    assert graph["66"]["inputs"]["start_index"] == pytest.approx(22 / 24, abs=1e-5)
+    assert graph["66"]["inputs"]["duration"] == ["65", 0]  # as long as the added seconds
+    assert graph["59"]["inputs"]["start_index"] == pytest.approx(-22 / 24, abs=1e-5)
+    # the whole video comes back, longer, with its sound and the new one after it
+    assert graph["64"]["inputs"]["images.image0"] == ["51", 0]
+    assert graph["19"]["inputs"]["images"] == ["64", 0]
+    assert graph["19"]["inputs"]["audio"] == ["67", 0]
+
+
+def test_first_last_puts_the_end_image_on_the_last_frame_kept():
+    # The H3 node's own last_frame sits on the last frame of its 17k+5 grid, which the
+    # cut to seconds*24+1 frames drops: the end image is a guide at frame seconds*24.
+    graph = _graph("first_last")
+    assert graph["15"]["inputs"]["first_frame"] == ["31", 0]
+    assert "last_frame" not in graph["15"]["inputs"]
+    guide = graph["42"]["inputs"]
+    assert graph["42"]["class_type"] == "MiniMaxH3AddGuide"
+    assert guide["image"] == ["40", 0] and guide["positive"] == ["15", 0]
+    assert guide["latent"] == ["15", 1] and guide["frame_idx"] == ["41", 1]
+    assert _frames(graph["41"]["inputs"]["expression"], 7) == 7 * 24
+    assert _frames(graph["14"]["inputs"]["expression"], 7) - 1 == 7 * 24
+    assert graph["6"]["inputs"]["conditioning"] == ["42", 0]
+
+
+def test_text_to_video_takes_its_proportions_from_the_aspect():
+    graph = _build("text_to_video", aspect="9:16 (Portrait Widescreen)")
+    assert graph["35"]["inputs"]["aspect_ratio"] == "9:16 (Portrait Widescreen)"
+    assert "first_frame" not in graph["15"]["inputs"]
+
+
+def test_every_file_is_pinned_to_a_revision_with_its_hash():
+    config = json.loads((DIR / "comfyforge.json").read_text(encoding="utf-8"))
+    assert len(config["models"]) == 5 and config["nodes"] == []
+    for model in config["models"]:
+        assert re.search(r"/resolve/[0-9a-f]{40}/", model["url"]), model["url"]
+        assert re.fullmatch(r"[0-9a-f]{64}", model["sha256"])
+    assert any(m["url"].endswith("/" + OWN) for m in config["models"])
+    names = {m["url"].rsplit("/", 1)[1] for m in config["models"]}
+    for name in workflow_mod_names():
+        assert name in names, name
+
+
+def workflow_mod_names():
+    """Every file a loader in the four graphs asks for."""
+    keys = ("unet_name", "clip_name", "vae_name", "lora_name")
+    found = set()
+    for name in _pkg().workflows():
+        for node in _graph(name).values():
+            found.update(v for k, v in node["inputs"].items() if k in keys)
+    return found
+
+
+def test_the_chat_is_told_there_is_no_clip_shorter_than_5_s():
+    from arthouse import server
+    pkg = _pkg()
+    facts = server._video_facts(pkg, list(pkg.workflows()))
+    assert "No clip shorter than 5 s." in facts
+    wan = load_package(PROJECT_ROOT / "models" / "wan22")
+    assert "shorter" not in server._video_facts(wan, list(wan.workflows()))

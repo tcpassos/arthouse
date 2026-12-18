@@ -1,0 +1,162 @@
+# MiniMax H3 model package: video with stereo sound (speech, effects, music) from an
+# image or a prompt, up to 15 seconds a call, between two images or continued.
+#
+# The graphs are Comfy-Org's "MiniMax H3 Image to Video" template (workflow_templates,
+# video_minimax_h3_i2v.json) exported to API form, with its turbo LoRA always on
+# (8 steps), the picture's proportions taken from the image and the clip cut to the
+# frames asked for (the model makes whole 17-frame blocks: 5 s are 124 frames). They
+# use ComfyUI's own nodes only (v0.47 or newer). extend anchors the video's last 22
+# frames and their sound at the start of a new clip with MiniMaxH3AddGuide.
+#
+# The five files in comfyforge.json take 37.0 GB: the pruned w6a8 model (16.0 GB), the
+# Qwen3-VL-32B text encoder in nvfp4 (15.7 GB, runs on Ampere too), the video and
+# audio VAEs and the 8-step turbo LoRA (2.0 GB). The w6a8 build was picked over the
+# templates' int8 (21.0 GB) for room beside the chat's LLM.
+#
+# Licence: MiniMax H3 Community License Agreement
+# (https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE), the text encoder
+# Apache 2.0. Read it before use: among other terms it does not cover use, nor the
+# videos made, in the European Union, the United Kingdom, South Korea or the United
+# States, and a commercial product using it has to show "MiniMax H3".
+#
+# Measured on an A40 48 GB with the chat's LLM loaded (21 GB), 18/12/2026, times with
+# the model's loading when it changed, with the template's own graph (not these files):
+# 10 s at 0.4 MP, turbo 8 steps: 210 s (w6a8), 264 s (int8); 15 s at 0.4 MP: 385 s
+# (int8); 5 s at 1 MP: 236 s (int8), 295 s (w6a8); 10 s at 1 MP: about 710 s (int8);
+# 16 steps without turbo at 0.4 MP, 10 s: about 400 s (w6a8). The whole card peaked at
+# 41 to 47 GB: ComfyUI offloads what does not fit, nothing ran out. Portuguese speech
+# came out word for word. Not rendered with these graphs: everything (they follow the
+# rendered one node for node; first_last and extend were never run).
+name: h3
+title: MiniMax H3
+description: Video with stereo sound (speech, music, effects) from an image or a prompt, up to 15 seconds a call, between two images or continued. Clean on-screen text.
+status: experimental
+
+base_models:
+  civitai: []
+  huggingface: [MiniMaxAI/MiniMax-H3, Comfy-Org/MiniMax-H3]
+
+# 18 GB of model and LoRA on the card while it samples, the text encoder before it.
+# Measured on a 48 GB card beside the chat's LLM; a 24 GB card is not measured.
+requirements:
+  min_vram_gb: 24
+  container_disk_gb: 20
+  volume_gb: 60
+  comfyforge_config: comfyforge.json
+
+params:
+  model: {slot: "1.unet_name", default: minimax_h3_fl2va_pruned_w6a8.safetensors}
+  # 0.4 MP (864x480 at 16:9) is the template's draft size; H3 is trained near 1 MP
+  # (1344x768), where 10 s take about 12 minutes on an A40. Every workflow but extend
+  # (which keeps the video's own size) has one node titled "picture size".
+  megapixels:
+    slot: {class_type: ResizeImageMaskNode, title: picture size, input: resize_type.megapixels}
+    default: 0.4
+    min: 0.2
+    max: 1.0
+    help: Size of the picture in millions of pixels. The image's proportions are kept. 1.0 is the model's own size, about 3 times slower than 0.4.
+
+library:
+  # Another H3 fl2va build (the templates' int8, fp8, bf16) from Comfy-Org's folder.
+  # The ref2va builds are another model and do not fit these graphs.
+  model:
+    folder: diffusion_models
+    param: model
+    max_mb: 70000
+
+# The scene editor (plan_scene). Each block is one call; its sound goes into the joined
+# video. A block that continues another is the extend of the last 2 s of that block,
+# guided by their last 22 frames and their sound.
+timeline:
+  max_seconds: 15
+  fps: 24
+  ops: {image: image_to_video, image_end: first_last, continue: extend, text: text_to_video}
+  carries: last_frames
+  size_param: megapixels
+  size_default: 0.4
+  size_allowed: [0.4, 1.0]
+  audio: true
+  # 15 s at 0.4 MP from an image: 385 s with the int8 build; w6a8 was about 20% faster
+  # at 10 s.
+  draft_minutes: 6
+
+# What runs without asking the person: 0.4 MP, up to the draft's seconds in one
+# request. A larger picture or more seconds waits for the person's yes.
+draft:
+  size_param: megapixels
+
+operations:
+  image_to_video:
+    workflow: image_to_video.json
+    description: A clip with sound that starts at an image and moves and sounds as the prompt says.
+    slots: {positive: "15.prompt", seed: "9.noise_seed"}
+    params:
+      image: {slot: "30.image", type: image, required: true}
+      seconds:
+        slot: "13.value"
+        default: 5
+        min: 5
+        max: 15
+        help: Length of the clip, 5 to 15 seconds (the model's trained range). 24 frames a second.
+    output: {node: "20", type: video}
+  # The proportions come from ComfyUI's ResolutionSelector, the size from megapixels.
+  text_to_video:
+    workflow: text_to_video.json
+    description: A clip with sound made from the prompt alone, with no image to start from.
+    slots: {positive: "15.prompt", seed: "9.noise_seed"}
+    params:
+      aspect:
+        slot: "35.aspect_ratio"
+        default: "16:9 (Widescreen)"
+        allowed: ["16:9 (Widescreen)", "9:16 (Portrait Widescreen)", "1:1 (Square)",
+                  "4:3 (Standard)", "3:4 (Portrait Standard)", "3:2 (Photo)",
+                  "2:3 (Portrait Photo)", "21:9 (Ultrawide)"]
+        help: Proportions of the picture.
+      seconds:
+        slot: "13.value"
+        default: 5
+        min: 5
+        max: 15
+        help: Length of the clip, 5 to 15 seconds. 24 frames a second.
+    output: {node: "20", type: video}
+  # The end image is a MiniMaxH3AddGuide at frame seconds*24, the last one kept: the
+  # node's own last_frame sits at the end of its 17-frame grid, up to 16 frames past
+  # the cut. It is cut from its middle to the clip's size (the first image is
+  # stretched to it, which the size taken from it keeps within a few pixels).
+  first_last:
+    workflow: first_last.json
+    description: A clip with sound that starts at one image and ends at another, moving between them.
+    slots: {positive: "15.prompt", seed: "9.noise_seed"}
+    params:
+      image: {slot: "30.image", type: image, required: true}
+      end_image:
+        slot: "40.image"
+        type: image
+        required: true
+        help: The clip's last frame. It takes the first image's size, cut from its middle.
+      seconds:
+        slot: "13.value"
+        default: 5
+        min: 5
+        max: 15
+        help: Length of the clip, 5 to 15 seconds. 24 frames a second.
+    output: {node: "20", type: video}
+  # The video's last 22 frames and their sound (silence for a silent video) anchored
+  # at frame 0 of a new clip (MiniMaxH3AddGuide); the frames after those 22, and the
+  # sound after 22/24 s, are added to the video. Comfy's guide chains clips this way.
+  extend:
+    workflow: extend.json
+    description: >-
+      Continues a video with sound from its last frames and returns the whole video,
+      longer.
+    slots: {positive: "15.prompt", seed: "9.noise_seed"}
+    params:
+      # 30 s and 1344 px keep the decoded video ComfyUI holds near 9 GB at the most.
+      video: {slot: "50.file", type: video, required: true, max_seconds: 30, fps: 24, max_side: 1344}
+      add_seconds:
+        slot: "13.value"
+        default: 5
+        min: 4
+        max: 14
+        help: Seconds to add (the new clip is these plus the 22 frames it continues from, up to 15 s). Run it again on the result for more.
+    output: {node: "20", type: video}
