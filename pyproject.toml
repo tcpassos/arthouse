@@ -11,8 +11,8 @@ dependencies = [
     "pydantic>=2.9",
     "pyyaml>=6.0",
     "pillow>=10.1",
-    "mcp-canvas @ https://github.com/tcpassos/mcp-canvas/archive/a01edab1a3d85b646988830987b8ad1a50bf2272.tar.gz#subdirectory=python",
-    "mcp-media @ https://github.com/tcpassos/mcp-media/archive/b5a2d904308e9c56e596bcdcbf600e41f6fd0f12.tar.gz#subdirectory=python",
+    "mcp-canvas @ https://github.com/tcpassos/mcp-canvas/archive/20159c7121eaec8caaaa5fcbe31a7c065149da9d.tar.gz#subdirectory=python",
+    "mcp-media @ https://github.com/tcpassos/mcp-media/archive/a8f66d7d4dd73446caff6a47942bdac6111dc59a.tar.gz#subdirectory=python",
     "av>=14",
     "websockets>=15",
 ]
