@@ -225,21 +225,82 @@ def _negative(graph):
     return graph[_sampler(graph)["negative"][0]]["inputs"]["text"]
 
 
+INSTRUCT_FILE = "    max_pixels: 1100000\n    nodes:\n"
+
+
+def _with_instruct_params(root: Path, params: str) -> None:
+    """Give the instruct of the anima package copied to `root` these `params` lines."""
+    text = (root / "model.yaml").read_text()
+    assert INSTRUCT_FILE in text
+    (root / "model.yaml").write_text(text.replace(
+        INSTRUCT_FILE, "    max_pixels: 1100000\n    params:\n" + params + "    nodes:\n"))
+
+
 def test_instruct_params_name_real_generate_params_and_no_file(tmp_path):
     for bad in ("      steps: many\n", "      model: other.safetensors\n", "      nope: 1\n"):
         root = tmp_path / str(len(list(tmp_path.iterdir())))
         shutil.copytree(MODELS / "anima", root)
-        text = (root / "model.yaml").read_text()
-        (root / "model.yaml").write_text(text.replace("    params:\n      cfg: 1.0\n",
-                                                      "    params:\n" + bad))
+        _with_instruct_params(root, bad)
         with pytest.raises(PackageError, match="instruct"):
             load_package(root)
-    assert load_package(MODELS / "anima").instruct().params == {"cfg": 1.0}
+    root = tmp_path / "good"
+    shutil.copytree(MODELS / "anima", root)
+    _with_instruct_params(root, "      cfg: 1.0\n")
+    assert load_package(root).instruct().params == {"cfg": 1.0}
+
+
+def test_anima_instruct_reads_the_image_in_both_branches_of_the_cfg():
+    # Above cfg 1 the negative branch needs the reference too, or the cfg multiplies it
+    # and burns the picture; so anima keeps the image's own cfg (see model.yaml).
+    pkg = load_package(MODELS / "anima")
+    assert pkg.instruct().params == {}
+    _, graph = _filled("anima")
+    edit.instruct(graph, pkg.operation("generate"), pkg.instruct(), "x.png", "do it", (896, 1152))
+    adapter = next(n for n in graph.values() if n["class_type"] == "AnimaRefAdapter")
+    assert adapter["inputs"]["snapref_guidance"] is True
 
 
 @pytest.mark.asyncio
-async def test_instruct_runs_at_its_own_cfg_and_keeps_the_negative(anima):
+async def test_anima_instruct_runs_at_the_image_cfg(anima):
     fake, cfg, base = anima
+    done = _summary(await server.edit(base.id, "instruct", instruction="Make her smile."))
+    assert done["status"] == "done", done
+    sampler = _sampler(fake.submitted[-1])
+    assert sampler["cfg"] == 4.5 and sampler["steps"] == 28
+    stored = gen_mod.load_generation(cfg.generations_dir, done["generation_id"])
+    assert stored.params["cfg"] == 4.5 and stored.replaced_params is None
+
+
+@pytest.mark.asyncio
+async def test_an_instruct_result_made_at_cfg_1_goes_back_to_the_image_cfg(anima):
+    # Made before anima's instruct ran at the image's cfg: its own cfg 1 is not handed on.
+    fake, cfg, base = anima
+    old = base.model_copy(update={
+        "id": "20260101-000000-cccc", "operation": "instruct", "source_id": base.id,
+        "instruction": "Make her smile.", "params": {"cfg": 1.0, "steps": 28},
+        "replaced_params": {"cfg": 4.5}})
+    gen_mod.save_generation(cfg.generations_dir, old)
+    done = _summary(await server.edit(old.id, "instruct", instruction="Add a hat."))
+    assert done["status"] == "done", done
+    assert _sampler(fake.submitted[-1])["cfg"] == 4.5
+
+
+@pytest.fixture
+def fixed_cfg(anima, monkeypatch, tmp_path):
+    """`anima`, with a package whose instruct sets its own cfg (as anima's did)."""
+    models = tmp_path / "models"
+    for name in ("krea2", "anima"):
+        shutil.copytree(MODELS / name, models / name)
+    _with_instruct_params(models / "anima", "      cfg: 1.0\n")
+    monkeypatch.setenv("ARTHOUSE_MODELS_DIR", str(models))
+    monkeypatch.setattr(server, "_settings", None)
+    monkeypatch.setattr(server, "_packages", None)
+    return anima
+
+
+@pytest.mark.asyncio
+async def test_instruct_runs_at_its_own_cfg_and_keeps_the_negative(fixed_cfg):
+    fake, cfg, base = fixed_cfg
     done = _summary(await server.edit(base.id, "instruct", instruction="Make her smile."))
     assert done["status"] == "done", done
     sampler = _sampler(fake.submitted[-1])
@@ -257,8 +318,8 @@ async def test_instruct_runs_at_its_own_cfg_and_keeps_the_negative(anima):
 
 
 @pytest.mark.asyncio
-async def test_a_later_change_of_an_instruct_result_goes_back_to_the_image_cfg(anima):
-    fake, cfg, base = anima
+async def test_a_later_change_of_an_instruct_result_goes_back_to_the_image_cfg(fixed_cfg):
+    fake, cfg, base = fixed_cfg
     first = _summary(await server.edit(base.id, "instruct", instruction="Make her smile."))
     second = _summary(await server.edit(first["generation_id"], "instruct",
                                         instruction="Add a hat."))
@@ -280,8 +341,8 @@ async def test_a_later_change_of_an_instruct_result_goes_back_to_the_image_cfg(a
 
 
 @pytest.mark.asyncio
-async def test_a_cfg_asked_for_on_the_instruct_is_the_one_handed_on(anima):
-    fake, cfg, base = anima
+async def test_a_cfg_asked_for_on_the_instruct_is_the_one_handed_on(fixed_cfg):
+    fake, cfg, base = fixed_cfg
     asked = _summary(await server.edit(base.id, "instruct", instruction="Make her smile.",
                                        params={"cfg": 2.0}))
     assert gen_mod.load_generation(cfg.generations_dir,

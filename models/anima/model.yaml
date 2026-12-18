@@ -127,16 +127,25 @@ operations:
   # of the instruction: the same edits, 14 s each from outside the pod; a style LoRA
   # the image was made with, kept or dropped, and one added to a plain image, left
   # the edit as good. Only sizes of the list were measured.
-  # It runs at cfg 1, the edit file author's setting. On the base model at the cfg
-  # it was made with (4.5, 28 steps, two style LoRAs, RTX 3070) the result came out
-  # burnt: mean saturation 114 against 89, a fifth of the picture near black against
-  # 6%. The same run at cfg 1 matched the image's colours and made the change.
+  # It runs at the image's own cfg, steps and sampler, with `snapref_guidance` on so
+  # that both branches of the cfg read the earlier image. With it off only the
+  # positive branch reads it, and any cfg above 1 multiplies the reference: on the
+  # base model at 4.5 (28 steps, two style LoRAs, RTX 3070) the result came out burnt,
+  # mean saturation 114 against 89. Measured on an RTX 3070 with bvga_mix_anima (a
+  # fine-tune that is not distilled: 30 steps, cfg 4, er_sde), one picture, mean
+  # saturation 45: with it off, cfg 4 gave 75 and a style LoRA burnt the same way;
+  # with it on, 44 to 49 on three seeds, the base model at cfg 4 49, a style LoRA
+  # clean, and `correction: none` gave the same as apg. At cfg 1, the setting before,
+  # such a model barely follows the instruction: "remove the can" drew a bigger can,
+  # an added cat was fused with the legs. At cfg 4 with it on the cat came out whole
+  # and the can went on two seeds of three (one in three at cfg 1); a colour change
+  # was right at both. Turbo at cfg 1 gave the same picture to the pixel either way,
+  # since at cfg 1 there is no second branch. It takes about 70% longer at cfg 4
+  # (58 s against 34 s at 1152x896). Anima-2.9B fine-tunes were not measured.
   instruct:
     folder: loras
     file: AnimaEdit_v4_pre.safetensors
     max_pixels: 1100000
-    params:
-      cfg: 1.0
     nodes:
       adapter:
         class_type: AnimaRefAdapter
@@ -149,7 +158,7 @@ operations:
           snapref_mode: cs
           ref_caption: ""
           ref_weight: 1.0
-          snapref_guidance: false
+          snapref_guidance: true
           ref_guidance: 1.0
           correction: apg
           strength: 1.0
