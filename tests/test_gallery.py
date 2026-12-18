@@ -153,3 +153,37 @@ async def test_what_the_model_read_goes_with_each_picture(comfy):  # noqa: F811
     assert "details" not in third
     told = json.loads((await server.get_generation(cut))[0])
     assert told["model_read"][0]["text"] == "a cat on a mat" and made in told["model_read"][0]["from"]
+
+
+async def test_the_settings_go_with_each_picture_after_what_the_model_read(comfy):  # noqa: F811
+    run = {"files": [{"kind": "model", "name": "anima-turbo-v1.2b.safetensors"},
+                     {"kind": "lora", "name": "styles/ink.safetensors", "strength": 0.8}],
+           "samplers": [{"steps": 8, "cfg": 1.0, "sampler_name": "euler", "scheduler": "simple", "seed": 42}]}
+    made = _image(64, prompt="a cat on a mat", prompt_id="p1", run=run, width=64, height=64)
+    cut = _image(64, prompt="a cat on a mat", prompt_id="p2", operation="cutout", source_id=made,
+                 run={"files": [], "samplers": []})
+    imported = _image(64, prompt="", prompt_id="")
+    first, second, third = server.show_images([made, cut, imported]).meta["mcp-media"]["items"]
+    settings = first["details"][-1]
+    assert settings["title"] == {"en": "Settings", "pt-BR": "Parâmetros"}
+    assert settings["fields"][:2] == [
+        {"label": {"en": "Model", "pt-BR": "Modelo"}, "value": "anima-turbo-v1.2b"},
+        {"label": {"en": "LoRA", "pt-BR": "LoRA"}, "value": "ink", "aside": "0.8"}]
+    assert {"label": {"en": "Seed", "pt-BR": "Seed"}, "value": "42"} in settings["fields"]
+    from_source = second["details"][-1]
+    assert from_source["fields"] == settings["fields"] and from_source["note"]["pt-BR"] == "da origem"
+    assert made in from_source["note_title"]["en"]
+    assert "details" not in third
+
+
+async def test_an_old_video_with_no_recorded_run_has_no_settings_and_lends_none(comfy):  # noqa: F811
+    picture = _image(64, prompt="a cat", prompt_id="p1",
+                     run={"files": [{"kind": "model", "name": "a.safetensors"}], "samplers": []})
+    video = server.gen_mod.Generation(id="old-video", model="wan22", workflow="image_to_video", status="done",
+                                      prompt_id="p2", prompt="walks", seed=0, size="", width=64, height=64,
+                                      source_id=picture)
+    upscaled = _image(128, prompt="a cat", prompt_id="p3", operation="upscale", source_id=picture,
+                      run={"files": [], "samplers": []}, width=128, height=128)
+    assert server._settings_detail(video, True) is None
+    rows = server._settings_detail(server.gen_mod.load_generation(server.settings().generations_dir, upscaled), False)
+    assert {"label": {"en": "Size", "pt-BR": "Tamanho"}, "value": "128 \u00d7 128"} in rows["fields"]

@@ -90,17 +90,24 @@ def read_texts(gen: Generation, load: Callable[[str], Generation | None],
     texts = own_texts(gen, presets)
     if texts:
         return texts
+    source = first_source(gen, load, lambda one: bool(own_texts(one, presets)))
+    return [ReadText(t.kind, t.text, source=source.id) for t in own_texts(source, presets)] if source else []
+
+
+def first_source(gen: Generation, load: Callable[[str], Generation | None],
+                 test: Callable[[Generation], bool]) -> Generation | None:
+    """The nearest generation `gen` came from (through `source_id`, not `gen` itself)
+    that passes `test`, at most `MAX_HOPS` back; None when the chain ends first."""
     seen = {gen.id}
     source_id = gen.source_id
     for _ in range(MAX_HOPS):
         if not source_id or source_id in seen:
-            return []
+            return None
         seen.add(source_id)
         source = load(source_id)
         if source is None:
-            return []
-        texts = own_texts(source, presets)
-        if texts:
-            return [ReadText(t.kind, t.text, source=source.id) for t in texts]
+            return None
+        if test(source):
+            return source
         source_id = source.source_id
-    return []
+    return None

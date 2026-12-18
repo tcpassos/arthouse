@@ -21,7 +21,7 @@ from typing import Any
 from pydantic import BaseModel, Field, ValidationError
 
 from arthouse.modelpkg import ModelPackage, PackageError
-from arthouse.render import library, pnginfo, slots
+from arthouse.render import library, pnginfo, runinfo, slots
 from arthouse.render.client import (
     ComfyClient,
     ComfyExecutionFailed,
@@ -56,6 +56,10 @@ class Generation(BaseModel):
     images: list[str] = Field(default_factory=list)  # absolute paths
     #: Steps, cfg, sampler and scheduler the workflow ran with, read from its graph.
     sampler: dict[str, Any] | None = None
+    #: What the graph sent to ComfyUI ran with: its model files, LoRAs and samplers (see
+    #: `runinfo.read_run`). None for a generation ComfyUI did not make, and for one made
+    #: before it was recorded.
+    run: dict[str, Any] | None = None
     #: Text written into the image's `parameters` chunk: the settings, and the Civitai
     #: resources the render used. None when the render's sampler is not known.
     parameters: str | None = None
@@ -287,7 +291,7 @@ async def start(client: ComfyClient, pkg: ModelPackage, generations_dir: Path, *
         scene=(scene or "").strip() or None,
         seed=used_seed, size=resolved["size"], width=resolved["width"],
         height=resolved["height"], params=resolved["params"],
-        sampler=pnginfo.sampler_of(graph), **record)
+        sampler=pnginfo.sampler_of(graph), run=runinfo.read_run(graph, swap), **record)
     save_generation(generations_dir, gen)
     return gen
 
@@ -304,7 +308,7 @@ async def start_graph(client: ComfyClient, generations_dir: Path, graph: dict, *
     gen = Generation(
         id=new_generation_id(), model=source.model, operation=operation, status="running",
         prompt_id=prompt_id, scene=source.scene, seed=source.seed, source_id=source.id,
-        **fields)
+        run=runinfo.read_run(graph), **fields)
     save_generation(generations_dir, gen)
     return gen
 

@@ -65,7 +65,7 @@ from arthouse.render import areas as areas_mod
 from arthouse.render import control as control_mod
 from arthouse.render import edit as edit_mod
 from arthouse.render import generate as gen_mod
-from arthouse.render import library, pnginfo, progress, readtext
+from arthouse.render import library, pnginfo, progress, readtext, runinfo
 from arthouse.render import workflow as workflow_mod
 from arthouse.render.client import (ComfyClient, ComfyError, ComfyExecutionFailed, ComfyLost,
                                     ComfyRejected, ComfyTimeout, ComfyUnauthorized,
@@ -4801,16 +4801,7 @@ def _media_image(gen: Generation, label: str | None, full: str | None = None) ->
 
 
 def _read(gen: Generation) -> list[readtext.ReadText]:
-    cfg = settings()
-
-    def load(gid: str) -> Generation | None:
-        # A broken record up the chain ends it, as a missing one does.
-        try:
-            return gen_mod.load_generation(cfg.generations_dir, gid)
-        except (OSError, ValueError):
-            return None
-
-    return readtext.read_texts(gen, load, _preset_slots)
+    return readtext.read_texts(gen, _load_quietly, _preset_slots)
 
 
 def _preset_slots(gen: Generation) -> dict[str, Any]:
@@ -4847,6 +4838,23 @@ _MEDIA_TITLES = {"prompt": lambda: i18n.words("media.prompt"),
                  "instruction": lambda: i18n.words("media.instruction")}
 
 
+#: The name of each setting the media page lists, in every language (keys literal, as above).
+_MEDIA_FIELDS = {
+    "model": lambda: i18n.words("media.field.model"),
+    "lora": lambda: i18n.words("media.field.lora"),
+    "control": lambda: i18n.words("media.field.control"),
+    "sampler": lambda: i18n.words("media.field.sampler"),
+    "scheduler": lambda: i18n.words("media.field.scheduler"),
+    "steps": lambda: i18n.words("media.field.steps"),
+    "cfg": lambda: i18n.words("media.field.cfg"),
+    "denoise": lambda: i18n.words("media.field.denoise"),
+    "seed": lambda: i18n.words("media.field.seed"),
+    "size": lambda: i18n.words("media.field.size"),
+    "duration": lambda: i18n.words("media.field.duration"),
+    "fps": lambda: i18n.words("media.field.fps"),
+}
+
+
 def _read_details(gen: Generation) -> list[dict[str, Any]] | None:
     """What the model read for `gen`, for the media page to show on request (none when
     it read nothing). The page knows nothing of prompts: the names are given here, in
@@ -4860,7 +4868,55 @@ def _read_details(gen: Generation) -> list[dict[str, Any]] | None:
             note_title = (i18n.words("media.from_source_video", id=t.source) if video
                           else i18n.words("media.from_source_picture", id=t.source))
         out.append(mcp_media.detail(t.text, _MEDIA_TITLES[t.kind](), note=note, note_title=note_title))
+    settings_detail = _settings_detail(gen, video)
+    if settings_detail:
+        out.append(settings_detail)
     return out or None
+
+
+def _settings_detail(gen: Generation, video: bool) -> dict[str, Any] | None:
+    """The settings `gen` was made with (model, LoRAs, sampler, seed) and its size, for
+    the media page's "Settings" tab. When it ran no model of its own (a cut-out, a plain
+    upscale, a smoother video), the model and sampler are those of the generation it came
+    from, said as such. None when no generation up the chain ran one (an import), or
+    when what ran is not known."""
+    own = runinfo.ran_model(gen)
+    origin = gen if own is not False else readtext.first_source(
+        gen, _load_quietly, lambda one: runinfo.ran_model(one) is not False)
+    # Made before runs were recorded by a workflow: what it ran is not known.
+    if origin is None or runinfo.ran_model(origin) is None:
+        return None
+
+    def package_or_none(name: str) -> modelpkg.ModelPackage | None:
+        try:
+            return package(name)
+        except PackageError:  # a package since removed
+            return None
+
+    rows = runinfo.fields(gen, runinfo.run_of(origin, package_or_none))
+    if not rows:
+        return None
+    fields = []
+    for key, number, value, aside in rows:
+        label = _MEDIA_FIELDS[key]()
+        if number is not None:  # one of several samplers: its number after the name
+            label = {tag: f"{words} {number}" for tag, words in label.items()}
+        fields.append((label, value, aside))
+    note = note_title = None
+    if origin is not gen:
+        note = i18n.words("media.from_source")
+        note_title = (i18n.words("media.settings_from_source_video", id=origin.id) if video
+                      else i18n.words("media.settings_from_source_picture", id=origin.id))
+    return mcp_media.detail_fields(fields[:mcp_media.DETAIL_FIELDS_MAX], i18n.words("media.settings"),
+                                   note=note, note_title=note_title)
+
+
+def _load_quietly(gid: str) -> Generation | None:
+    """A saved generation, or None when it is gone or broken (it ends a chain)."""
+    try:
+        return gen_mod.load_generation(settings().generations_dir, gid)
+    except (OSError, ValueError):
+        return None
 
 
 #: The long side of the small copy of an image that travels with a comparison or a gallery.
