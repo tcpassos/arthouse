@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import struct
+from pathlib import Path
 
 import httpx
 import pytest
@@ -88,6 +89,51 @@ async def test_a_download_lands_in_the_kind_folder_and_is_listed(shared, monkeyp
 
     listed = json.loads(await server.list_library("lora"))
     assert "My_Style.safetensors" in listed["files"]
+
+
+@pytest.mark.asyncio
+async def test_with_a_scratch_disk_the_pieces_are_written_there_and_the_file_copied(
+        shared, monkeypatch, tmp_path):
+    """Models on an object store (a Runpod global volume): the pieces never touch it."""
+    monkeypatch.setattr(install, "PIECE", 1024)
+    scratch = tmp_path / "scratch"
+    monkeypatch.setenv("ARTHOUSE_SCRATCH_DIR", str(scratch))
+    monkeypatch.setattr(server, "_settings", None)
+    body = _safetensors(64 * 1024)
+    seen: list = []
+    real_fetch = install._fetch
+
+    def watch(client, probe, part):
+        seen.append(part)
+        return real_fetch(client, probe, part)
+
+    monkeypatch.setattr(install, "_fetch", watch)
+    _use(monkeypatch, FakeHost(body))
+
+    report = json.loads(await server.install_file(
+        "https://huggingface.co/u/r/resolve/main/style.safetensors"))
+    assert report["status"] == "installed", report
+    assert seen and seen[0].parent == scratch
+    assert (shared / "loras" / "style.safetensors").read_bytes() == body
+    assert not list(scratch.iterdir())
+    assert not [p for p in (shared / "loras").iterdir() if p.name.endswith(".part")]
+
+
+def test_a_copy_that_fails_leaves_nothing_behind(tmp_path, monkeypatch):
+    folder, scratch = tmp_path / "loras", tmp_path / "scratch"
+    folder.mkdir()
+    scratch.mkdir()
+    part = scratch / ".a.safetensors.1234.part"
+    part.write_bytes(b"x" * 100)
+
+    def broken(src, dst):
+        Path(dst).write_bytes(b"half")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(install.shutil, "copyfile", broken)
+    with pytest.raises(OSError):
+        install._land(part, folder / "a.safetensors")
+    assert list(folder.iterdir()) == []
 
 
 @pytest.mark.asyncio
@@ -488,3 +534,17 @@ def test_a_refusal_that_is_not_about_terms_says_nothing_of_them(monkeypatch):
         install.size_of("https://huggingface.co/o/r/resolve/main/a.safetensors",
                         transport=httpx.MockTransport(lambda request: httpx.Response(403)))
     assert "terms" not in str(exc.value)
+
+
+def test_a_models_folder_that_is_a_link_keeps_its_own_place(tmp_path, monkeypatch):
+    """On a pod, /workspace/models may link to a global volume: custom_nodes is beside
+    the link, not beside where it points."""
+    elsewhere = tmp_path / "global" / "models"
+    elsewhere.mkdir(parents=True)
+    workspace = tmp_path / "workspace"
+    (workspace / "custom_nodes").mkdir(parents=True)
+    (workspace / "models").symlink_to(elsewhere)
+    monkeypatch.setenv("ARTHOUSE_COMFYUI_MODELS_DIR", str(workspace / "models"))
+    monkeypatch.setattr(server, "_settings", None)
+    assert server.settings().comfyui_models_dir == workspace / "models"
+    assert server._custom_nodes_dir() == workspace / "custom_nodes"

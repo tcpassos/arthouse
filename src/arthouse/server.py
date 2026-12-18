@@ -3321,7 +3321,7 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
         done = await asyncio.to_thread(
             install_mod.install, url, folder, name=name,
             max_bytes=(entry.max_mb or cfg.install_max_mb) * 2**20, reference=reference,
-            lora_of=lora_of, extensions=entry.extensions())
+            lora_of=lora_of, extensions=entry.extensions(), scratch=cfg.scratch_dir)
     except install_mod.InstallError as exc:
         return json.dumps({"status": "refused", "error": str(exc)}, ensure_ascii=False, indent=2)
     except Exception as exc:  # network errors and the like
@@ -3503,10 +3503,12 @@ def _install_work(models: list[dict[str, Any]], wanted: list[dict[str, Any]],
                     done = install_mod.install_pinned(
                         model["url"], folder, name=model["file"], sha256=model["sha256"],
                         extract=model.get("extract"),
-                        extract_sha256=model.get("extract_sha256"))
+                        extract_sha256=model.get("extract_sha256"),
+                        scratch=settings().scratch_dir)
                 else:
                     done = install_mod.install(model["url"], folder, name=model["file"],
-                                               max_bytes=sys.maxsize)
+                                               max_bytes=sys.maxsize,
+                                               scratch=settings().scratch_dir)
             except Exception as exc:  # one file that fails does not stop the others
                 if not isinstance(exc, install_mod.InstallError):
                     logger.exception("package file failed")

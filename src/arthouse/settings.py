@@ -33,9 +33,12 @@ def _path(var: str, default: Path) -> Path:
     return Path(raw).expanduser().resolve() if raw else default
 
 
-def _optional_path(var: str) -> Path | None:
+def _optional_path(var: str, *, resolve: bool = True) -> Path | None:
     raw = _raw_path(var)
-    return Path(raw).expanduser().resolve() if raw else None
+    if not raw:
+        return None
+    path = Path(raw).expanduser()
+    return path.resolve() if resolve else path.absolute()
 
 
 def user_data_dir() -> Path:
@@ -104,6 +107,11 @@ class PluginSettings:
     #: ComfyUI's `output` folder as arthouse sees it, when both share a disk. When set,
     #: the image ComfyUI saved there gets the same Civitai metadata as arthouse's copy.
     comfyui_output_dir: Path | None = None
+    #: A folder on a local disk for downloads whose destination is an object store (a
+    #: Runpod global volume, which rewrites a whole file for each piece written into
+    #: it): the file is put together here and copied over in one pass. Unset, the
+    #: download is written beside its destination.
+    scratch_dir: Path | None = None
     #: Largest file `install_file` downloads, in MB.
     install_max_mb: int = 8192
     #: Command that restarts ComfyUI, for a machine that has one (the chat image does).
@@ -152,8 +160,12 @@ def load_settings() -> PluginSettings:
         http_port=int(os.environ.get("ARTHOUSE_HTTP_PORT", "8765")),
         http_token=os.environ.get("ARTHOUSE_HTTP_TOKEN", "").strip(),
         public_url=os.environ.get("ARTHOUSE_PUBLIC_URL", "").strip().rstrip("/"),
-        comfyui_models_dir=_optional_path("ARTHOUSE_COMFYUI_MODELS_DIR"),
+        # Not resolved: on a pod `models` may be a link to another disk (a Runpod
+        # global volume), and the folders beside it (custom_nodes) are found from the
+        # link's own place.
+        comfyui_models_dir=_optional_path("ARTHOUSE_COMFYUI_MODELS_DIR", resolve=False),
         comfyui_output_dir=_optional_path("ARTHOUSE_COMFYUI_OUTPUT_DIR"),
+        scratch_dir=_optional_path("ARTHOUSE_SCRATCH_DIR"),
         install_max_mb=int(os.environ.get("ARTHOUSE_INSTALL_MAX_MB", "8192")),
         comfyui_restart=os.environ.get("ARTHOUSE_COMFYUI_RESTART", "").strip(),
         comfyui_config=_optional_path("ARTHOUSE_COMFYUI_CONFIG"),
