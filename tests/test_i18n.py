@@ -84,6 +84,17 @@ def _server_asked() -> set[str]:
     return set(SERVER.findall(resources.files("arthouse").joinpath("server.py").read_text(encoding="utf-8")))
 
 
+def _key_page_asked() -> set[str]:
+    """The texts of arthouse's key page (arthouse.keys), which the server writes itself."""
+    src = resources.files("arthouse").joinpath("keys.py").read_text(encoding="utf-8")
+    return set(re.findall(r"[\"'](keys\.[a-z_]+)[\"']", src))
+
+
+def test_every_key_the_key_page_asks_for_is_in_english():
+    asked = _key_page_asked()
+    assert "keys.title" in asked and not asked - set(i18n.tables()["en"])
+
+
 def test_every_key_the_server_asks_for_is_in_english():
     asked = _server_asked()
     assert asked and all(k.startswith("media.") for k in asked), asked
@@ -91,7 +102,7 @@ def test_every_key_the_server_asks_for_is_in_english():
 
 
 def test_english_has_no_key_no_page_asks_for():
-    asked = set().union(*(_asked(n) for n in PAGES)) | _server_asked()
+    asked = set().union(*(_asked(n) for n in PAGES)) | _server_asked() | _key_page_asked()
     en = i18n.tables()["en"]
     unused = [k for k in en if _base(k, en) not in asked]
     assert not unused, unused

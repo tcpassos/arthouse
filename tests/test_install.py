@@ -1,9 +1,11 @@
 """install_file: the rules hold in code, and a download lands where list_library sees it."""
 from __future__ import annotations
 
+import asyncio
 import json
 import struct
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -378,7 +380,7 @@ def test_a_civitai_page_link_with_a_version_becomes_its_download_link():
     assert install.resolve_page_link(red, "civitai.red") ==         "https://civitai.red/api/download/models/3415563"
     assert install.civitai_version_of(
         "https://civitai.red/api/download/models/3415563", "civitai.red") == 3415563
-    assert install.ALLOWED_HOSTS["civitai.red"] == "CIVITAI_TOKEN"
+    assert install.ALLOWED_HOSTS["civitai.red"] == "civitai"
     hf = "https://huggingface.co/u/models/resolve/main/a.safetensors"
     assert install.resolve_page_link(hf, "huggingface.co") == hf
     with pytest.raises(install.InstallError, match="several versions"):
@@ -525,7 +527,8 @@ def test_a_gated_repository_names_the_page_where_its_terms_are_accepted(monkeypa
                         transport=httpx.MockTransport(host))
     message = str(exc.value)
     assert "https://huggingface.co/Owner/Model-1.0" in message and "accept" in message
-    assert ("Set HF_TOKEN" in message) is (token is None)
+    # Without a key, asking for one may get the file: the refusal says so by its type.
+    assert isinstance(exc.value, install.KeyNeeded) is (token is None)
 
 
 def test_a_refusal_that_is_not_about_terms_says_nothing_of_them(monkeypatch):
@@ -548,3 +551,41 @@ def test_a_models_folder_that_is_a_link_keeps_its_own_place(tmp_path, monkeypatc
     monkeypatch.setattr(server, "_settings", None)
     assert server.settings().comfyui_models_dir == workspace / "models"
     assert server._custom_nodes_dir() == workspace / "custom_nodes"
+
+
+class KeyedHost(FakeHost):
+    """huggingface.co refusing a download that comes without a key."""
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.url.host == "huggingface.co" and "authorization" not in request.headers:
+            self.requests.append(request)
+            return httpx.Response(401)
+        return super().__call__(request)
+
+
+@pytest.mark.asyncio
+async def test_a_download_that_needs_a_key_asks_for_it_once(shared, monkeypatch):
+    from arthouse import keys
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    _use(monkeypatch, KeyedHost(_safetensors(4096)))
+    try:
+        report = json.loads(await server.install_file(
+            "https://huggingface.co/u/r/resolve/main/style.safetensors"))
+        assert report["status"] == "refused" and report["key"]["status"] == "key_needed"
+        assert report["key"]["key_page"].startswith("http://127.0.0.1:")
+
+        class Ctx:
+            client_capabilities = SimpleNamespace(elicitation=SimpleNamespace(url={}, form=None))
+            request_id = "1"
+            session = SimpleNamespace(send_elicit_complete=lambda *a, **k: asyncio.sleep(0))
+
+            async def elicit_url(self, message, url, elicitation_id):
+                keys.save(server.settings().data_dir, "huggingface", "hf_saved_key")
+                keys.PAGE.finished("huggingface")
+                return SimpleNamespace(action="accept")
+
+        report = json.loads(await server.install_file(
+            "https://huggingface.co/u/r/resolve/main/style.safetensors", ctx=Ctx()))
+        assert report["status"] == "installed", report
+    finally:
+        keys.PAGE.close()

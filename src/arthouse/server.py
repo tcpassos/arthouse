@@ -58,6 +58,7 @@ from arthouse import (
 )
 from arthouse import asking
 from arthouse import install as install_mod
+from arthouse import keys as keys_mod
 from arthouse import storage as storage_mod
 from arthouse import nodes as nodes_mod
 from arthouse.modelpkg import ModelPackage, PackageError, ParamSpec, list_packages, load_package
@@ -121,6 +122,7 @@ def settings() -> PluginSettings:
     global _settings
     if _settings is None:
         _settings = load_settings()
+        keys_mod.use(_settings.data_dir)
     return _settings
 
 
@@ -1455,8 +1457,8 @@ def _gated_note(pkg: ModelPackage) -> str:
     pages = " and ".join(f"https://huggingface.co/{repo}" for repo in pkg.gated)
     return (f" Its files only download for a Hugging Face account that accepted the terms "
             f"at {pages}: tell the person to open that page signed in with the account of the "
-            "HF_TOKEN that downloads them (the pod's for its setup, arthouse's own for "
-            "install_package) and accept them, since that is the usual reason these files are "
+            "Hugging Face key that downloads them (the pod's HF_TOKEN for its setup, the "
+            "person's key in arthouse for install_package) and accept them, since that is the usual reason these files are "
             "missing (a pod that started without them, or a download refused with HTTP 401 "
             "or 403).")
 
@@ -1958,6 +1960,8 @@ async def check_environment(wait_seconds: int = 0, package: str | None = None) -
     `install_package` or `install_node` works, and for a while after. When no single model is
     meant (none or several installed, and no `package`), it reports each one under
     `packages` instead.
+    `keys` says whether the person's Civitai and Hugging Face keys are set, and where
+    (`environment` or `saved` on arthouse's key page, see `manage_keys`).
     `storage` says where the models and the person's own files are kept, how full each
     place is and what happens to it when the machine stops; answer "where are my files?"
     from it. Its `missing` lists what the chat installed before and the models folder
@@ -1976,7 +1980,9 @@ async def check_environment(wait_seconds: int = 0, package: str | None = None) -
     report: dict[str, Any] = {"ready": False,
                               "comfyui_url": url, "comfyui_url_source": source,
                               "comfyui_auth": _auth_state(url),
-                              "data_dir": str(cfg.data_dir)}
+                              "data_dir": str(cfg.data_dir),
+                              "keys": {name: keys_mod.source(cfg.data_dir, name) or "none"
+                                       for name in keys_mod.SERVICES}}
     models_root = _comfyui_models_dir()
     if models_root is not None and _shares_disk():
         # Where install_file and install_package write, and how arthouse knows.
@@ -3270,7 +3276,7 @@ def _install_unavailable() -> str | None:
 
 @mcp.tool()
 async def install_file(url: str, kind: str = "lora", name: str | None = None,
-                       package: str | None = None) -> str:
+                       package: str | None = None, ctx: Context | None = None) -> str:
     """Download a model file by link into ComfyUI's folder for one library kind.
 
     Only for a link the user gave and asked to install, or picked from a list you
@@ -3281,7 +3287,8 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
     model), the download must have the default model's weight layout, or it is
     discarded; a model of another family is refused. Accepts https links to a
     `.safetensors` file on huggingface.co, civitai.com or civitai.red; never replaces an existing
-    file. Access tokens come from arthouse's environment, never from chat. Afterwards
+    file. A download that needs the person's Civitai or Hugging Face key asks them for
+    it on arthouse's key page, never in chat. Afterwards
     `list_library` shows the file. When this refuses because arthouse cannot install
     here, never download the file another way: tell the person and stop.
 
@@ -3342,11 +3349,21 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
             f"the page of this file says it is for {pages.clean(str(page.get('base_model')), 60)}, "
             f"not for the model of {pkg.name}. It would not work here.")},
             ensure_ascii=False, indent=2)
+    def download() -> install_mod.Installed:
+        return install_mod.install(
+            url, folder, name=name, max_bytes=(entry.max_mb or cfg.install_max_mb) * 2**20,
+            reference=reference, lora_of=lora_of, extensions=entry.extensions(),
+            scratch=cfg.scratch_dir)
+
     try:
-        done = await asyncio.to_thread(
-            install_mod.install, url, folder, name=name,
-            max_bytes=(entry.max_mb or cfg.install_max_mb) * 2**20, reference=reference,
-            lora_of=lora_of, extensions=entry.extensions(), scratch=cfg.scratch_dir)
+        try:
+            done = await asyncio.to_thread(download)
+        except install_mod.KeyNeeded as exc:
+            asked = await _ask_key(ctx, exc.service, f"Downloading this file {exc}")
+            if asked["status"] != "saved":
+                return json.dumps({"status": "refused", "error": str(exc), "key": asked},
+                                  ensure_ascii=False, indent=2)
+            done = await asyncio.to_thread(download)
     except install_mod.InstallError as exc:
         return json.dumps({"status": "refused", "error": str(exc)}, ensure_ascii=False, indent=2)
     except Exception as exc:  # network errors and the like
@@ -3571,7 +3588,8 @@ INSTALL_HEADROOM = 2 << 30
 
 async def _install(key: str, title: str, models: list[dict[str, Any]],
                    wanted: list[dict[str, Any]], confirm: bool,
-                   license: str | None = None, remember: str | None = None) -> str:
+                   license: str | None = None, remember: str | None = None,
+                   ctx: Context | None = None) -> str:
     """Describe an install, or start it as a job once the person agreed. `remember` is
     the package to keep on the list of what the chat installed (see arthouse.storage)."""
     def answer(body: dict[str, Any]) -> str:
@@ -3598,16 +3616,31 @@ async def _install(key: str, title: str, models: list[dict[str, Any]],
         for node in wanted:
             node.setdefault("cannot", "ComfyUI's custom_nodes folder is not beside its models "
                             "folder, so arthouse cannot put a custom node there")
-    for model in models:
-        if "cannot" in model:
-            continue
+    async def measure(model: dict[str, Any]) -> str | None:
+        """Ask the host the file's size; the service whose key it lacks, if that is why
+        it refused."""
         try:
             size = await asyncio.to_thread(install_mod.size_of, model["url"])
             model["size_mb"] = round(size / 2**20)
+        except install_mod.KeyNeeded as exc:
+            model["cannot"] = str(exc)
+            return exc.service
         except install_mod.InstallError as exc:
             model["cannot"] = str(exc)
         except Exception as exc:  # network errors and the like
             model["cannot"] = f"the host could not be asked ({type(exc).__name__})"
+        return None
+
+    lacking_key = {m["url"]: service for m in models if "cannot" not in m
+                   and (service := await measure(m)) and not m.get("optional")}
+    asked_keys: dict[str, dict[str, Any]] = {}
+    for service in dict.fromkeys(lacking_key.values()):
+        asked_keys[service] = await _ask_key(ctx, service, f"Installing the {title}")
+        if asked_keys[service]["status"] == "saved":
+            for model in models:
+                if lacking_key.get(model["url"]) == service:
+                    model.pop("cannot", None)
+                    await measure(model)
     # An optional file that cannot be had does not hold back the rest: it is skipped.
     skipped = [m for m in models if "cannot" in m and m.get("optional")]
     models = [m for m in models if m not in skipped]
@@ -3632,6 +3665,9 @@ async def _install(key: str, title: str, models: list[dict[str, Any]],
         body["license"] = license
     if wanted:
         body["restart"] = nodes_mod.restart_way(settings().comfyui_restart, await _has_manager())
+    unsaved = [a for a in asked_keys.values() if a["status"] != "saved"]
+    if unsaved:
+        body["key"] = unsaved[0]
     if refused:
         return answer({"status": "refused", **body, "error": "Some of this cannot be "
                        "installed from here; each says why under `cannot`."})
@@ -3655,8 +3691,40 @@ async def _install(key: str, title: str, models: list[dict[str, Any]],
                    "under `installing`."})
 
 
+async def _ask_key(ctx: Context | None, service: str, why: str) -> dict[str, Any]:
+    """Ask the person for a service's key once (arthouse.keys.ask): on the key page of
+    this computer, or, where arthouse runs on a server, which secret to set."""
+    return await keys_mod.ask(ctx, settings().data_dir, service, why.rstrip(".") + ".",
+                              local=settings().transport == "stdio")
+
+
 @mcp.tool()
-async def install_package(package: str, confirm: bool = False) -> str:
+async def manage_keys(service: str, ctx: Context | None = None) -> str:
+    """Open the page where the person gives arthouse their Civitai or Hugging Face key,
+    or changes or removes it. Use it when they ask to set, change or remove a key, and
+    offer it when a Civitai model they name cannot be found or read and no Civitai key
+    is set (`keys` in `check_environment`): a mature model is hidden from a search without
+    one. Downloads that need a key already ask for it by themselves. Never ask for a key
+    in the chat, and never accept one there.
+
+    Args:
+        service: `civitai` or `huggingface`.
+    """
+    if service not in keys_mod.SERVICES:
+        return _fail(ValueError("service must be civitai or huggingface"))[0]
+    title = keys_mod.SERVICES[service].title
+    where = keys_mod.source(settings().data_dir, service)
+    why = {"environment": f"A {title} key is set in arthouse's environment, and the page "
+           "can save another to use when that is unset.",
+           "saved": f"A {title} key is saved; the page changes or removes it.",
+           None: f"arthouse has no {title} key yet."}[where]
+    asked = await _ask_key(ctx, service, why)
+    return json.dumps(asked, ensure_ascii=False, indent=2)
+
+
+@mcp.tool()
+async def install_package(package: str, confirm: bool = False,
+                          ctx: Context | None = None) -> str:
     """Install a package arthouse knows and ComfyUI lacks, a model or an extra: its model files and
     the custom nodes it needs, from the package's own list.
 
@@ -3680,7 +3748,7 @@ async def install_package(package: str, confirm: bool = False) -> str:
     if addon is not None:
         return await _install(f"addon:{package}", f"add-on {package}", _missing_models(addon),
                               _missing_nodes(addon), confirm, license=addon.get("license"),
-                              remember=package)
+                              remember=package, ctx=ctx)
     pkg = packages().get(package)
     if pkg is None:
         known = sorted([*packages(), *_addons()])
@@ -3694,7 +3762,7 @@ async def install_package(package: str, confirm: bool = False) -> str:
     shared = any(item["url"] in brings for item in models + wanted)
     return await _install(f"package:{pkg.name}", f"package {pkg.name}", models, wanted,
                           confirm, license=detectors.get("license") if shared else None,
-                          remember=pkg.name)
+                          remember=pkg.name, ctx=ctx)
 
 
 def _storage_report(models_root: Path | None) -> dict[str, Any]:

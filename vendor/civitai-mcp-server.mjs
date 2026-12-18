@@ -29472,7 +29472,7 @@ var require_dist = __commonJS({
 
 // dist/index.js
 var import_express = __toESM(require_express2(), 1);
-import { readFileSync, realpathSync } from "node:fs";
+import { readFileSync as readFileSync2, realpathSync } from "node:fs";
 import { dirname, resolve as resolvePath } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -36927,6 +36927,9 @@ var StdioServerTransport = class {
   }
 };
 
+// dist/config.js
+import { readFileSync } from "node:fs";
+
 // node_modules/.pnpm/zod@3.25.76/node_modules/zod/v3/external.js
 var external_exports = {};
 __export(external_exports, {
@@ -40986,6 +40989,12 @@ var ConfigSchema = external_exports.object({
    */
   webUrl: external_exports.string().url().optional().transform((u) => u ? u.replace(/\/+$/, "") : u),
   apiKey: external_exports.string().min(1).optional(),
+  /**
+   * A file that holds the key, read again on every request, for a server on the
+   * user's own machine (stdio). Used when CIVITAI_API_KEY is unset, so a key the
+   * user saves later takes effect without restarting the server. Ignored over HTTP.
+   */
+  apiKeyFile: external_exports.string().min(1).optional(),
   transport: TransportEnum.default("http"),
   port: external_exports.coerce.number().int().positive().default(3100),
   userId: external_exports.coerce.number().int().positive().optional(),
@@ -41046,11 +41055,22 @@ function keyFromEnv(value) {
   const key = value?.trim();
   return !key || /^\$\{[^}]*\}$/.test(key) ? void 0 : key;
 }
+function keyFromFile(config2) {
+  if (config2.transport !== "stdio" || !config2.apiKeyFile)
+    return void 0;
+  try {
+    const first2 = readFileSync(config2.apiKeyFile, "utf8").split(/\r?\n/, 1)[0];
+    return keyFromEnv(first2);
+  } catch {
+    return void 0;
+  }
+}
 function parseConfig(env) {
   return withWebUrl(ConfigSchema.parse({
     apiUrl: env.CIVITAI_API_URL,
     webUrl: env.CIVITAI_WEB_URL,
     apiKey: keyFromEnv(env.CIVITAI_API_KEY),
+    apiKeyFile: keyFromEnv(env.CIVITAI_API_KEY_FILE),
     transport: env.MCP_TRANSPORT,
     port: env.PORT,
     userId: env.CIVITAI_USER_ID,
@@ -45138,8 +45158,8 @@ var AuthContext = class {
   cachedSelfId;
   constructor(config2, requestKey, regionHeaders = {}) {
     this.apiUrl = config2.apiUrl;
-    this.apiKey = requestKey ?? config2.apiKey;
-    this.keyIsCaller = !!requestKey || config2.transport === "stdio" && !!config2.apiKey;
+    this.apiKey = requestKey ?? config2.apiKey ?? keyFromFile(config2);
+    this.keyIsCaller = !!requestKey || config2.transport === "stdio" && !!this.apiKey;
     this.regionHeaders = config2.forwardUserBrowsingLevel ? regionHeaders : {};
     this.localUser = config2.localUserBrowsingLevel;
     this.configUserId = config2.userId;
@@ -45163,7 +45183,7 @@ var AuthContext = class {
   /** Throw a clear error if no key is available (for auth-required tools). */
   requireKey() {
     if (!this.apiKey) {
-      throw new Error("No API key available. Set CIVITAI_API_KEY in the environment, or send an Authorization: Bearer <key> header with the MCP request.");
+      throw new Error("No API key available. Set CIVITAI_API_KEY (or CIVITAI_API_KEY_FILE) in the environment, or send an Authorization: Bearer <key> header with the MCP request.");
     }
     return this.apiKey;
   }
@@ -49406,7 +49426,7 @@ function loadCliScript() {
   ];
   for (const path of candidates) {
     try {
-      return readFileSync(path, "utf8");
+      return readFileSync2(path, "utf8");
     } catch {
     }
   }

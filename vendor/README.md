@@ -8,8 +8,8 @@ The Civitai MCP server, as one file that `node` runs (Node 20 or newer). The plu
 starts it for the `civitai` server in `.mcp.json` and `mcp.json`, and the chat image
 runs the same file.
 
-- Source: https://github.com/tcpassos/civitai-mcp-server, tag `v0.2.0-easel.3`
-  (commit `9615da1`). A fork of https://github.com/civitai/civitai-mcp-server at
+- Source: https://github.com/tcpassos/civitai-mcp-server, commit `53badb0` (branch
+  `claude/project-thread-ss05gy`, on top of tag `v0.2.0-easel.3`). A fork of https://github.com/civitai/civitai-mcp-server at
   `2f2bd74`, Apache-2.0: see `civitai-mcp-server.LICENSE`.
 - What the fork changes:
   - `LOCAL_USER_BROWSING_LEVEL`: on the user's own machine, searches follow the
@@ -25,6 +25,9 @@ runs the same file.
     server used to stop at startup on it.
   - The server starts when its file is reached through a symbolic link. It used to
     exit at once, with no message.
+  - `CIVITAI_API_KEY_FILE` (stdio only): a file holding the key, read on every request
+    when `CIVITAI_API_KEY` is unset. arthouse points it at the key the person saved on
+    its key page, so a key saved later reaches the searches without a restart.
 
 To build it again, from a checkout of that tag:
 

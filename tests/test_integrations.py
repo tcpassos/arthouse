@@ -60,7 +60,11 @@ def test_the_civitai_server_is_the_build_in_vendor_and_only_reads(servers, root)
     assert env["CIVITAI_BROWSE_ONLY"] == "true"
     cfg = json.loads((PROJECT_ROOT / "skills" / "civitai" / "integration.json")
                      .read_text(encoding="utf-8"))
-    assert env.keys() == EDITOR_SERVERS["civitai"]["env"].keys() == SERVERS["civitai"]["env"].keys()
+    # The key the person saved on arthouse's key page, in arthouse's data folder. Cursor
+    # names no data folder for a plugin, and takes the key as a plugin variable instead.
+    claude_env = dict(SERVERS["civitai"]["env"])
+    assert claude_env.pop("CIVITAI_API_KEY_FILE") == "${CLAUDE_PLUGIN_DATA}/keys/civitai.key"
+    assert EDITOR_SERVERS["civitai"]["env"].keys() == claude_env.keys()
     assert len(cfg["tools"]) == 7
 
 
