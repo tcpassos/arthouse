@@ -228,7 +228,6 @@ def view() -> dict[str, Any]:
                           "things and styles.",
               mime_type=mcp_media.RESOURCE_MIME)
 def elements_html() -> str:
-    srv.page_fetched()
     from arthouse import i18n
     return i18n.page("elements.html", "elements")
 
@@ -382,9 +381,11 @@ def elements_studio(name: str | None = None, kind: str | None = None,
             out["draft"] = draft
     except ElementError as exc:
         return _told({"status": "error", "error": str(exc)}, error=True)
-    if srv._shows_pages(ctx):
+    if srv._offers_pages(ctx):
         out["next"] = ("The Elements page is on screen. Say so in one sentence: the user "
-                       "edits there and saves with its button; nothing is kept before that.")
+                       "edits there and saves with its button; nothing is kept before that."
+                       + srv._unless_seen(ctx, srv.ELEMENTS, "use the `elements` tool to add or change "
+                                               "the entry with them instead."))
     else:
         out["next"] = ("This chat shows no pages. Use the `elements` tool to add or change "
                        "the entry with the user instead.")
@@ -403,7 +404,8 @@ async def elements_page(action: str, id: str | None = None, seen: int | None = N
                         text: str | None = None, draft: dict[str, Any] | None = None,
                         generation_id: str | None = None, try_id: int | None = None,
                         keep: bool = False,
-                        angle: dict[str, Any] | None = None) -> CallToolResult:
+                        angle: dict[str, Any] | None = None,
+                        ctx: Context | None = None) -> CallToolResult:
     """For the Elements page, not for the assistant. `save` creates (no `id`) or changes
     an entry: `fields` among name, kind, traits, look; `variants` by key, each
     {name?, look?, picture?} or null to delete it; `picture` {generation_id, rect?}
@@ -422,6 +424,7 @@ async def elements_page(action: str, id: str | None = None, seen: int | None = N
     `angle` makes two pictures of a place's view `variant` from its main picture: with
     `angle` {turn, height, distance, part} it creates the view, named `text`, and with
     none it makes the view again as it was made."""
+    srv.page_ran(ctx, srv.ELEMENTS)
     data_dir = _cfg().data_dir
     try:
         if action == "save":

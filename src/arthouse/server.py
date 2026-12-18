@@ -21,6 +21,7 @@ import re
 import sys
 import threading
 import time
+import weakref
 from pathlib import Path
 from collections.abc import Callable
 from typing import Annotated, Any, Literal
@@ -1071,7 +1072,7 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
                                    timeout=cfg.render_wait, **_tagging(pkg))
     except (ComfyError, PackageError, RenderInputError, ValueError, OSError) as exc:
         return _fail(exc)
-    return _report(gen, show=_shows_pages(ctx))
+    return _report(gen, show=_offers_pages(ctx))
 
 
 async def _start(client: ComfyClient, pkg: ModelPackage, generations_dir: Path,
@@ -1907,7 +1908,7 @@ async def run_workflow(workflow: str | None = None,
     first = verdict.total <= verdict.seconds + 1e-9
     line = None if verdict.asks or not first else \
         _draft_line(pkg, name, values, inputs, preferred)
-    return await _workflow_report(gen, first=True, player=_shows_pages(ctx),
+    return await _workflow_report(gen, first=True, player=_offers_pages(ctx),
                                   extra={"draft": line} if line else None)
 
 
@@ -1929,13 +1930,13 @@ async def get_generation(generation_id: str, ctx: Context | None = None) -> list
             gen = await _finish_workflow_noting(
                 _client_of(gen), gen, cfg.generations_dir, cfg.images_dir,
                 timeout=cfg.render_wait, op=pkg.workflows().get(gen.workflow) if pkg else None)
-            return await _workflow_report(gen, with_inputs=True, player=_shows_pages(ctx))
+            return await _workflow_report(gen, with_inputs=True, player=_offers_pages(ctx))
         gen = await _finish_noting(_client(), gen, cfg.generations_dir, cfg.images_dir,
                                    timeout=cfg.render_wait,
                                    **_tagging(packages().get(gen.model)))
     except ComfyError as exc:
         return _fail(exc)
-    pages = collecting and _shows_pages(ctx)
+    pages = collecting and _offers_pages(ctx)
     return _report(gen, with_inputs=True, compare=pages, show=pages)
 
 
@@ -4309,54 +4310,105 @@ PLAYER_URI = "ui://arthouse/player"
                           "images, or shows them, in the conversation.",
               mime_type=mcp_media.RESOURCE_MIME)
 def player_page() -> str:
-    page_fetched()
     return mcp_media.page()
 
 
-#: Chat programs that say they show pages and do not, as their `clientInfo.name` reads
-#: (lower case). Cursor announces MCP Apps and never asks for the page (3.34, 12/2026):
-#: its "Cursor" agent window and its "cursor-vscode" editor alike. Its version is not in
-#: the protocol, so it is taken at its word again only once it asks for a page.
-SAYS_BUT_SHOWS_NO_PAGES = frozenset({"cursor", "cursor-vscode"})
-_page_fetched = False
+#: The kinds of arthouse's pages, each its own program: one that runs in a chat says
+#: nothing of another (Cursor's editor window draws them all but hands a page no `_meta`,
+#: so the canvas, which also reads its text, works there and the media pages do not).
+MEDIA, CANVAS, TIMELINE, ELEMENTS = "media", "canvas", "timeline", "elements"
+
+#: Where each kind of page ran: it asked arthouse for something of its own (an app-only
+#: tool, or data only that page reads, never its HTML). A chat program that says it
+#: shows pages and fetches a page's HTML without showing it, or shows it without the tool
+#: result it needs, never does that. Kept per MCP connection, by the parameters it opened
+#: with (over stdio that is every chat of the host, over HTTP each session): one
+#: connection's pages say nothing about another's. A client of the stateless protocol
+#: has no connection to keep it by, and its results keep the text way. By `id` of what
+#: `_session` returns, with a weak reference that drops the entry with it.
+_pages_ran: dict[int, tuple[weakref.ref[Any], set[str]]] = {}
 
 
-def page_fetched() -> None:
-    """A chat program asked for one of arthouse's pages: it does show them."""
-    global _page_fetched
-    _page_fetched = True
-
-
-def _client_name(ctx: Context) -> str:
-    """The chat program's own name for itself (`clientInfo.name`), lower case; "" when
-    it gave none."""
-    try:
-        request = ctx.request_context
-    except (LookupError, ValueError, AttributeError):
-        return ""
-    for holder in (getattr(request, "connection", None), getattr(request, "session", None)):
-        params = getattr(holder, "client_params", None)
-        info = getattr(params, "client_info", None)
-        if info is not None:
-            return str(getattr(info, "name", "") or "").strip().lower()
-    return ""
-
-
-def _shows_pages(ctx: Context | None) -> bool:
-    """Whether the chat program that sent this request shows MCP App pages.
-    ARTHOUSE_PAGES=on or off overrides what it says (for every client of this process)."""
+def _session(ctx: Context | None) -> Any:
+    """What stands for the connection a request came from: the parameters it was opened
+    with (one object for as long as it lasts), or None."""
     if ctx is None:
-        return False
+        return None
+    try:
+        return ctx.session.client_params
+    except (LookupError, ValueError, AttributeError):
+        return None
+
+
+def page_ran(ctx: Context | None, kind: str) -> None:
+    """A page of this `kind` asked for something on this connection: it runs here."""
+    session = _session(ctx)
+    if session is None:
+        return
+    key = id(session)
+    entry = _pages_ran.get(key)
+    if entry is not None and entry[0]() is session:
+        entry[1].add(kind)
+        return
+
+    def gone(ref: weakref.ref[Any]) -> None:
+        if (_pages_ran.get(key) or (None,))[0] is ref:
+            _pages_ran.pop(key, None)
+
+    try:
+        _pages_ran[key] = (weakref.ref(session, gone), {kind})
+    except TypeError:  # one that cannot be weakly referenced is not remembered
+        pass
+
+
+def _ran_in(session: Any, kind: str) -> bool:
+    entry = _pages_ran.get(id(session))
+    return entry is not None and entry[0]() is session and kind in entry[1]
+
+
+def _forced_pages() -> bool | None:
+    """ARTHOUSE_PAGES: True for on, False for off, None to go by the chat program."""
     forced = os.environ.get("ARTHOUSE_PAGES", "").strip().lower()
     if forced in ("off", "0", "false", "no"):
         return False
-    try:
-        says = client_supports_apps(ctx)
-    except (LookupError, ValueError, AttributeError):
-        says = False
     if forced in ("on", "1", "true", "yes"):
         return True
-    return says and (_page_fetched or _client_name(ctx) not in SAYS_BUT_SHOWS_NO_PAGES)
+    return None
+
+
+def _offers_pages(ctx: Context | None) -> bool:
+    """Whether to send this chat program arthouse's pages: it says it shows them (MCP
+    Apps), or ARTHOUSE_PAGES=on. The text of such a result still stands on its own
+    until a page is seen running (`_page_seen`)."""
+    if ctx is None:
+        return False
+    forced = _forced_pages()
+    if forced is not None:
+        return forced
+    try:
+        return client_supports_apps(ctx)
+    except (LookupError, ValueError, AttributeError):
+        return False
+
+
+def _page_seen(ctx: Context | None, kind: str) -> bool:
+    """Whether a page of this `kind` ran on this connection (or ARTHOUSE_PAGES=on). Only
+    then may a result count on the page alone: say it is on screen without the text
+    way, or take a choice only from its controls."""
+    if ctx is None:
+        return False
+    forced = _forced_pages()
+    if forced is not None:
+        return forced
+    session = _session(ctx)
+    return session is not None and _ran_in(session, kind) and _offers_pages(ctx)
+
+
+def _unless_seen(ctx: Context | None, kind: str, fallback: str) -> str:
+    """"" once a page of this `kind` ran here; else what to do when the person sees no
+    page, as a sentence to add to `next`."""
+    return "" if _page_seen(ctx, kind) else \
+        f" If the person says no page appeared, {fallback}"
 
 
 def _workflow_title(gen: Generation) -> str:
@@ -4403,7 +4455,7 @@ def play_video(generation_id: str, ctx: Context | None = None) -> CallToolResult
             "status": "no player", "generation_id": gen.id, "video_path": gen.images[0],
             "next": "arthouse has no public address here, so the chat cannot load the video. "
                     "Give the person the path to watch it."}))
-    if ctx is not None and not _shows_pages(ctx):
+    if ctx is not None and not _offers_pages(ctx):
         return told(json.dumps({
             "status": "no player", "generation_id": gen.id, "video_url": url,
             "video_path": gen.images[0],
@@ -4424,7 +4476,8 @@ def play_video(generation_id: str, ctx: Context | None = None) -> CallToolResult
     text, meta = mcp_media.tool_result(
         config, status="playing", generation_id=gen.id,
         next="The video is on screen with a player. Say so in a sentence; do not paste the "
-             "link. If the person says it does not load, call play_video again.")
+             "link. If the person says it does not load, call play_video again." +
+             _unless_seen(ctx, MEDIA, f"give them the link to watch it: {url}"))
     return CallToolResult(content=[TextContent(type="text", text=text)], meta=meta)
 
 
@@ -4512,7 +4565,7 @@ def compare_images(generation_ids: list[str], labels: list[str] | None = None,
     names = [str(label).strip()[:60] or fallback for label, fallback in
              zip(labels, _compare_labels(gens))] if labels else _compare_labels(gens)
     result = _result_of(gens)
-    if ctx is not None and not _shows_pages(ctx):
+    if ctx is not None and not _offers_pages(ctx):
         return told(json.dumps({
             "status": "no page", "images": _numbered(gens, names, links=True),
             "next": "This chat shows no pages. Give the person each image as a numbered "
@@ -4527,7 +4580,7 @@ def compare_images(generation_ids: list[str], labels: list[str] | None = None,
     subtitle = (pkg.title if pkg and pkg.title else next(iter(models))) if len(models) == 1 else None
     config = mcp_media.compare_config(pictures, title=(title or "").strip()[:200] or None,
                                       subtitle=subtitle)
-    numbered = _numbered(gens, names, links=False)
+    numbered = _numbered(gens, names, links=not _page_seen(ctx, MEDIA))
     by_path = any("image_path" in entry for entry in numbered.values())
     text, meta = mcp_media.tool_result(
         config, status="comparing", images=numbered,
@@ -4539,7 +4592,9 @@ def compare_images(generation_ids: list[str], labels: list[str] | None = None,
              " Do not paste links. " +
              ("Give the paths above too, numbered, in one short line each, as where the "
               "files are: some chats do not show the page." if by_path
-              else "If the person says the images do not load, call compare_images again."))
+              else "If the person says the images do not load, call compare_images again." +
+              _unless_seen(ctx, MEDIA, "give them each image_url above as a numbered "
+                                       "list after all.")))
     return CallToolResult(content=[TextContent(type="text", text=text)], meta=meta)
 
 
@@ -4739,7 +4794,8 @@ IMAGE_MOST_BYTES = 16 * 2**20
 @mcp.resource(IMAGE_URI, name="image", title="A finished image", mime_type="image/png",
               description="For the media page, not for the assistant: the file of a "
                           "finished image, where arthouse has no public address.")
-def image_bytes(generation_id: str) -> bytes:
+def image_bytes(generation_id: str, ctx: Context | None = None) -> bytes:
+    page_ran(ctx, MEDIA)
     try:
         gen = _done_generation(generation_id)
     except canvas.MaskError as exc:
@@ -4812,7 +4868,7 @@ def show_images(generation_ids: list[str], labels: list[str] | None = None,
         gens.append(gen)
     names = [str(label).strip()[:60] or None for label in labels] if labels else \
         [None] * len(gens) if len(gens) == 1 else _compare_labels(gens)
-    if ctx is not None and not _shows_pages(ctx):
+    if ctx is not None and not _offers_pages(ctx):
         return told(json.dumps({
             "status": "no page", "images": _numbered(gens, names, links=True),
             "next": "This chat shows no pages. Give the person each image as a numbered "
@@ -4827,7 +4883,7 @@ def show_images(generation_ids: list[str], labels: list[str] | None = None,
     config = mcp_media.gallery_config(pictures, title=(title or "").strip()[:200] or None,
                                       subtitle=subtitle)
     one = len(gens) == 1
-    numbered = _numbered(gens, names, links=False)
+    numbered = _numbered(gens, names, links=not _page_seen(ctx, MEDIA))
     by_path = any("image_path" in entry for entry in numbered.values())
     text, meta = mcp_media.tool_result(
         config, status="showing", images=numbered,
@@ -4840,7 +4896,9 @@ def show_images(generation_ids: list[str], labels: list[str] | None = None,
              (("Give the " + ("path above in one line" if one else
                               "paths above too, numbered, in one short line each") +
                ", as where the files are: some chats do not show the page.") if by_path else
-              "If the person says it does not load, call show_images again."))
+              "If the person says it does not load, call show_images again." +
+              _unless_seen(ctx, MEDIA, "give them the image_url above after all, "
+                                       "numbered when there are several.")))
     return CallToolResult(content=[TextContent(type="text", text=text)], meta=meta)
 
 
@@ -4902,7 +4960,7 @@ def make_board(generation_ids: list[str], labels: list[str] | None = None,
         width=board.width, height=board.height, images=[str(path)],
         notes=[f"made from: {', '.join(gen.id for gen in gens)}"])
     gen_mod.save_generation(cfg.generations_dir, gen)
-    summary, *preview = _report(gen, show=_shows_pages(ctx))
+    summary, *preview = _report(gen, show=_offers_pages(ctx))
     return CallToolResult(content=[
         TextContent(type="text", text=summary),
         *(ImageContent(type="image", mimeType="image/jpeg",
@@ -4918,7 +4976,6 @@ def make_board(generation_ids: list[str], labels: list[str] | None = None,
               description="A page to paint the area of an image to change, or to draw on.",
               mime_type=canvas.RESOURCE_MIME)
 def canvas_page() -> str:
-    page_fetched()
     return mcp_canvas.page()
 
 
@@ -4930,7 +4987,8 @@ STROKES_URI = "arthouse://strokes/{sheet_id}"
 @mcp.resource(STROKES_URI, name="strokes", title="Saved strokes", mime_type="text/plain",
               description="For the canvas page, not for the assistant: what was last "
                           "saved on a sheet.")
-def saved_strokes(sheet_id: str) -> str:
+def saved_strokes(sheet_id: str, ctx: Context | None = None) -> str:
+    page_ran(ctx, CANVAS)
     return canvas.kept_strokes(settings().data_dir, sheet_id)
 
 
@@ -4981,7 +5039,7 @@ def _done_generation(generation_id: str, *, editable: bool = False) -> Generatio
 
 @mcp.tool(meta={"ui": {"resourceUri": canvas.RESOURCE_URI},
                 "ui/resourceUri": canvas.RESOURCE_URI}, structured_output=False)
-def mark_area(generation_id: str) -> CallToolResult:
+def mark_area(generation_id: str, ctx: Context | None = None) -> CallToolResult:
     """Let the user paint the area of an earlier image that should change. Shows the
     image in the chat with a brush. Call it when only part of an image should change
     and that part cannot be found by its name: `edit` with `inpaint` and `area` finds
@@ -5011,13 +5069,17 @@ def mark_area(generation_id: str) -> CallToolResult:
         status="waiting", generation_id=gen.id,
         next="The image is on screen with a brush. Ask the user to paint the area "
              "and then say what to put there. When they have, call `edit` with "
-             "this generation_id and operation \"inpaint\".")
+             "this generation_id and operation \"inpaint\"." +
+             _unless_seen(ctx, CANVAS, "ask them to describe the part to change and what goes "
+                               "there, and call `edit` with operation \"inpaint\" and "
+                               "that `area`."))
     return CallToolResult(content=[TextContent(type="text", text=text)], meta=meta)
 
 
 @mcp.tool(meta={"ui": {"visibility": ["app"]}}, structured_output=False)
-def canvas_image(generation_id: str) -> list[Any] | CallToolResult:
+def canvas_image(generation_id: str, ctx: Context | None = None) -> list[Any] | CallToolResult:
     """For the mask canvas page, not for the assistant: the image to paint over."""
+    page_ran(ctx, CANVAS)
     try:
         gen = _done_generation(generation_id)
         data, width, height = canvas.canvas_jpeg(gen.images[0])
@@ -5028,9 +5090,10 @@ def canvas_image(generation_id: str) -> list[Any] | CallToolResult:
 
 
 @mcp.tool(meta={"ui": {"visibility": ["app"]}}, structured_output=False)
-def save_mask(generation_id: str, strokes: str) -> str:
+def save_mask(generation_id: str, strokes: str, ctx: Context | None = None) -> str:
     """For the mask canvas page, not for the assistant: store the painted area.
     `strokes` is what the user drew, as mcp-canvas writes it, in canvas pixels."""
+    page_ran(ctx, CANVAS)
     try:
         gen = _done_generation(generation_id)
         stored = canvas.save_mask(settings().data_dir, gen.id, gen.images[0], strokes)
@@ -5051,7 +5114,8 @@ _open_sketches: dict[str, tuple[str, str]] = {}
 
 @mcp.tool(meta={"ui": {"resourceUri": canvas.RESOURCE_URI},
                 "ui/resourceUri": canvas.RESOURCE_URI}, structured_output=False)
-async def sketch(size: str | None = None, package: str | None = None) -> CallToolResult:
+async def sketch(size: str | None = None, package: str | None = None,
+                 ctx: Context | None = None) -> CallToolResult:
     """Let the user draw what the next image should follow: a pose, a layout, the
     outline of a thing. Shows a blank sheet in the chat with a pen. Only for models
     whose guide has "Following an earlier image". Call it, wait for the user to say
@@ -5084,14 +5148,17 @@ async def sketch(size: str | None = None, package: str | None = None) -> CallToo
         status="waiting", sketch_id=sketch_id, size=size,
         next="A blank sheet is on screen with a pen. Ask the user to draw and to say "
              "what the drawing is. When they have, call `render` with this size and "
-             "`control: {\"generation_id\": \"<sketch_id>\"}`.")
+             "`control: {\"generation_id\": \"<sketch_id>\"}`." +
+             _unless_seen(ctx, CANVAS, "ask them for a drawing or picture as a link or file path "
+                               "and pass it to `import_image`."))
     return CallToolResult(content=[TextContent(type="text", text=text)], meta=meta)
 
 
 @mcp.tool(meta={"ui": {"visibility": ["app"]}}, structured_output=False)
-def save_sketch(sketch_id: str, strokes: str) -> str:
+def save_sketch(sketch_id: str, strokes: str, ctx: Context | None = None) -> str:
     """For the drawing page, not for the assistant: store what the user drew.
     `strokes` is as for `save_mask`."""
+    page_ran(ctx, CANVAS)
     cfg = settings()
     try:
         opened = _open_sketches.get(canvas.safe_id(sketch_id))
@@ -5214,7 +5281,7 @@ async def ask_for_image(package: str | None = None,
     it to `edit`.
     """
     cfg = settings()
-    if ctx is not None and not _shows_pages(ctx):
+    if ctx is not None and not _offers_pages(ctx):
         return _error_result(
             "this chat does not show pages, so the user cannot give a picture here",
             next="Ask the user for a link to the image, or for the full path of the file "
@@ -5238,7 +5305,10 @@ async def ask_for_image(package: str | None = None,
         config, status="waiting", generation_id=import_id,
         next="A page is on screen where the user chooses a picture. Ask them to choose, "
              "paste or drop it there and to say what they want done with it. When they "
-             "have, call `get_generation` with this id to see the picture.")
+             "have, call `get_generation` with this id to see the picture." +
+             _unless_seen(ctx, CANVAS, "ask them for a link to the image, or the full path of "
+                               "the file when arthouse runs on their computer, and pass "
+                               "it to `import_image`."))
     return CallToolResult(content=[TextContent(type="text", text=text)], meta=meta)
 
 
@@ -5337,9 +5407,10 @@ uploads = images.Uploads(_take_upload, 64 * 1024 * 1024)
 
 
 @mcp.tool(meta={"ui": {"visibility": ["app"]}}, structured_output=False)
-def save_picture(import_id: str, picture: dict[str, str]) -> str:
+def save_picture(import_id: str, picture: dict[str, str], ctx: Context | None = None) -> str:
     """For the picture page, not for the assistant: store the picture the user gave.
     `picture` is the file as mcp-canvas sends it: its MIME type and its bytes in base64."""
+    page_ran(ctx, CANVAS)
     try:
         data = base64.b64decode(picture.get("data", ""), validate=True)
         return json.dumps(_take_import(import_id, data))
@@ -5614,8 +5685,8 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
         if area is not None:
             areas_mod.clean(area)
         if operation == modelpkg.CUTOUT:
-            return _report(await _cutout(pkg, source, strength), compare=_shows_pages(ctx),
-                           show=_shows_pages(ctx))
+            return _report(await _cutout(pkg, source, strength), compare=_offers_pages(ctx),
+                           show=_offers_pages(ctx))
         if operation == "upscale" and strength is None and pkg.edit("upscale").upscaler:
             if instruction is not None or sides is not None:
                 raise RenderInputError("'instruction' and 'sides' are not for 'upscale'")
@@ -5625,7 +5696,7 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
                     "them out, or pass `strength` to also redraw the detail")
             return _report(await _upscale_plain(pkg, source, pkg.edit("upscale"), kept,
                                                 prompt, negative_prompt),
-                           compare=_shows_pages(ctx), show=_shows_pages(ctx))
+                           compare=_offers_pages(ctx), show=_offers_pages(ctx))
         if not (prompt or "").strip() and (source.operation == IMPORT or made_apart
                                            or not (source.prompt or "").strip()):
             raise RenderInputError(
@@ -5635,12 +5706,12 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
                 + " has no prompt: pass `prompt` with a full description of it as it "
                 "should be, written the way get_guide says")
         if operation == modelpkg.INSTRUCT:
-            return _report(compare=_shows_pages(ctx), show=_shows_pages(ctx), gen=await _instruct(pkg, source, instruction, prompt, negative_prompt, seed,
+            return _report(compare=_offers_pages(ctx), show=_offers_pages(ctx), gen=await _instruct(pkg, source, instruction, prompt, negative_prompt, seed,
                                            strength, merged, params or {}))
         if instruction is not None:
             raise RenderInputError(f"'instruction' is for the operation '{modelpkg.INSTRUCT}'")
         if operation == modelpkg.EXPAND:
-            return _report(compare=_shows_pages(ctx), show=_shows_pages(ctx), gen=await _expand(pkg, source, sides, prompt, negative_prompt, seed,
+            return _report(compare=_offers_pages(ctx), show=_offers_pages(ctx), gen=await _expand(pkg, source, sides, prompt, negative_prompt, seed,
                                          strength, merged))
         if sides is not None:
             raise RenderInputError(f"'sides' is for the operation '{modelpkg.EXPAND}'")
@@ -5694,7 +5765,7 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
                                    timeout=cfg.render_wait, **_tagging(pkg))
     except (ComfyError, PackageError, RenderInputError, canvas.MaskError, ValueError, OSError) as exc:
         return _fail(exc)
-    return _report(gen, compare=_shows_pages(ctx), show=_shows_pages(ctx))
+    return _report(gen, compare=_offers_pages(ctx), show=_offers_pages(ctx))
 
 
 #: An area larger than this share of the picture is not "a part": repainting it all

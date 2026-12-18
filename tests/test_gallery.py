@@ -38,7 +38,8 @@ async def test_one_image_as_bytes_and_read_back(comfy):  # noqa: F811
         assert base64.b64decode(contents.blob) == handle.read()
 
 
-async def test_a_grid_by_link_carries_thumbnails(comfy, public):  # noqa: F811
+async def test_a_grid_by_link_carries_thumbnails(comfy, public, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(server, "_page_seen", lambda ctx, kind: True)  # links only for the fallback
     ids = [_image(64, seed=n) for n in range(5)]
     result = server.show_images(ids, title="Hoje")
     config = result.meta["mcp-media"]

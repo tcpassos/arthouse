@@ -1173,9 +1173,8 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     as imagens iam para uma pasta chamada `${CLAUDE_PLUGIN_DATA}` dentro da instalação do
     Cursor. Agora um `${...}` não trocado é ignorado e, sem pasta, os dados vão para
     `<repo>/data` (se já existe) ou para a pasta do usuário (`%LOCALAPPDATA%\arthouse`);
-    `check_environment` aponta a pasta antiga. O Cursor anuncia MCP Apps e nunca pede a
-    página (`clientInfo` "Cursor" ou "cursor-vscode"): recebe links `file://` numerados, que
-    abrem a imagem no editor, até pedir uma página; `ARTHOUSE_PAGES` força. Sem
+    `check_environment` aponta a pasta antiga. (A lista de clientes por nome que havia
+    aqui para o Cursor saiu no item 74.) Sem
     `ARTHOUSE_COMFYUI_MODELS_DIR`, com o ComfyUI num endereço local, o arthouse pergunta as
     pastas ao ComfyUI (`/internal/folder_paths`) e só as usa se os arquivos listados estão
     neste disco; antes, a recusa ("instale na máquina do ComfyUI") levava o agente a baixar
@@ -1266,6 +1265,24 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     place. O comfyforge mostra os extras à parte dos modelos no /build e no Início
     rápido, com o que cada um acrescenta; em catálogo antigo, reconhece `video` e
     `angles` pelo nome.
+74. **Páginas sem lista de clientes por nome** (18/12/2026). Testado no Cursor 3.35: a
+    janela de agentes nunca desenha MCP Apps (nem o exemplo oficial; a equipe do Cursor
+    confirmou no fórum), e a janela do editor desenha, mas entrega à página o resultado só
+    com `content`, sem `_meta` nem `structuredContent`: o tocador, a comparação e a galeria
+    (mcp-media) abrem vazios, e o canvas, que também lê o texto, funciona. Em vez de
+    reconhecer o Cursor pelo nome, o arthouse decide pelo que acontece: manda a página a
+    quem declara MCP Apps (`_offers_pages`) e só conta com ela depois que uma página
+    daquele tipo (`MEDIA`, `CANVAS`, `TIMELINE`, `ELEMENTS`) rodou naquela conexão
+    (`_page_seen`: uma ferramenta só de app ou um dado que só a página lê, nunca o HTML).
+    Até lá, cada `next` traz o caminho em texto ("se a pessoa disser que nenhuma página
+    apareceu...", com os links das imagens) e o sim em palavras continua valendo em
+    `improve_video` e no editor de cenas, como num chat sem páginas: onde o chat não manda
+    os ids das mensagens, esse sim não se distingue do da própria IA, risco que já existia
+    nesses chats. Por stdio a conexão é o host inteiro; um cliente do protocolo sem estado
+    nunca fica "visto". A página de mídia com endereço público não chama o arthouse, então
+    o tocador mantém o link de reserva. `ARTHOUSE_PAGES=on` confia no cliente (sem
+    reserva), `off` desliga as páginas. Sem relato ao Cursor e sem a página buscar a
+    configuração quando falta `_meta`, por decisão do Tiago.
 
 ## 6. O que falta
 

@@ -2,12 +2,14 @@
 `next` that sends a chat program showing MCP App pages there."""
 from __future__ import annotations
 
+import contextlib
 import json
 from pathlib import Path
 
 import pytest
 from mcp import Client
 from mcp.client.extension import advertise
+from mcp.shared.exceptions import MCPError
 
 from arthouse import server
 from tests import test_run_workflow as rw
@@ -45,7 +47,43 @@ async def test_a_finished_video_plays_with_its_numbers(comfy, monkeypatch, tmp_p
     assert (config["fps"], config["width"], config["height"]) == (16.0, 160, 96)
     assert "audio" not in config and config["filename"] == f"{out['generation_id']}.mp4"
     told = json.loads(result.content[0].text)
-    assert told["status"] == "playing" and "src" not in told and "pod.test" not in result.content[0].text
+    assert told["status"] == "playing" and "src" not in told
+    # Until a media page ran on this connection, the link is there for a person who sees
+    # no player.
+    assert "If the person says no page appeared" in told["next"] and "pod.test" in told["next"]
+
+
+async def test_the_player_counts_on_itself_once_a_media_page_ran(comfy, monkeypatch, tmp_path, public):  # noqa: F811
+    """Each kind of page proves only itself: a canvas that ran says nothing of the media
+    pages, which need the result's `_meta`. A client of the stateless protocol has no
+    connection to remember it by and keeps the way in words; ARTHOUSE_PAGES=on trusts."""
+    fallback = "If the person says no page appeared"
+    out = await _video(comfy, monkeypatch, tmp_path)
+    image = rw._media()
+
+    async def read(client, uri: str) -> None:
+        # The page asked: that counts, whether or not the test's stand-in file is a picture.
+        with contextlib.suppress(MCPError):
+            await client.read_resource(uri)
+
+    async def play(client) -> str:
+        return (await client.call_tool("play_video", {"generation_id": out["generation_id"]})
+                ).content[0].text
+
+    async with Client(server.mcp, extensions=[UI], mode="legacy") as client:
+        assert fallback in await play(client)
+        await client.read_resource(server.PLAYER_URI)
+        await read(client, f"arthouse://strokes/{image}")
+        assert fallback in await play(client)
+        await read(client, f"arthouse://image/{image}")
+        told = await play(client)
+        assert fallback not in told and "pod.test" not in told
+    async with Client(server.mcp, extensions=[UI]) as stateless:
+        await read(stateless, f"arthouse://image/{image}")
+        assert fallback in await play(stateless)
+    monkeypatch.setenv("ARTHOUSE_PAGES", "on")
+    async with Client(server.mcp, extensions=[UI]) as client:
+        assert fallback not in await play(client)
 
 
 async def test_without_a_public_address_there_is_no_player(comfy, monkeypatch, tmp_path):  # noqa: F811
