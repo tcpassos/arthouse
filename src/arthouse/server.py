@@ -33,7 +33,6 @@ from mcp.server.elicitation import AcceptedElicitation, CancelledElicitation, De
 from mcp.server.mcpserver.resolve import Elicit, Resolve
 from pydantic import Field, create_model
 from mcp.server.mcpserver import Context, Image, MCPServer
-from mcp.server.mcpserver.exceptions import ResourceError
 from mcp.types import CallToolResult, ImageContent, TextContent
 
 from arthouse import (
@@ -4298,8 +4297,8 @@ async def connect(url: str | None = None) -> str:
 # `play_video` opens a player inside the conversation, `compare_images` the same page
 # with two to four images side by side, and `show_images` with one image large or a
 # grid (mcp-media). The browser loads them from arthouse's own address, which the page's
-# resource names at startup; with none (arthouse on the user's computer), images come
-# as bytes the page reads from `arthouse://image/...`.
+# resource names at startup; with none (arthouse on the user's computer), the images
+# themselves go in the tool result (`full`), which every chat program shows.
 
 PLAYER_URI = "ui://arthouse/player"
 
@@ -4521,7 +4520,10 @@ def compare_images(generation_ids: list[str], labels: list[str] | None = None,
                     (_result_next(gens, result) if result is not None else
                      "Say in a line how they differ from what you saw, and ask which to "
                      "keep.")}, ensure_ascii=False))
-    pictures = _media_images(gens, names)
+    try:
+        pictures = _media_images(gens, names)
+    except _NoPicture as error:
+        return told(str(error), error=True)
     models = {gen.model for gen in gens}
     pkg = packages().get(next(iter(models))) if len(models) == 1 else None
     subtitle = (pkg.title if pkg and pkg.title else next(iter(models))) if len(models) == 1 else None
@@ -4634,53 +4636,41 @@ INLINE_TOTAL = 8_000_000
 
 
 def _media_images(gens: list[Generation], names: list[str | None]) -> list[dict[str, Any]]:
-    """The images for the media page. Where arthouse has no public address, the first
-    ones also carry the whole picture (`full`), as long as `INLINE_TOTAL` allows: the Code
-    tab of the Claude app lets the page neither read `arthouse://image/...` nor call
-    `media_image`, so only what comes in the result shows there whole."""
+    """The images for the media page. With a public address, by their links. Without
+    one (arthouse on the user's computer), the whole pictures go in the result, in
+    order, as long as `INLINE_TOTAL` allows: what a tool returns, every chat program
+    hands the page. The others go with their small copy, which the page shows reduced."""
     left = INLINE_TOTAL
     out = []
     for gen, name in zip(gens, names):
         full = None
         if left > 0 and not _image_url(gen.images[0]):
-            full = _inline_full(gen)
+            full = _full_picture(gen)
             if full is not None and len(full) > left:
-                full, left = None, 0  # in order: the rest come by resource or tool
+                full, left = None, 0  # in order: the rest go small
             elif full is not None:
                 left -= len(full)
         out.append(_media_image(gen, name, full))
     return out
 
 
-def _inline_full(gen: Generation) -> str | None:
-    """The whole picture of `gen` as a `data:` URL for `full`: a WebP at its own size
-    (or the file itself when that is a smaller JPEG or WebP). None when it cannot be
-    made: the page then tries the resource and the tool."""
-    try:
-        data, kind = _page_image(_shown_image_path(gen.id), inline=True)
-        return mcp_media.full_url(data, kind) if data else None
-    except _NoImage as exc:
-        logger.warning("not sending the whole picture of %s: %s", gen.id, exc)
-    except Exception:  # noqa: BLE001 - the whole picture is a convenience
-        logger.exception("could not send the whole picture of %s", gen.id)
-    return None
+class _NoPicture(ValueError):
+    """An image the media page cannot show at all: its file is gone or is no image."""
+
+
 
 
 def _media_image(gen: Generation, label: str | None, full: str | None = None) -> dict[str, Any]:
-    """An image for the media page: by its link, or, where arthouse has no public address
-    (on the user's computer), as bytes the page reads from `arthouse://image/...`, or
-    asks `media_image` for where the chat reads no such resource. A small
+    """An image for the media page: by its link, or the whole picture as `full`. A small
     copy goes along either way: a grid of pictures shows that, not the files."""
     size = _picture_size(gen)
     thumb = _thumb(gen.images[0])
     url = _image_url(gen.images[0])
+    if url is None and thumb is None and full is None:
+        raise _NoPicture(f"the image of generation '{gen.id}' cannot be read: "
+                         f"{gen.images[0]} is missing or is not an image")
     return mcp_media.compare_image(
-        url, label, resource=None if url else IMAGE_URI.format(generation_id=gen.id),
-        # Where the chat reads no resources but the page's own (the Code tab of the
-        # Claude app), the page asks this tool instead.
-        tool=None if url else "media_image",
-        tool_arguments=None if url else {"generation_id": gen.id},
-        thumb=thumb, full=full, meta=f"{size[0]} × {size[1]}" if size else None,
+        url, label, thumb=thumb, full=full, meta=f"{size[0]} × {size[1]}" if size else None,
         width=size[0] if size else None, height=size[1] if size else None,
         filename=Path(gen.images[0]).name, details=_read_details(gen))
 
@@ -4773,177 +4763,69 @@ def _thumb(path: str) -> str | None:
     return None
 
 
-#: A finished image as bytes, for the media page where arthouse has no public address.
-IMAGE_URI = "arthouse://image/{generation_id}"
-#: The largest image file sent so: the page shows at most about this much.
+#: The largest image file sent whole to the media page.
 IMAGE_MOST_BYTES = 16 * 2**20
+#: The most pixels an image is sent whole with: encoding more takes long, and it would
+#: not fit.
+IMAGE_MOST_PIXELS = 24_000_000
+#: A JPEG or WebP file up to this size goes as it is; anything else becomes a WebP at
+#: its own size (a PNG nearly always: a WebP of it is several times smaller).
+_FULL_FILE_MOST = 1_500_000
+_FULL_QUALITY = 90
+#: The WebP format's longest side.
+_WEBP_SIDE = 16383
+#: The last whole pictures made, by file, size and time: showing them again does not
+#: encode them again.
+_full_pictures: dict[tuple[str, int, int], str | None] = {}
+_FULL_KEPT, _FULL_KEPT_CHARACTERS = 30, 48 * 2**20
+_full_lock = threading.Lock()
 
 
-class _NoImage(Exception):
-    """A finished image the page cannot be given: why, in words for the page."""
+def _full_picture(gen: Generation) -> str | None:
+    """The whole picture of `gen` as a `data:` URL for the media page's `full`: the file
+    itself when it is a JPEG or WebP of `_FULL_FILE_MOST` or less, else a WebP at its own
+    size. None when it cannot be sent at its own size (outside the images folder, too
+    large, unreadable): the page then shows the small copy, reduced."""
+    from PIL import Image as PILImage, ImageOps
 
-
-#: The most pixels an image is opened with to show in the chat.
-IMAGE_MOST_PIXELS = 64_000_000
-
-
-def _shown_image_path(generation_id: str) -> Path:
-    """The file of a finished image, for a page to show: only one in arthouse's images
-    folder, of a generation that is done, and not past `IMAGE_MOST_BYTES`."""
-    try:
-        gen = _done_generation(generation_id)
-    except canvas.MaskError as exc:
-        raise _NoImage(str(exc)) from None
     root = settings().images_dir.resolve()
     path = Path(gen.images[0]).resolve()
-    if not path.is_relative_to(root) or not path.is_file():
-        raise _NoImage("the image is not in arthouse's images folder")
-    if path.stat().st_size > IMAGE_MOST_BYTES:
-        raise _NoImage("the image is too large to show in the chat; open the file")
-    return path
-
-
-@mcp.resource(IMAGE_URI, name="image", title="A finished image", mime_type="image/png",
-              description="For the media page, not for the assistant: the file of a "
-                          "finished image, where arthouse has no public address.")
-def image_bytes(generation_id: str) -> bytes:
     try:
-        path = _shown_image_path(generation_id)
-    except _NoImage as exc:
-        raise ResourceError(str(exc)) from None
-    from PIL import Image as PILImage
-
-    try:
+        if not path.is_relative_to(root) or not path.is_file():
+            return None
+        stat = path.stat()
+        if stat.st_size > IMAGE_MOST_BYTES:
+            return None
+        key = (str(path), stat.st_size, stat.st_mtime_ns)
+        with _full_lock:
+            if key in _full_pictures:
+                _full_pictures[key] = _full_pictures.pop(key)  # the most recent goes last
+                return _full_pictures[key]
+        kinds = {"JPEG": "image/jpeg", "WEBP": "image/webp"}
         with PILImage.open(path) as img:  # reads the header only
-            if img.format == "PNG":
-                return path.read_bytes()
-            # The resource says PNG: another kind of file is turned into one.
-            if img.width * img.height > IMAGE_MOST_PIXELS:
-                raise ResourceError("the image is too large to show in the chat; open the file")
-            buffer = io.BytesIO()
-            img.convert("RGBA" if "A" in img.getbands() else "RGB").save(buffer, format="PNG")
-    except ResourceError:
-        raise
-    except Exception as exc:  # any picture Pillow cannot turn into a PNG
-        raise ResourceError(f"the image could not be read: {exc}") from None
-    if buffer.tell() > IMAGE_MOST_BYTES:
-        raise ResourceError("the image is too large to show in the chat; open the file")
-    return buffer.getvalue()
-
-
-#: The file types sent to the page as they are, when small enough (the browser turns a
-#: JPEG by its EXIF orientation, as `_webp_that_fits` does).
-_PAGE_TYPES = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp", "GIF": "image/gif"}
-#: WebP qualities tried, in order, for a file too large to send as it is.
-_PAGE_QUALITIES = (92, 85, 75)
-#: The longest side WebP holds.
-_WEBP_SIDE = 16383
-#: The last few pictures made for the page, by file, size and time: going back to one
-#: does not encode it again.
-_page_images: dict[tuple[str, int, int, bool], tuple[bytes, str]] = {}
-_PAGE_IMAGES_KEPT = 30
-_PAGE_IMAGES_BYTES = 48 * 2**20
-_page_images_lock = threading.Lock()
-
-
-def _fits_tool_answer(data: bytes) -> bool:
-    return (len(data) + 2) // 3 * 4 <= mcp_media.TOOL_IMAGE_MOST
-
-
-#: For `full`: a JPEG or WebP file up to this size goes as it is, else a WebP is made
-#: (a PNG nearly always: a WebP of it is several times smaller).
-_INLINE_FILE_MOST = 1_500_000
-#: The WebP quality of `full`.
-_INLINE_QUALITY = 90
-
-
-def _page_image(path: Path, *, inline: bool = False) -> tuple[bytes, str]:
-    """The picture of `path` as the media page is sent it by `media_image`: the file
-    itself when it is a PNG, JPEG or WebP that fits in a tool answer; else a WebP at
-    the same size (a little smaller only for a picture so large and busy that no WebP
-    of it fits)."""
-    stat = path.stat()
-    key = (str(path), stat.st_size, stat.st_mtime_ns, inline)
-    with _page_images_lock:
-        if key in _page_images:
-            _page_images[key] = _page_images.pop(key)  # the most recent goes last
-            return _page_images[key]
-    from PIL import Image as PILImage
-
-    with PILImage.open(path) as img:  # reads the header only
-        kind = _PAGE_TYPES.get(img.format or "")
-        if img.width * img.height > IMAGE_MOST_PIXELS:
-            raise _NoImage("the image is too large to show in the chat; open the file")
-        if inline:
-            small = kind in ("image/jpeg", "image/webp") and stat.st_size <= _INLINE_FILE_MOST
-            if small:
-                data = path.read_bytes()
+            if img.width * img.height > IMAGE_MOST_PIXELS or max(img.size) > _WEBP_SIDE:
+                data, mime = None, ""
+            elif img.format in kinds and stat.st_size <= _FULL_FILE_MOST:
+                data, mime = path.read_bytes(), kinds[img.format]
             else:
-                # Only at its own size: a smaller copy is not sent as the whole picture.
-                data, kind = _webp_that_fits(img, qualities=(_INLINE_QUALITY,), shrink=False), "image/webp"
-        else:
-            data = path.read_bytes() if kind else b""
-            if not (kind and _fits_tool_answer(data)):
-                kind = "image/webp"
-                data = _webp_that_fits(img)
-    with _page_images_lock:
-        _page_images[key] = (data, kind)
-        while len(_page_images) > 1 and (len(_page_images) > _PAGE_IMAGES_KEPT or sum(
-                len(kept) for kept, _ in _page_images.values()) > _PAGE_IMAGES_BYTES):
-            _page_images.pop(next(iter(_page_images)))
-    return data, kind
-
-
-#: Past this many pixels a picture is sent smaller at once: encoding one so large several
-#: times takes longer than the page waits, and it would not fit at its own size.
-_PAGE_MOST_PIXELS = 24_000_000
-
-
-def _webp_that_fits(img: Any, qualities: tuple[int, ...] = _PAGE_QUALITIES, *,
-                    shrink: bool = True) -> bytes:
-    """A WebP of `img` that fits in a tool answer: at its own size if one of
-    `qualities` gets there, else smaller until the last of them does. With `shrink`
-    false, b"" where it would have to be smaller."""
-    from PIL import ImageOps
-
-    picture = ImageOps.exif_transpose(img)  # as the browser shows the file itself
-    picture = picture.convert("RGBA" if "A" in picture.getbands() or "transparency" in picture.info else "RGB")
-    pixels = picture.width * picture.height
-    scale = min(1.0, _WEBP_SIDE / max(picture.size), (_PAGE_MOST_PIXELS / pixels) ** 0.5)
-    if not shrink and scale < 1.0:
-        return b""
-    while True:
-        sized = picture if scale >= 1.0 else picture.resize(
-            (max(1, round(picture.width * scale)), max(1, round(picture.height * scale))))
-        for quality in qualities:
-            buffer = io.BytesIO()
-            sized.save(buffer, format="WEBP", quality=quality, method=4 if pixels <= 16_000_000 else 2)
-            if _fits_tool_answer(buffer.getvalue()):
-                return buffer.getvalue()
-            over = (buffer.tell() + 2) // 3 * 4 / mcp_media.TOOL_IMAGE_MOST
-            if over > 1.6:  # a lower quality will not save that much: make it smaller
-                break
-        if not shrink:
-            return b""
-        # Smaller, about as much as the last try was over, and no longer trying the
-        # higher qualities: they did not fit at the larger size.
-        scale *= min(0.9, (1 / over) ** 0.5 * 0.95)
-        qualities = qualities[-1:]
-        if scale * max(picture.size) < 64:
-            raise _NoImage("the image could not be made small enough to show")
-
-
-@mcp.tool(meta={"ui": {"visibility": ["app"]}}, structured_output=False)
-def media_image(generation_id: str) -> CallToolResult:
-    """Used by the image page only; not for the assistant."""
+                picture = ImageOps.exif_transpose(img)  # as the browser shows a JPEG file
+                picture = picture.convert("RGBA" if "A" in picture.getbands() or "transparency" in picture.info else "RGB")
+                buffer = io.BytesIO()
+                picture.save(buffer, format="WEBP", quality=_FULL_QUALITY, method=4)
+                data, mime = buffer.getvalue(), "image/webp"
+    except Exception:  # noqa: BLE001 - the whole picture is a convenience
+        logger.exception("could not send the whole picture of %s", gen.id)
+        return None
     try:
-        data, kind = _page_image(_shown_image_path(generation_id))
-    except _NoImage as exc:
-        return CallToolResult(is_error=True, content=[TextContent(type="text", text=str(exc))])
-    except Exception as exc:  # noqa: BLE001 - any picture Pillow cannot read
-        return CallToolResult(is_error=True, content=[TextContent(
-            type="text", text=f"the image could not be read: {exc}")])
-    return CallToolResult(content=[ImageContent(**mcp_media.image_block(data, kind))])
+        url = mcp_media.full_url(data, mime) if data is not None else None
+    except ValueError:  # larger than a `full` holds
+        url = None
+    with _full_lock:
+        _full_pictures[key] = url
+        while len(_full_pictures) > 1 and (len(_full_pictures) > _FULL_KEPT or sum(
+                len(kept or "") for kept in _full_pictures.values()) > _FULL_KEPT_CHARACTERS):
+            _full_pictures.pop(next(iter(_full_pictures)))
+    return url
 
 
 @mcp.tool(meta={"ui": {"resourceUri": PLAYER_URI}, "ui/resourceUri": PLAYER_URI},
@@ -4995,7 +4877,10 @@ def show_images(generation_ids: list[str], labels: list[str] | None = None,
                     "list item: its `link` exactly as given (it opens the image), else its "
                     "`image_url` or `image_path`."},
             ensure_ascii=False))
-    pictures = _media_images(gens, names)
+    try:
+        pictures = _media_images(gens, names)
+    except _NoPicture as error:
+        return told(str(error), error=True)
     models = {gen.model for gen in gens}
     pkg = packages().get(next(iter(models))) if len(models) == 1 else None
     subtitle = (pkg.title if pkg and pkg.title else next(iter(models))) if len(models) == 1 \
@@ -5187,7 +5072,10 @@ def mark_area(generation_id: str) -> CallToolResult:
         status="waiting", generation_id=gen.id,
         next="The image is on screen with a brush. Ask the user to paint the area "
              "and then say what to put there. When they have, call `edit` with "
-             "this generation_id and operation \"inpaint\".")
+             "this generation_id and operation \"inpaint\". If they say the page "
+             "could not save, do not open the brush again: call `edit` with `area` "
+             "named in words if get_guide says parts can be found, otherwise ask "
+             "them to describe the change for a redraw.")
     return CallToolResult(content=[TextContent(type="text", text=text)], meta=meta)
 
 
@@ -5948,7 +5836,7 @@ def _let_the_page_send(public_url: str) -> None:
 def _let_the_player_load(public_url: str) -> None:
     """Declare, on the player's resource, the one host it may load a video or an image
     from: arthouse's own public address. Without one, no video plays, and images reach
-    the page as bytes (`arthouse://image/...`), which need no host."""
+    the page inside the tool result, which needs no host."""
     if public_url:
         mcp._resource_manager._resources[PLAYER_URI].meta = mcp_media.resource_meta([public_url])
 

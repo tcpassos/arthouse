@@ -56,8 +56,8 @@ requires-dist = [
     { name = "av", specifier = ">=14" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "mcp", specifier = ">=2.0" },
-    { name = "mcp-canvas", url = "https://github.com/tcpassos/mcp-canvas/archive/7fb4c1fd77220310f46c203a39bfd7f33cfbe4f6.tar.gz", subdirectory = "python" },
-    { name = "mcp-media", url = "https://github.com/tcpassos/mcp-media/archive/337ad9263ae12a5fd18058e997280c8035462d43.tar.gz", subdirectory = "python" },
+    { name = "mcp-canvas", url = "https://github.com/tcpassos/mcp-canvas/archive/a01edab1a3d85b646988830987b8ad1a50bf2272.tar.gz", subdirectory = "python" },
+    { name = "mcp-media", url = "https://github.com/tcpassos/mcp-media/archive/b5a2d904308e9c56e596bcdcbf600e41f6fd0f12.tar.gz", subdirectory = "python" },
     { name = "pillow", specifier = ">=10.1" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.3" },
@@ -427,11 +427,11 @@ wheels = [
 [[package]]
 name = "mcp-canvas"
 version = "0.1.0"
-source = { url = "https://github.com/tcpassos/mcp-canvas/archive/7fb4c1fd77220310f46c203a39bfd7f33cfbe4f6.tar.gz", subdirectory = "python" }
+source = { url = "https://github.com/tcpassos/mcp-canvas/archive/a01edab1a3d85b646988830987b8ad1a50bf2272.tar.gz", subdirectory = "python" }
 dependencies = [
     { name = "pillow" },
 ]
-sdist = { hash = "sha256:049e6cc0c5893e4febd2ea7690802685e41495665175d166c2a17f9df30973fb" }
+sdist = { hash = "sha256:ef39fe368b73f563716feaf8dfd0738e34b40f78a924a318281cfc8226088d7e" }
 
 [package.metadata]
 requires-dist = [
@@ -444,8 +444,8 @@ provides-extras = ["test", "example"]
 [[package]]
 name = "mcp-media"
 version = "0.6.0"
-source = { url = "https://github.com/tcpassos/mcp-media/archive/337ad9263ae12a5fd18058e997280c8035462d43.tar.gz", subdirectory = "python" }
-sdist = { hash = "sha256:341c84eae9d028ef0ed00a24a071a2ae469da37d8b80be38d0f088a4b6c2fc3d" }
+source = { url = "https://github.com/tcpassos/mcp-media/archive/b5a2d904308e9c56e596bcdcbf600e41f6fd0f12.tar.gz", subdirectory = "python" }
+sdist = { hash = "sha256:fe53cc814d85411a508eee8c0fb0d84fd013f3b8f8f60efc93f1029cc801b633" }
 
 [package.metadata]
 requires-dist = [

@@ -117,14 +117,14 @@ async def test_what_cannot_be_compared_is_told(comfy, public):  # noqa: F811
     assert told["status"] == "running" and "get_generation" in told["next"]
 
 
-async def test_without_a_public_address_the_images_go_as_bytes(comfy):  # noqa: F811
+async def test_without_a_public_address_the_images_go_in_the_result(comfy):  # noqa: F811
     ids = [_image(), _image(seed=2)]
     result = server.compare_images(ids)
     told = json.loads(result.content[0].text)
     assert told["status"] == "comparing" and told["images"]["1"]["image_path"].endswith(".png")
     assert "paths above" in told["next"]
     first, second = result.meta["mcp-media"]["items"]
-    assert "src" not in first and first["resource"] == f"arthouse://image/{ids[0]}"
+    assert "src" not in first and first["full"].startswith("data:image/webp;base64,")
     assert second["thumb"].startswith("data:image/webp;base64,")
 
 

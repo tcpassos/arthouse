@@ -1267,23 +1267,16 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     rápido, com o que cada um acrescenta; em catálogo antigo, reconhece `video` e
     `angles` pelo nome.
 
-74. **Imagem inteira na aba Code do app do Claude** (18/12/2026). Ali o app só lê o
-    recurso `ui://` que uma ferramenta declara: `arthouse://image/{id}` volta
-    `read_failed` e a página ficava na miniatura de 320 px. Mas o app deixa a página
-    chamar ferramentas marcadas só do app (resposta até 4 MiB). Agora cada imagem sem
-    URL pública leva também `tool: media_image {generation_id}` (mcp-media 0.6.0): a
-    página tenta o recurso e, se o chat recusar, pede a ferramenta, e daí em diante vai
-    direto a ela. `media_image` manda o próprio arquivo quando cabe (PNG/JPEG/WebP até
-    cerca de 3 MB) e senão um WebP do mesmo tamanho (qualidade 92, 85, 75; só reduz se
-    nem assim couber). Sem endereço público, a página de Elementos também depende de
-    `resources/read` e não funciona na aba Code: conserto à parte (a resposta `view`
-    pode passar de 4 MiB). Testado no app do Tiago (18/12): a página NÃO pôde chamar
-    a ferramenta ("Couldn't run that from the widget here"): no app 19.39161 a chamada
-    de ferramenta pela página na aba Code depende de uma função que a Anthropic liga
-    por conta (quietOrchard), desligada na dele. Por isso as imagens também levam a
-    imagem inteira no próprio resultado (`full`, WebP no tamanho original, q90), até
-    `INLINE_TOTAL` (8 milhões de caracteres, uns 6 MB) por resultado, na ordem; as que
-    passarem disso ficam com recurso e ferramenta.
+74. **Imagem inteira sem endereço público vai no próprio resultado** (18/12/2026). Na
+    aba Code do app do Claude (19.39161) a página não lê `arthouse://image/{id}` (só o
+    `ui://` da página) e, na conta do Tiago, não pode chamar ferramentas (liberação
+    gradual da Anthropic). Ficou um caminho só, que todo cliente mostra: `show_images` e
+    `compare_images` põem a imagem inteira em `full` (mcp-media 0.6.0), WebP q90 no
+    tamanho original ou o próprio JPEG/WebP até 1,5 MB, na ordem, até `INLINE_TOTAL`
+    (8 milhões de caracteres, uns 6 MB) por resultado; as demais vão só com a miniatura
+    (aviso de cópia reduzida). O recurso `arthouse://image/{id}` saiu. A máscara e o
+    desenho na aba Code continuam sem salvar enquanto a página não puder chamar
+    ferramentas: lá, a área automática.
 
 ## 6. O que falta
 
