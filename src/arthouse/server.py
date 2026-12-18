@@ -57,6 +57,7 @@ from arthouse import (
 )
 from arthouse import asking
 from arthouse import install as install_mod
+from arthouse import storage as storage_mod
 from arthouse import nodes as nodes_mod
 from arthouse.modelpkg import ModelPackage, PackageError, ParamSpec, list_packages, load_package
 from arthouse.render import areas as areas_mod
@@ -1956,6 +1957,10 @@ async def check_environment(wait_seconds: int = 0, package: str | None = None) -
     `install_package` or `install_node` works, and for a while after. When no single model is
     meant (none or several installed, and no `package`), it reports each one under
     `packages` instead.
+    `storage` says where the models and the person's own files are kept, how full each
+    place is and what happens to it when the machine stops; answer "where are my files?"
+    from it. Its `missing` lists what the chat installed before and the models folder
+    no longer has.
 
     Args:
         wait_seconds: Keep checking for up to this many seconds (at most 90) until
@@ -1978,6 +1983,10 @@ async def check_environment(wait_seconds: int = 0, package: str | None = None) -
         report["comfyui_models_dir_source"] = (
             "ARTHOUSE_COMFYUI_MODELS_DIR" if cfg.comfyui_models_dir is not None
             else "asked the ComfyUI on this computer")
+    try:
+        report["storage"] = await asyncio.to_thread(_storage_report, models_root)
+    except Exception:  # where files are never stops the check
+        logger.exception("storage report failed")
     earlier = unreplaced_data_dir()
     if earlier is not None and earlier != cfg.data_dir:
         report["earlier_data_dir"] = str(earlier)
@@ -3345,6 +3354,8 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
     if done.civitai_version is not None or repo:
         sources.record(cfg.data_dir, entry.folder, done.name,
                        civitai_version=done.civitai_version, hf_repo=repo, size=done.size)
+    storage_mod.record_file(cfg.data_dir, kind=kind, folder=entry.folder, name=done.name,
+                            url=url.strip(), models=models_root)
     report: dict[str, Any] = {
         "status": "installed", "kind": kind, "folder": entry.folder, "param": entry.param,
         "file": done.name, "size_mb": round(done.size / 2**20, 1),
@@ -3559,8 +3570,9 @@ INSTALL_HEADROOM = 2 << 30
 
 async def _install(key: str, title: str, models: list[dict[str, Any]],
                    wanted: list[dict[str, Any]], confirm: bool,
-                   license: str | None = None) -> str:
-    """Describe an install, or start it as a job once the person agreed."""
+                   license: str | None = None, remember: str | None = None) -> str:
+    """Describe an install, or start it as a job once the person agreed. `remember` is
+    the package to keep on the list of what the chat installed (see arthouse.storage)."""
     def answer(body: dict[str, Any]) -> str:
         return json.dumps(body, ensure_ascii=False, indent=2)
 
@@ -3632,6 +3644,9 @@ async def _install(key: str, title: str, models: list[dict[str, Any]],
                        "call again with confirm=true."})
     job = jobs.start(key, title, _install_work(
         models, wanted, await _comfy_python(models_root) if wanted else None, models_root))
+    if remember:
+        await asyncio.to_thread(storage_mod.record_package, settings().data_dir, remember,
+                                models=models_root)
     return answer({**job.report(), **body, "next": "It runs in the background and can take "
                    "many minutes. Tell the person it started and stop there: do not call "
                    "`check_environment` again and again to wait for it. When they ask, or "
@@ -3663,7 +3678,8 @@ async def install_package(package: str, confirm: bool = False) -> str:
     addon = _addons().get(package)
     if addon is not None:
         return await _install(f"addon:{package}", f"add-on {package}", _missing_models(addon),
-                              _missing_nodes(addon), confirm, license=addon.get("license"))
+                              _missing_nodes(addon), confirm, license=addon.get("license"),
+                              remember=package)
     pkg = packages().get(package)
     if pkg is None:
         known = sorted([*packages(), *_addons()])
@@ -3676,7 +3692,37 @@ async def install_package(package: str, confirm: bool = False) -> str:
               | {n.get("url") for n in detectors.get("nodes", []) if isinstance(n, dict)})
     shared = any(item["url"] in brings for item in models + wanted)
     return await _install(f"package:{pkg.name}", f"package {pkg.name}", models, wanted,
-                          confirm, license=detectors.get("license") if shared else None)
+                          confirm, license=detectors.get("license") if shared else None,
+                          remember=pkg.name)
+
+
+def _storage_report(models_root: Path | None) -> dict[str, Any]:
+    """`check_environment`'s `storage`: where the models and the data are, and what the
+    chat installed before that the models folder no longer has."""
+    cfg = settings()
+    root = models_root if models_root is not None and _shares_disk() else None
+    missing: dict[str, list] = {"packages": [], "files": []}
+    # Only a models folder that is not the one the list was made for (the Global volume
+    # deleted, a new volume) is searched: a file the person removed is not offered back.
+    if root is not None and storage_mod.replaced(cfg.data_dir, root):
+        names, files = storage_mod.recorded(cfg.data_dir)
+        addons, known = _addons(), packages()
+        for name in names:
+            try:
+                config = (addons.get(name) if name in addons
+                          else _package_config(known[name]) if name in known else None)
+                gone = [m for m in _missing_models(config or {})
+                        if not m.get("optional") and "cannot" not in m]
+            except Exception:  # one broken package does not hide the rest
+                logger.exception("could not check package %s", name)
+                continue
+            if gone:
+                missing["packages"].append({"package": name, "files_missing": len(gone)})
+        for item in files:
+            if not _has_model_file(root, item["folder"], item["file"]):
+                missing["files"].append({"file": item["file"], "kind": item["kind"],
+                                         "link": item["url"]})
+    return storage_mod.report(root, cfg.data_dir, missing=missing)
 
 
 @mcp.tool()
