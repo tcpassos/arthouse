@@ -5566,8 +5566,8 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
         if not (prompt or "").strip() and (source.operation == IMPORT or made_apart
                                            or not (source.prompt or "").strip()):
             raise RenderInputError(
-                ("this image was brought in" if source.operation == IMPORT
-                 else "this image was made from another picture" if made_apart
+                ("this image was brought in and" if source.operation == IMPORT
+                 else "this image was made from another picture and" if made_apart
                  else "this image")
                 + " has no prompt: pass `prompt` with a full description of it as it "
                 "should be, written the way get_guide says")
