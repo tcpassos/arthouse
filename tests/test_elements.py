@@ -249,17 +249,17 @@ async def test_a_keyframe_still_rendering_is_put_on_its_block_later(world, monke
     fake.files += ["anima-role-ref-kv-v2.0.safetensors"]
     elements_server.elements("add", name="Mira", traits="green eyes", generation_id=source.id)
     scenes.save(cfg.data_dir, _scene(Block(id="a", kind="gen", start_plan="@Mira waves")))
-    real = server.render
+    real = server.render_prompt
 
     async def slow(*args, **kw):
         result = await real(*args, **kw)
         summary = json.loads(result[0])
         gen = gen_mod.load_generation(cfg.generations_dir, summary["generation_id"])
         return [json.dumps({**summary, "status": "running"}), *result[1:]] if gen else result
-    monkeypatch.setattr(server, "render", slow)
+    monkeypatch.setattr(server, "render_prompt", slow)
     first = _told(await elements_server.scene_keyframe("scene-test-0001"))
     assert first["made"][0]["status"] == "running" and "still rendering" in first["next"]
-    monkeypatch.setattr(server, "render", real)
+    monkeypatch.setattr(server, "render_prompt", real)
     second = _told(await elements_server.scene_keyframe("scene-test-0001"))
     assert second["made"][0]["status"] == "done"
     block = scenes.load(cfg.data_dir, "scene-test-0001").blocks[0]

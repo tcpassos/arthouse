@@ -140,6 +140,8 @@ def _civitai_record(version: dict, model: dict | None) -> dict[str, Any]:
         "model": str(_mapping(version.get("model")).get("name") or model.get("name") or ""),
         "type": str(_mapping(version.get("model")).get("type") or model.get("type") or ""),
         "base_model": str(version.get("baseModel") or ""),
+        # The model's tags, its category among them ("character", "style", "clothing").
+        "tags": [t for t in model.get("tags") or [] if isinstance(t, str)],
         "trained_words": [w for w in version.get("trainedWords") or [] if isinstance(w, str)],
         "text": "\n".join(filter(None, (_text(version.get("description")),
                                         _text(model.get("description")))))[:TEXT_MAX],
@@ -264,8 +266,10 @@ def read(data_dir: Path, key: str, *,
 def _read_one(data_dir: Path, key: str, *,
               transport: httpx.BaseTransport | None = None) -> dict | None:
     found = kept(data_dir, key)
-    # A Civitai page kept before arthouse looked for its origin is read once more.
-    if found is not None and (found.get("source") != "civitai" or "origin" in found):
+    # A Civitai page kept before arthouse looked for its origin or kept its tags is read
+    # once more.
+    if found is not None and (found.get("source") != "civitai"
+                              or ("origin" in found and "tags" in found)):
         return found
     with _lock:
         if time.monotonic() - _missing.get(key, -MISSING_FOR) < MISSING_FOR:

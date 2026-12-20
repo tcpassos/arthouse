@@ -17,6 +17,7 @@ This module is pure: it knows nothing of ComfyUI or of scenes.
 """
 from __future__ import annotations
 
+import difflib
 import hashlib
 import json
 import logging
@@ -52,6 +53,9 @@ _rooted: set[Path] = set()
 _retry: dict[Path, float] = {}
 #: Seconds before an entry that could not be moved from `cast/` is tried again.
 RETRY_SECONDS = 30.0
+#: How near (difflib's ratio) an unknown @name must be to an entry's to be taken as a
+#: slip for it ("@Mria" for Mira) rather than as the text's own (a handle on a sign).
+_SLIP = 0.75
 
 
 class ElementError(ValueError):
@@ -485,13 +489,19 @@ def mentions(text: str) -> list[tuple[str, str | None, tuple[int, int]]]:
     return out
 
 
-def resolve(text: str, among: list[Entry]) -> tuple[list[tuple[Entry, str | None]], list[str]]:
+def resolve(text: str, among: list[Entry], *, strict: bool = True
+            ) -> tuple[list[tuple[Entry, str | None]], list[str]]:
     """The entries `text` names, with their variants, each once in order; and what is
-    wrong (an unknown name or variant), in words."""
+    wrong (an unknown name or variant), in words. Not `strict` (a prompt that may have
+    an @ of its own, such as a handle on a sign): an unknown name is the text's own and
+    is left alone, unless it is near enough an entry's name to be a slip."""
     found: list[tuple[Entry, str | None]] = []
     problems: list[str] = []
     for name, variant, _ in mentions(text):
         entry = find(Path("."), name, among=among)
+        if entry is None and not strict and not difflib.get_close_matches(
+                fold(name), [fold(e.name) for e in among], n=1, cutoff=_SLIP):
+            continue
         if entry is None:
             near = close_names(name, among) if among else []
             spaced = [n for n in near if " " in n and fold(n).startswith(fold(name))]

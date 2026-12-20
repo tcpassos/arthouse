@@ -12,6 +12,7 @@ Imported at the end of `server`, after `scene_server`.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import logging
 import re
@@ -319,8 +320,9 @@ def _previews(data_dir: Path, pairs: list[tuple[Entry, str | None]]) -> list[Any
 # --- the elements tool --------------------------------------------------------------------
 
 _ELEMENTS_DOC = """Keep the user's characters, places, things and styles (the elements), to use in
-any scene by name (elements_studio opens the page where the user edits them by hand): a prompt of scene_keyframe or a block's start_plan writes @Name
-(@[Name With Spaces]), or @Name:variant.
+any picture or scene by name (elements_studio opens the page where the user edits them by
+hand): a `render` prompt, a prompt of scene_keyframe or a block's start_plan writes @Name
+(@[Name With Spaces]), or @Name:variant. Keeping one is offered, never done unasked.
 
 Args:
     action: "list" (all, or one by `name`), "add", "update" or "remove".
@@ -337,7 +339,8 @@ Args:
         that view (another view: a variant with its own image).
     variant: A look that comes back in several scenes ("winter"), with its own `look`
         and image: add/update/remove it under the entry. A change for one picture only
-        is not a variant: write it in that picture's text.
+        is not a variant: write it in that picture's text. A known character in another
+        character's outfit: their canon look in `look`, that outfit as a variant.
     view: With generation_id in "update": "anchor" replaces the main image; another
         word ("side", "full_body") adds one.
     lora: {name, strength, trigger, package}: a LoRA of the image model it is drawn
@@ -700,10 +703,11 @@ def _cast_next(entry: Entry, variant: str | None) -> str:
         return ("Kept by its words. For a character to look the same each time, make a "
                 "square bust portrait on a plain background (render), show it, and when the "
                 "user says it is them, add it with update and generation_id.")
-    return (f"For a scene with {entry.name}: plan_scene with elements [\"{entry.name}\"] (and no "
-            "`start`: the first picture is made from the elements, never from this portrait); "
-            f"in a block's start_plan, write {elements_mod.mention(entry, variant)}. Its words, "
-            "image and LoRAs go in by themselves.")
+    mention = elements_mod.mention(entry, variant)
+    return (f"For a picture with {entry.name}: write {mention} in the render prompt. For a "
+            f"scene: plan_scene with elements [\"{entry.name}\"] (and no `start`: the first "
+            "picture is made from the elements, never from this portrait); in a block's "
+            f"start_plan, write {mention}. Its words, image and LoRAs go in by themselves.")
 
 
 # --- keyframes ---------------------------------------------------------------------------
@@ -943,14 +947,18 @@ _rendering: dict[tuple[str, str],
 
 
 def _compose(text: str, wanted: list[tuple[Entry, str | None]], pkg: ModelPackage,
-             scene: Scene, size: tuple[int, int], usable: set[str] | None = None,
-             words_only: set[str] | None = None, file: str | None = None
+             style: str, size: tuple[int, int], usable: set[str] | None = None,
+             words_only: set[str] | None = None, file: str | None = None,
+             taken: list[str] | None = None
              ) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]], list[str]]:
     """The prompt, the controls, the LoRAs and what was said about how each entry went
-    in. `usable`: the controls whose files are there (None: take them all as there);
-    `words_only`: the places chosen to go by their words (free framing); `file`: the
-    image model file it is drawn with (None: the one every render uses), whose size
-    may leave some controls out.
+    in: one way for a scene's picture and for a `render` that names elements. `style`:
+    the scene's style ("" outside a scene); `usable`: the controls whose files are there
+    (None: take them all as there); `words_only`: the places chosen to go by their words
+    (free framing); `file`: the image model file it is drawn with (None: the one every
+    render uses), whose size may leave some controls out; `taken`: the kinds of the
+    controls the caller gave, which the elements' are added to only where the package
+    takes them together.
 
     The entries that follow a picture are chosen by kind, the first character, then the
     first place, then the first style, each only where it makes a pair the model takes
@@ -971,18 +979,19 @@ def _compose(text: str, wanted: list[tuple[Entry, str | None]], pkg: ModelPackag
             loras.append({"name": lo.name, "strength": lo.strength})
             if lo.trigger:
                 words.insert(1, lo.trigger)
-    controls, why = _choose_controls(wanted, pkg, size, usable, words_only, file)
+    controls, why = _choose_controls(wanted, pkg, size, usable, words_only, file, taken)
     said = [f"{e.name}{':' + v if v else ''} {why.get((e.id, v), 'by its words')}"
             for e, v in wanted]
-    if scene.style.strip():
-        words.append(scene.style.strip())
+    if style.strip():
+        words.append(style.strip())
     prompt = ". ".join(w.strip().rstrip(".") for w in words if w and w.strip())
     return prompt, controls, loras, said
 
 
 def _choose_controls(wanted: list[tuple[Entry, str | None]], pkg: ModelPackage,
                      size: tuple[int, int], usable: set[str] | None,
-                     words_only: set[str] | None = None, file: str | None = None
+                     words_only: set[str] | None = None, file: str | None = None,
+                     taken: list[str] | None = None
                      ) -> tuple[list[dict[str, Any]], dict[tuple[str, str | None], str]]:
     """The controls of the picture and how each entry with a picture went in, by
     (entry id, variant). A place chosen to go by its words (or a view of it with no
@@ -990,7 +999,9 @@ def _choose_controls(wanted: list[tuple[Entry, str | None]], pkg: ModelPackage,
     picture's place and lock the frame. A place whose control reads a second image
     (`$second_image`) takes the chosen character's picture as that image, in place of
     the character's own control. The controls are settled first and the pictures made
-    after, so that none is made for a control dropped on the way."""
+    after, so that none is made for a control dropped on the way. `taken`: the kinds of
+    the controls the caller gave, which come first; an entry's is added only where the
+    package takes it with them."""
     follows = modelpkg.follows(pkg)
     picks: list[dict[str, Any]] = []
     why: dict[tuple[str, str | None], str] = {}
@@ -1043,9 +1054,10 @@ def _choose_controls(wanted: list[tuple[Entry, str | None]], pkg: ModelPackage,
                         "character that follows theirs)")
             continue
         others = [p for p in picks if p is not held]
-        taken = {p["kind"] for p in others}
-        if follow.control in taken or not fits(taken, follow.control):
-            holds = " and the ".join(k for p in picks for k in p["of"])
+        kinds = {p["kind"] for p in others} | set(taken or [])
+        if follow.control in kinds or not fits(kinds, follow.control):
+            holds = " and the ".join([*(f"{k} control given" for k in taken or []),
+                                      *(k for p in picks for k in p["of"])])
             why[key] = f"by its words ({pkg.name} cannot add it to the {holds})"
             continue
         if entry.kind == "place" and not _shape_fits(entry, variant, size):
@@ -1073,6 +1085,87 @@ def _choose_controls(wanted: list[tuple[Entry, str | None]], pkg: ModelPackage,
             control["strength"] = pick["strength"]
         controls.append(control)
     return controls, why
+
+
+@dataclasses.dataclass
+class ForRender:
+    """What `render` sends for a prompt that names elements."""
+    prompt: str
+    package: str
+    size: str
+    params: dict[str, Any]
+    control: dict[str, Any] | list[dict[str, Any]] | None
+    scene: str
+    notes: list[str]
+    elements: list[str]
+
+
+async def for_render(prompt: str, *, package: str | None, size: str | None,
+                     params: dict[str, Any] | None,
+                     control: dict[str, Any] | list[dict[str, Any]] | None,
+                     scene: str | None) -> ForRender | None:
+    """A `render` whose prompt names elements (@Name), put together as a scene's picture
+    is (`_compose`): each entry's words, its LoRAs for the package, its picture followed
+    where the package can, and a character's own model file. None when the prompt names
+    no entry: it goes as written (an @ that names no one and is near no name is the
+    text's own, such as a handle on a sign).
+
+    The package is the one asked, else the first entry's own (`made_with`) when it is
+    installed, else the one `render` would choose. The controls the caller gave come
+    first; an entry's picture is added only where the package takes the two together,
+    otherwise the entry goes by its words and a note says so. The caller's LoRAs and
+    model file win over the entries'."""
+    if not elements_mod.mentions(prompt):
+        return None
+    everyone = elements_mod.entries(_cfg().data_dir)
+    if not everyone:
+        return None
+    wanted, wrong = elements_mod.resolve(prompt, everyone, strict=False)
+    if wrong:
+        raise ElementError("; ".join(wrong))
+    if not wanted:
+        return None
+    notes: list[str] = []
+    known = srv.image_packages()
+    if package is None and len(known) > 1:
+        installed = await srv.available()
+        package = next((e.made_with for e, _ in wanted if e.made_with in known
+                        and (installed is None or e.made_with in installed)), None)
+    base = await srv.resolve(package)
+    asked = dict(params or {})
+    param = srv.model_param(base)
+    if param and not asked.get(param):
+        own = next((e.models[base.name] for e, _ in wanted
+                    if e.kind == "character" and e.models.get(base.name)), None)
+        if own and await installed_file(base, own) is None:
+            notes.append(f"{own} is not installed in ComfyUI any more: the picture uses the "
+                         "default model file")
+        elif own:
+            asked[param] = own
+    # The file decides the variant too, where a package's variants are by file (krea2).
+    pkg, _ = await srv.active_package(asked, package=base.name)
+    kinds, size = srv.given_controls(pkg, control_mod.parse_all(control, pkg.controls), size)
+    # Each with its kind: two controls must name theirs, and an entry's may join it.
+    given = [{**c, "kind": k} for c, k in zip(
+        [control] if isinstance(control, dict) else list(control or []), kinds, strict=True)]
+    dims = pkg.operation(gen_mod.OPERATION).sizes[size]
+    if len({e.id for e, v in wanted if e.kind == "character"
+            and elements_mod.anchor(e, v) is not None}) > 1:
+        notes.append("only the first character with an image follows it; the others come "
+                     "by their words and may look like the first")
+    text, controls, loras, said = _compose(prompt, wanted, pkg, "", dims,
+                                           await usable_controls(pkg, wanted), None,
+                                           asked.get(param) if param else None, kinds)
+    mine = list(asked.get("loras") or [])
+    have = {srv.lora_stem(str(lo.get("name", ""))) for lo in mine if isinstance(lo, dict)}
+    mine += [lo for lo in loras if srv.lora_stem(lo["name"]) not in have]
+    if mine:
+        asked["loras"] = mine
+    every = [*given, *controls]
+    return ForRender(prompt=text, package=base.name, size=size, params=asked,
+                     control=every[0] if len(every) == 1 else every or None,
+                     scene=scene or prompt, notes=[*notes, *said],
+                     elements=[elements_mod.mention(e, v) for e, v in wanted])
 
 
 def place_reason(wanted: list[tuple[Entry, str | None]], how: list[str]) -> str | None:
@@ -1240,7 +1333,7 @@ async def scene_keyframe(scene_id: str, block: str | None = None, prompt: str | 
         dims = pkg.operation(gen_mod.OPERATION).sizes[size]
         usable = await usable_controls(pkg, [w for _, _, ws, _, _ in jobs for w in ws])
         for bid, text, wanted, start_before, words in jobs:
-            full, controls, loras, how = _compose(text, wanted, pkg, scene, dims, usable,
+            full, controls, loras, how = _compose(text, wanted, pkg, scene.style, dims, usable,
                                                   words, file)
             reason = place_reason(wanted, how)
             if reason == "shape":
@@ -1248,7 +1341,7 @@ async def scene_keyframe(scene_id: str, block: str | None = None, prompt: str | 
                                 "its image is not the scene's shape (give one nearer the "
                                 "scene's shape, or a view of the place that fits)")
             params = _picture_params(pkg, file, loras)
-            result = await srv.render(full, size=size, package=pkg.name,
+            result = await srv.render_prompt(full, size=size, package=pkg.name,
                                       control=(controls[0] if len(controls) == 1 else
                                                controls or None),
                                       params=params, scene=text)
@@ -1601,9 +1694,9 @@ async def _make_picture(scene_id: str, bid: str,
     file = await installed_file(pkg, file)
     size = _size_name(pkg, aspect)
     dims = pkg.operation(gen_mod.OPERATION).sizes[size]
-    full, controls, loras, how = _compose(text, wanted, pkg, scene, dims,
+    full, controls, loras, how = _compose(text, wanted, pkg, scene.style, dims,
                                           await usable_controls(pkg, wanted), words, file)
-    result = await srv.render(full, size=size, package=pkg.name,
+    result = await srv.render_prompt(full, size=size, package=pkg.name,
                               control=(controls[0] if len(controls) == 1 else controls or None),
                               params=_picture_params(pkg, file, loras), scene=text)
     summary = _summary(result)

@@ -13,7 +13,8 @@ told from still frames.
 
 ## Which way
 - **One clip** (up to the length its guide gives), also from a start image to an end
-  image or a loop: one `run_workflow` ("The loop" below).
+  image or a loop: one `run_workflow` ("The loop" below), also with someone from the
+  elements. Cuts, or someone who comes back later: a scene.
 - **Longer than one clip** ("10 s of her reading"): a scene, when `get_guide` says
   the package makes scenes ("A scene" below). Otherwise one clip, then continue it.
 - **"Go on" on a clip already made**: the workflow that continues a video (point 5).
@@ -45,7 +46,8 @@ the video model goes on it as "Other files for the model" says.
 ## The loop
 1. **Start from an image.** Use the image the user means: one made in this
    conversation, or one they bring with `import_image`. When there is none, make it
-   first with the generate-image skill. Its framing becomes the video's. The one
+   first with the generate-image skill (with @Name for someone in the elements). Its
+   framing becomes the video's. The one
    exception: a package whose guide lists `text_to_video` makes a clip from
    the prompt alone; use it when the person asks for a video without a picture, or
    when no image model is installed.

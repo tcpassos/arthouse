@@ -483,11 +483,13 @@ def _on_checks(img: Any) -> Any:
 
 
 def _report(gen: Generation, *, with_inputs: bool = False, compare: bool = False,
-            show: bool = False) -> list[Any]:
+            show: bool = False, offer: bool = False) -> list[Any]:
     """Tool result for a generation: a JSON summary, plus a preview once it is done.
 
     `with_inputs` adds the prompt, negative prompt and scene sheet, for a caller that
-    is picking a generation back up rather than one that just sent them. `compare`,
+    is picking a generation back up rather than one that just sent them. `offer`, for a
+    render just made (or collected), adds to `next` what the user may want kept
+    (`_keep_offer`). `compare`,
     for a chat that shows pages, sends a finished edit to `compare_images` beside the
     image it started from. `show`, for a chat that shows pages, sends any other
     finished image to `show_images` when the chat has no address to load it from.
@@ -535,6 +537,8 @@ def _report(gen: Generation, *, with_inputs: bool = False, compare: bool = False
             summary["next"] = _COMPARE_NEXT
         elif show and not url and gen.status == "done" and gen.operation != SKETCH:
             summary["next"] = _SHOW_NEXT
+        if offer and (keep := _keep_offer(gen)):
+            summary["next"] = f"{summary.get('next', '')} {keep}".strip()
         summary["image_path"] = gen.images[0]
         if url:
             summary["image_url"] = url
@@ -1022,7 +1026,10 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
     `get_guide` first.
 
     Args:
-        prompt: The full positive prompt, exactly as the model should receive it.
+        prompt: The full positive prompt, as the model should receive it. A character,
+            place or style kept in the elements is written @Name (@[Name With Spaces],
+            @Name:variant): its words, image, LoRAs and model file go in by
+            themselves, so write only what the picture shows.
         negative_prompt: Negative prompt. Only for models that take one (see get_guide).
         seed: Omit for a fresh random seed. Pass the seed of an earlier generation to
             reproduce it or to change one thing while keeping the composition.
@@ -1046,9 +1053,34 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
     Returns a JSON summary (generation_id, seed, image_path) and a preview image. If the
     render outlasts this call the status is "running": call get_generation to collect it.
     """
-    cfg = settings()
     if not isinstance(count, int) or not 1 <= count <= VERSIONS_MAX:
         return _fail(ValueError(f"count is 1 to {VERSIONS_MAX}"))
+    try:
+        found = await elements_server.for_render(prompt, package=package, size=size,
+                                                 params=params, control=control, scene=scene)
+    except (ComfyError, PackageError, RenderInputError, ValueError, OSError) as exc:
+        return _fail(exc)
+    if found is None:
+        return await render_prompt(prompt, negative_prompt, seed, size, params, scene, package,
+                                   control, count, show=_offers_pages(ctx))
+    return await render_prompt(found.prompt, negative_prompt, seed, found.size, found.params,
+                               found.scene, found.package, found.control, count,
+                               show=_offers_pages(ctx), notes=found.notes,
+                               elements=found.elements)
+
+
+async def render_prompt(prompt: str, negative_prompt: str | None = None,
+                        seed: int | None = None, size: str | None = None,
+                        params: dict[str, Any] | None = None, scene: str | None = None,
+                        package: str | None = None,
+                        control: dict[str, Any] | list[dict[str, Any]] | None = None,
+                        count: int = 1, *, show: bool = False,
+                        notes: list[str] | None = None,
+                        elements: list[str] | None = None) -> list[Any]:
+    """`render` with the prompt as the model reads it, no @Name in it: what a scene's
+    picture sends, its elements already put in. `notes` go on each generation;
+    `elements` (the mentions that went in) is kept on it."""
+    cfg = settings()
     try:
         pkg, _ = await active_package(params, package=package)
         merged = file_values(pkg, params)
@@ -1057,15 +1089,18 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
         asked = control_mod.parse_all(control, pkg.controls)
         if asked:
             size, follow = await _follow_all(client, pkg, asked, size)
+        if elements:
+            follow["record"] = {**follow.get("record", {}), "elements": elements}
         if count > 1:
             return await _render_versions(client, pkg, count, prompt=prompt,
                                           negative_prompt=negative_prompt, seed=seed,
                                           size=size, params=merged or None, scene=scene,
-                                          **follow)
+                                          more_notes=notes or [], **follow)
         gen = await _start(client, pkg, cfg.generations_dir, prompt=prompt,
                                   negative_prompt=negative_prompt, seed=seed, size=size,
                                   params=merged or None, scene=scene, **follow)
-        gen.notes = [*(gen.notes or []), *_trigger_notes(pkg, gen.params, prompt)]
+        gen.notes = [*(gen.notes or []), *(notes or []),
+                     *_trigger_notes(pkg, gen.params, prompt)]
         if gen.notes:
             gen_mod.save_generation(cfg.generations_dir, gen)
         _identify_files(pkg, gen.params)
@@ -1073,7 +1108,7 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
                                    timeout=cfg.render_wait, **_tagging(pkg))
     except (ComfyError, PackageError, RenderInputError, ValueError, OSError) as exc:
         return _fail(exc)
-    return _report(gen, show=_offers_pages(ctx))
+    return _report(gen, show=show, offer=True)
 
 
 async def _start(client: ComfyClient, pkg: ModelPackage, generations_dir: Path,
@@ -1093,7 +1128,8 @@ VERSIONS_MAX = 4
 
 
 async def _render_versions(client: ComfyClient, pkg: ModelPackage, count: int, *,
-                           seed: int | None, **start: Any) -> list[Any]:
+                           seed: int | None, more_notes: list[str] | None = None,
+                           **start: Any) -> list[Any]:
     """`count` renders of one prompt, each its own job with its own seed (so each can
     be made again alone), waited on together: one summary and their previews."""
     cfg = settings()
@@ -1112,7 +1148,7 @@ async def _render_versions(client: ComfyClient, pkg: ModelPackage, count: int, *
             failed.append(str(exc))  # the ones sent are still reported
             break
         if notes is None:  # the same for all: read once
-            notes = _trigger_notes(pkg, gen.params, start["prompt"])
+            notes = [*(more_notes or []), *_trigger_notes(pkg, gen.params, start["prompt"])]
         if notes:
             gen.notes = [*(gen.notes or []), *notes]
             gen_mod.save_generation(cfg.generations_dir, gen)
@@ -1191,13 +1227,7 @@ async def _follow(client: ComfyClient, pkg: ModelPackage, asked: dict[str, Any],
     asked = control_mod.settle(asked, pkg.controls, drawing=drawing)
     spec = pkg.controls[asked["kind"]]
     sizes = pkg.operation(gen_mod.OPERATION).sizes
-    if size is None:
-        # The followed image's own size when this model has it, else the nearest shape.
-        ratio = source.width / source.height
-        size = source.size if sizes.get(source.size) == (source.width, source.height) else min(
-            sizes, key=lambda name: abs(sizes[name][0] / sizes[name][1] - ratio))
-    elif size not in sizes:
-        raise RenderInputError(f"unknown size '{size}'. Allowed: {', '.join(sizes)}")
+    size = _follow_size(pkg, source, size)
     for folder, file in spec.files():
         if not library.file_installed(await client.model_files(folder), file):
             raise RenderInputError(
@@ -1228,6 +1258,38 @@ async def _follow(client: ComfyClient, pkg: ModelPackage, asked: dict[str, Any],
                                                           drawing=drawing, operation=operation,
                                                           second_name=second_name),
                   "record": {"control": asked}}
+
+
+def _follow_size(pkg: ModelPackage, source: Generation, size: str | None) -> str:
+    """The size a render that follows `source` is made at: `size` when given (checked),
+    else the followed image's own size when this model has it, else the nearest shape."""
+    sizes = pkg.operation(gen_mod.OPERATION).sizes
+    if size is None:
+        ratio = source.width / source.height
+        return source.size if sizes.get(source.size) == (source.width, source.height) else min(
+            sizes, key=lambda name: abs(sizes[name][0] / sizes[name][1] - ratio))
+    if size not in sizes:
+        raise RenderInputError(f"unknown size '{size}'. Allowed: {', '.join(sizes)}")
+    return size
+
+
+def given_controls(pkg: ModelPackage, asked: list[dict[str, Any]],
+                   size: str | None) -> tuple[list[str], str]:
+    """The kinds of the controls a caller gave (settled, as `_follow` will), and the size
+    the render is made at: the one given, else the first followed image's (as
+    `_follow_all` decides it), else the operation's default."""
+    kinds: list[str] = []
+    for item in asked:
+        source = _done_generation(item["generation_id"])
+        kinds.append(control_mod.settle(item, pkg.controls,
+                                        drawing=source.operation == SKETCH)["kind"])
+        size = _follow_size(pkg, source, size)
+    sizes = pkg.operation(gen_mod.OPERATION).sizes
+    if size is None:
+        return kinds, next(iter(sizes))
+    if size not in sizes:
+        raise RenderInputError(f"unknown size '{size}'. Allowed: {', '.join(sizes)}")
+    return kinds, size
 
 
 async def _check_second_image_nodes(client: ComfyClient, spec: Any, kind: str) -> None:
@@ -1938,7 +2000,7 @@ async def get_generation(generation_id: str, ctx: Context | None = None) -> list
     except ComfyError as exc:
         return _fail(exc)
     pages = collecting and _offers_pages(ctx)
-    return _report(gen, with_inputs=True, compare=pages, show=pages)
+    return _report(gen, with_inputs=True, compare=pages, show=pages, offer=collecting)
 
 
 #: Longest a single `check_environment` call waits for ComfyUI to come up. Kept under
@@ -4026,6 +4088,82 @@ def _image_profile(pkg: ModelPackage, name: str, params: dict[str, Any] | None,
 
 #: Pages being read in the background.
 _reading: set[asyncio.Task] = set()
+
+
+_KEEP_LORA = (
+    "Its LoRA {lora} is of a character none of the elements has: after showing the "
+    "image, offer as one numbered option to keep them in the elements with this LoRA "
+    "(elements add, then update with lora), so later pictures and scenes bring them back "
+    "by @Name.")
+_KEEP_FOLLOWED = (
+    "It brought a character back from an earlier picture: after showing the image, offer "
+    "as one numbered option to keep them in the elements (the reference as their picture), "
+    "so later pictures and scenes bring them back by @Name.")
+
+
+def _keep_offer(gen: Generation) -> str | None:
+    """What a finished image suggests keeping in the elements, from what the server
+    knows: a LoRA whose page calls it a character's and that no entry holds, or a
+    character followed from an earlier picture that is not an entry's. None otherwise:
+    whether the user will want the character again is for the chat to judge."""
+    if gen.operation != gen_mod.OPERATION or gen.workflow or gen.status != "done":
+        return None
+    pkg = packages().get(gen.model)
+    if pkg is None:
+        return None
+    cfg = settings()
+    from arthouse import elements as elements_mod
+    try:
+        everyone = elements_mod.entries(cfg.data_dir)
+    except (OSError, elements_mod.ElementError):
+        return None
+    held = {lora_stem(lo.name) for e in everyone
+            for lo in [*e.loras, *(x for v in e.variants.values() for x in v.loras)]
+            if lo.package == pkg.name}
+    for entry in pkg.library.values():
+        if entry.insert is None:
+            continue
+        for item in gen.params.get(entry.param) or []:
+            name = item.get("name") if isinstance(item, dict) else None
+            key = _page_key(entry.folder, name) if isinstance(name, str) else None
+            page = pages.kept(cfg.data_dir, key) if key else None
+            if key and page is not None and page.get("source") == "civitai" \
+                    and "tags" not in page and key not in _rereading:
+                # Kept before arthouse kept tags: read again, for the next picture.
+                _rereading.add(key)
+                task = asyncio.create_task(_read_page(key))
+                _reading.add(task)
+                task.add_done_callback(_reading.discard)
+                task.add_done_callback(lambda _t, k=key: _rereading.discard(k))
+            tags = {str(t).casefold() for t in (page or {}).get("tags") or []}
+            if "character" in tags and lora_stem(name) not in held:  # type: ignore[arg-type]
+                return _KEEP_LORA.format(lora=json.dumps(name))
+    follow = modelpkg.follows(pkg).get("character")
+    if follow is None or gen.elements:
+        return None
+    # A picture an entry was made from is already kept.
+    kept = {pic.from_generation for e in everyone
+            for pic in [*e.pictures, *(x for v in e.variants.values() for x in v.pictures)]}
+    controls = gen.control if isinstance(gen.control, list) else [gen.control]
+    for c in controls:
+        if not isinstance(c, dict) or c.get("kind") != follow.control:
+            continue
+        source = gen_mod.load_generation(cfg.generations_dir, str(c.get("generation_id")))
+        if source is not None and source.operation != elements_server.CAST_REF \
+                and source.id not in kept:
+            return _KEEP_FOLLOWED
+    return None
+
+
+#: Civitai pages being read again for their tags (see `_keep_offer`).
+_rereading: set[str] = set()
+
+
+def lora_stem(name: str) -> str:
+    """A LoRA file's name without folder and extension, for comparing two names."""
+    stem = name.replace("\\", "/").rsplit("/", 1)[-1]
+    return (stem.rsplit(".", 1)[0] if stem.lower().endswith((".safetensors", ".ckpt", ".pt"))
+            else stem).casefold()
 
 
 def _trigger_notes(pkg: ModelPackage, values: dict[str, Any], prompt: str | None) -> list[str]:
