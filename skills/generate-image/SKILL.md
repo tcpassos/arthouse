@@ -222,10 +222,11 @@ Never describe an image as matching when it does not.
 
 - **"Same but ..."** (different light, expression, outfit detail): edit the affected
   line of the scene sheet, rewrite only the matching part of the prompt, and render
-  with the **same seed**.
+  with the **same seed**, then show it beside the earlier image (see "Comparing
+  images").
 - **"Another one" / "a variation":** same sheet and prompt, **no seed**. "One more
   of her" in a new pose or place is not this: see "The same character or place again".
-- Then show the result beside the earlier image (see "Comparing images").
+  Show one on its own, as any result; several with `show_images`.
 - **"Different angle" / "a different moment":** new sheet, no seed; when the same
   character or place must stay, see "The same character or place again". The same
   place seen from another side, from above or below, or a part of it up close, from a
@@ -338,8 +339,13 @@ renders one after another. Do not put several scenes in one prompt.
 
 "Four of the same" / "a few to choose from" means the same sheet and the same prompt
 in one `render` with `count` (2 to 4) and no seed: each comes with its own seed. Then
-`compare_images` with them, as its `next` says, and ask which to keep. For more than
+`show_images` with them, as its `next` says, and ask which to keep. For more than
 four, render again. For an open request ("an idea for a logo"), offer `count: 2`.
+
+"More variations of this one" is the same: the new images go together to
+`show_images`, without the earlier one (the user has seen it). When the variations
+are edits of an image (a picture the user brought), skip the comparison each edit's
+`next` offers and show them all together once they are done.
 
 ## The same character or place again
 
@@ -391,35 +397,31 @@ anchor (point 3) differs.
 
 ## Comparing images
 
+One rule decides between the two pages:
+
+- **A change asked of one image the user has seen** (an edit, an upscale, a cutout, a
+  "same but ...", a `render` with `control` that keeps the earlier image's pose or
+  lines): `compare_images` with the earlier image first, then the new one.
+- **Everything else with more than one image** (variations, versions to choose from,
+  a series): `show_images`, only the new images, in the order they were made.
+
 `compare_images` shows two to four finished images side by side in the chat, numbered
 1 to 4, with one zoom for all of them. Only a chat that shows pages has it on screen,
-so call it when a result's `next` says to (a finished edit, beside the image it
-started from), and, when the chat has shown a page before in this conversation (a
-player, a comparison, a gallery, a page to paint or to bring a picture in) or a
-result's `next` named `show_images`, for a variation of one earlier image or for two
-to four images to choose from:
-
-- after one new image made from one earlier image the user has already seen (made
-  here or imported): an edit, a "same but ...", "another one", a `render` with
-  `control`. The earlier image first, then the new one. Not for a re-render that fixes
-  a result you have not shown yet;
-- after "a few to choose from" or several variations, up to four: the images in the
-  order they were made; when they are variations of an earlier image, that image
-  first. Five or more go to `show_images` (see "Showing images").
+so call it when a result's `next` says to, and, when the chat has shown a page before
+in this conversation (a player, a comparison, a gallery, a page to paint or to bring a
+picture in) or a result's `next` named `show_images`, after a change as above, or
+when the user asks to compare. Not for a re-render that fixes a result you have not
+shown yet.
 
 This is the "show it" of checking a result: look at the result first as always, and
 fix what is off before comparing. Give short `labels` in the user's language
-("Original", "Upscale", "Seed 42", "Com chapéu"), or leave them out for the
-defaults, and a `title` for what is compared. A change the user asked for, beside the
-image it started from (an upscale, an edit, a "same but ..."), is shown, not put to a
-choice: the new image is what they asked for, so say what changed and go on from it,
-without asking which to keep; they will say if they want the earlier one back. Ask
-which one they want, by number, only when the images are options to choose from
-(seeds, variations, "a few to choose from") or the user asked to choose; the choice is
-not made on the page. The result's `next` tells the two apart when one image was made
-from the other; when it says to ask but the user asked for one change, do not ask.
-When the result says there is no page, do what its `next` says. Do
-not call it for a first image with no earlier image to set it beside, nor for a video.
+("Original", "Upscale", "Com chapéu"), or leave them out for the defaults, and a
+`title` for what is compared. The change is shown, not put to a choice: the new image
+is what they asked for, so say what changed and go on from it, without asking which to
+keep; they will say if they want the earlier one back. Ask which one they want only
+when the user asked to choose. When the result says there is no page, do what its
+`next` says. Do not call it for a first image with no earlier image to set it beside,
+nor for a video.
 
 ## Showing images
 
@@ -429,12 +431,14 @@ there. Call it:
 
 - when a result's `next` says to: the chat cannot load the image from a link (arthouse
   runs on the user's computer), and a markdown image of a path shows nothing;
-- for five or more images to choose from, in the order they were made;
+- for variations and versions to choose from, two or more, in the order they were
+  made, without the earlier image they came from; ask for the number of the one the
+  user wants;
+- for a series, labelled by scene;
 - when the user asks to see images again ("show me what I made today": find them with
   `list_generations`).
 
-To choose between two to four, or to see a change beside its original, use
-`compare_images` instead; do not call `compare_images` after `show_images` for the
-same images. After it, say in a sentence that the images are on screen, and when the
+To see a change beside the image it came from, use `compare_images` instead; do not
+call `compare_images` after `show_images` for the same images. After it, say in a sentence that the images are on screen, and when the
 user should pick one, ask for its number. When the result gives file paths, give them
 too, in one short line each, as where the files are: some chats do not show the page.

@@ -442,3 +442,22 @@ async def test_only_skipped_files_left_is_nothing_to_install(comfy, monkeypatch)
     report = json.loads(await server.install_package("video", confirm=True))
     assert report["status"] == "nothing to install" and report["skipped"][0]["file"] == "face.pt"
     assert jobs.get("package:video") is None
+
+
+async def test_a_listed_file_with_its_sha256_has_no_size_limit(comfy, monkeypatch):
+    big = _safetensors(4096)
+    url = "https://huggingface.co/MiniMax/h3/resolve/main/model.safetensors"
+    addon = {"models": [{"category": "diffusion_models", "url": url, "sha256": _sha(big)}]}
+    monkeypatch.setattr(server, "_addons", lambda: {"areas": addon})
+    transport = _transport({url: big})
+    real_pinned, real_size = install.install_pinned, install.size_of
+    # A small default limit, as MAX_PINNED is for a file bigger than 4 GB: the package's
+    # list must lift it.
+    monkeypatch.setattr(install, "install_pinned",
+                        lambda *a, **kw: real_pinned(*a, transport=transport,
+                                                     **{"max_bytes": 100, **kw}))
+    monkeypatch.setattr(install, "size_of", lambda url: real_size(url, transport=transport))
+    json.loads(await server.install_package("areas", confirm=True))
+    job = _wait("addon:areas")
+    assert job.status == "done", job.done
+    assert (comfy / "models" / "diffusion_models" / "model.safetensors").read_bytes() == big

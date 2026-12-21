@@ -24,7 +24,7 @@ async def test_each_version_is_its_own_job_with_its_own_seed(world):  # noqa: F8
     assert len(versions) == 3 and all(v["status"] == "done" for v in versions)
     assert len({v["seed"] for v in versions}) == 3
     assert len(fake.submitted) - before == 3
-    assert "compare_images" in summary["next"]
+    assert "show_images" in summary["next"]
     assert all(v["generation_id"] in summary["next"] for v in versions)
     # Each can be made again alone, from its seed.
     cfg = server.settings()

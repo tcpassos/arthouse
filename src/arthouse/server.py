@@ -555,7 +555,9 @@ _SHOW_NEXT = (
 
 _COMPARE_NEXT = (
     "Call compare_images with [source_generation_id, generation_id]: the chat shows the "
-    "change beside the image it started from, under one zoom.")
+    "change beside the image it started from, under one zoom. When this is one of "
+    "several variations you are making, skip that: once they are all done, show them "
+    "together with show_images.")
 
 
 def _add_progress(summary: dict[str, Any], gen: Generation) -> None:
@@ -1039,8 +1041,8 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
             two images (the guide says which) takes the second as
             `second_generation_id`.
         count: 2 to 4 for that many versions of the same prompt, each with its own
-            seed (with `seed`: seed, seed+1, ...), to show side by side with
-            compare_images. For an open request ("some ideas for...") or when the
+            seed (with `seed`: seed, seed+1, ...), to show together with
+            show_images. For an open request ("some ideas for...") or when the
             user asks for options; 1 otherwise.
 
     Returns a JSON summary (generation_id, seed, image_path) and a preview image. If the
@@ -1088,7 +1090,7 @@ async def _start(client: ComfyClient, pkg: ModelPackage, generations_dir: Path,
     return gen
 
 
-#: The most versions one render makes: what compare_images shows side by side.
+#: The most versions one render makes.
 VERSIONS_MAX = 4
 
 
@@ -1146,11 +1148,10 @@ async def _render_versions(client: ComfyClient, pkg: ModelPackage, count: int, *
         summary["not_sent"] = failed
     if running:
         summary["next"] = ("Some are still rendering: call get_generation with their ids, "
-                           "then compare_images with every finished one.")
+                           "then show_images with every finished one.")
     elif len(done) >= 2:
-        summary["next"] = (f"Call compare_images with {[g.id for g in done]} (in that "
-                           "order, labelled with the seeds or 1 to "
-                           f"{len(done)}), and ask which to keep.")
+        summary["next"] = (f"Call show_images with {[g.id for g in done]} (in that "
+                           "order), and ask which to keep, by number.")
     elif done:
         summary["next"] = (f"Only {done[0].id} finished: show it as one image (show_images "
                            "with it when the chat cannot open its path).")
@@ -3547,7 +3548,8 @@ def _install_work(models: list[dict[str, Any]], wanted: list[dict[str, Any]],
                         model["url"], folder, name=model["file"], sha256=model["sha256"],
                         extract=model.get("extract"),
                         extract_sha256=model.get("extract_sha256"),
-                        scratch=settings().scratch_dir)
+                        # The listed sha256 decides, whatever the size (H3's model: 15 GB).
+                        max_bytes=sys.maxsize, scratch=settings().scratch_dir)
                 else:
                     done = install_mod.install(model["url"], folder, name=model["file"],
                                                max_bytes=sys.maxsize,
@@ -4597,12 +4599,12 @@ def _picture_size(gen: Generation) -> tuple[int, int] | None:
 def compare_images(generation_ids: list[str], labels: list[str] | None = None,
                    title: str | None = None, ctx: Context | None = None) -> CallToolResult:
     """Show two to four finished images side by side in the chat, numbered, with one
-    zoom for all of them, so the user can compare them closely. Use it after an upscale
-    or an edit (pass the image it came from first: this shows the change, the new image
-    is the result and nobody is asked to choose), and for several seeds or variations
-    to choose from (then the user says which to keep). `labels`, one per image, are short and
-    in the user's language ("Original", "Upscale 2x", "Seed 42"); `title` says what is
-    compared."""
+    zoom for all of them, so the user can compare them closely. It is for before and
+    after: a change asked of one image (an upscale, an edit, a "same but ..."), with the
+    image it came from first; the new image is the result and nobody is asked to choose.
+    Also when the user asks to compare particular images. Variations, seeds and other
+    images to choose from go to show_images. `labels`, one per image, are short and in
+    the user's language ("Original", "Upscale 2x"); `title` says what is compared."""
     def told(text: str, *, error: bool = False) -> CallToolResult:
         return CallToolResult(is_error=error, content=[TextContent(type="text", text=text)])
 
@@ -4641,8 +4643,8 @@ def compare_images(generation_ids: list[str], labels: list[str] | None = None,
                     "list item: its `link` exactly as given (it opens the image), else its "
                     "`image_url` or `image_path`. " +
                     (_result_next(gens, result) if result is not None else
-                     "Say in a line how they differ from what you saw, and ask which to "
-                     "keep.")}, ensure_ascii=False))
+                     "Say in a line how they differ from what you saw; when the person asked "
+                     "to choose, ask which to keep.")}, ensure_ascii=False))
     try:
         pictures = _media_images(gens, names)
     except _NoPicture as error:
@@ -4659,8 +4661,9 @@ def compare_images(generation_ids: list[str], labels: list[str] | None = None,
         next="The images are on screen side by side, numbered as above (these numbers, "
              "not those of an earlier page). " +
              (_result_next(gens, result) if result is not None else
-              "Say so in a sentence and ask which to keep: the person answers with a "
-              "number. Then go on from the generation_id of the one they choose.") +
+              "Say so in a sentence, with how they differ; when the person asked to "
+              "choose, ask which to keep (the person answers with a number). Then go on from the "
+              "generation_id of the one they choose.") +
              " Do not paste links. " +
              ("Give the paths above too, numbered, in one short line each, as where the "
               "files are: some chats do not show the page." if by_path
@@ -5015,11 +5018,11 @@ def show_images(generation_ids: list[str], labels: list[str] | None = None,
                 title: str | None = None, ctx: Context | None = None) -> CallToolResult:
     """Show finished images in the chat: one large, or up to 24 as a grid, numbered,
     where the user opens any of them large and can compare a few side by side. Use it
-    when a result's `next` says to, and to show several images just to look at them
-    ("show me what I made today"), or five or more to choose from. To choose between two
-    to four, or to see a change beside its original, use compare_images instead.
-    `labels`, one per image, are short and in the user's language; `title` says what
-    they are."""
+    when a result's `next` says to, for variations and versions to choose from (only the
+    new ones, in the order they were made), for a series, and to show images again
+    ("show me what I made today"). To see a change beside the image it came from, use
+    compare_images instead. `labels`, one per image, are short and in the user's
+    language; `title` says what they are."""
     def told(text: str, *, error: bool = False) -> CallToolResult:
         return CallToolResult(is_error=error, content=[TextContent(type="text", text=text)])
 
