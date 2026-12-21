@@ -35,6 +35,7 @@ from mcp.server.mcpserver.resolve import Elicit, Resolve
 from pydantic import Field, create_model
 from mcp.server.mcpserver import Context, Image, MCPServer
 from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
+from mcp.types import Tool as MCPTool
 
 from arthouse import (
     attachments,
@@ -101,7 +102,47 @@ comes back "running" is collected with `get_generation`, never run again. If a r
 cannot fix by changing the inputs, call `check_environment`. To use a different ComfyUI
 (for example a cloud pod that was just started), call `connect` with its address."""
 
-mcp = MCPServer("arthouse", instructions=INSTRUCTIONS)
+
+def lean_schema(schema: Any) -> Any:
+    """A tool's input schema as the model reads it: without the `title` the SDK gives
+    every parameter, and with an optional parameter as its own type rather than "that
+    type or null" with a null default. Leaving a parameter out already means "none",
+    and the server still accepts null. The model reads every tool's schema with every
+    message (the titles and null choices cost a local LLM about 2,500 tokens over all
+    the tools), so only what tells it something stays. Values (`default`, `enum`,
+    `const`, `examples`) are kept as they are."""
+    if isinstance(schema, list):
+        return [lean_schema(item) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    lean: dict[str, Any] = {}
+    for key, value in schema.items():
+        if key == "properties" and isinstance(value, dict):
+            lean[key] = {name: lean_schema(prop) for name, prop in value.items()}
+        elif (key == "title" and isinstance(value, str)) or (key == "default" and value is None):
+            continue
+        elif key in {"default", "enum", "const", "examples"}:
+            lean[key] = value
+        else:
+            lean[key] = lean_schema(value)
+    choices = lean.get("anyOf")
+    if isinstance(choices, list) and {"type": "null"} in choices and len(choices) > 1:
+        rest = [choice for choice in choices if choice != {"type": "null"}]
+        others = {key: value for key, value in lean.items() if key != "anyOf"}
+        lean = {**rest[0], **others} if len(rest) == 1 else {**others, "anyOf": rest}
+    return lean
+
+
+class ArthouseServer(MCPServer):
+    """The MCP server, publishing each tool with `lean_schema`. The tool keeps its
+    whole schema: the SDK validates calls against that one."""
+
+    async def list_tools(self) -> list[MCPTool]:
+        return [tool.model_copy(update={"input_schema": lean_schema(tool.input_schema)})
+                for tool in await super().list_tools()]
+
+
+mcp = ArthouseServer("arthouse", instructions=INSTRUCTIONS)
 
 #: Longest side of the preview handed back to the agent. The full image stays on disk.
 PREVIEW_MAX_SIDE = 1024
@@ -948,10 +989,28 @@ def _example(pkg: ModelPackage, name: str) -> str:
     return json.dumps({"workflow": f"{pkg.name}.{name}", "inputs": inputs}, ensure_ascii=False)
 
 
+#: How to make a video with any package that makes clips. It ships with the server,
+#: not with the packages: a folder of packages of one's own (ARTHOUSE_MODELS_DIR) still
+#: gets it.
+VIDEO_GUIDE = Path(__file__).with_name("video_guide.md")
+
+
+def _making_video() -> str:
+    """The part of a video package's guide that every such package shares: the loop
+    of clips, scenes, what comes back. It used to be in the video skill, which a chat
+    pastes into every message; here it costs only the conversations that make video.
+    What comes before a package is chosen stays in the skill."""
+    try:
+        return VIDEO_GUIDE.read_text(encoding="utf-8").strip()
+    except OSError as exc:
+        logger.error("the shared video guide is missing: %s", exc)
+        return ""
+
+
 async def _video_guide(pkg: ModelPackage) -> str:
     """`get_guide` for a package of workflows (video, or an extra such as
-    `angles`): each workflow's inputs, the
-    values of the recipe, then the package's own guide."""
+    `angles`): each workflow's inputs, the values of the recipe, for a package that
+    makes clips how to make a video (`_making_video`), then the package's own guide."""
     states = await _workflow_states()
     lines = [f"# Extra: {pkg.title or pkg.name}" if pkg.works_on else f"# Video: {pkg.name}", ""]
     if pkg.description:
@@ -961,8 +1020,9 @@ async def _video_guide(pkg: ModelPackage) -> str:
              and spec.default.lower().endswith((".safetensors", ".gguf"))]
     if files:
         lines += [f"Model file in use: {', '.join(files)}.", ""]
-    lines += ["Run a workflow with `run_workflow`. A result that comes back \"running\" is "
-              "collected with `get_generation`.", ""]
+    lines += ["Run a workflow with `run_workflow`."
+              + (" A result that comes back \"running\" is collected with `get_generation`."
+                 if pkg.works_on else ""), ""]
     if pkg.timeline:
         tl = pkg.timeline
         lines += [f"Scenes: `plan_scene` with model `{pkg.name}` lays out several clips of up "
@@ -1012,6 +1072,9 @@ async def _video_guide(pkg: ModelPackage) -> str:
                     "with `params` for the values its page asks for. The result shows "
                     "the recipe it will run with.")
         lines += [""]
+    shared = "" if pkg.works_on else _making_video()
+    if shared:
+        lines += [shared, ""]
     lines += ["---", "", pkg.guide, ""]
     return "\n".join(lines)
 
@@ -1041,12 +1104,10 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
             with the generation so the scene can be revised later. Not sent to the model.
         package: The model to render with, when get_guide listed more than one: the
             one whose guide the prompt was written from.
-        control: Make the new image follow an earlier one: `{"generation_id": ...}`,
-            optionally with `strength` and `kind`. Only for models whose guide has
-            "Following an earlier image". A list of two such objects, each with its
-            `kind`, where that guide says which two go together. A kind that follows
-            two images (the guide says which) takes the second as
-            `second_generation_id`.
+        control: Make the new image follow an earlier one, as the guide says under
+            "Following an earlier image" (only models whose guide has it):
+            `{"generation_id": ...}`, with `strength` and `kind` when it says so, or a
+            list of two where it says which go together.
         count: 2 to 4 for that many versions of the same prompt, each with its own
             seed (with `seed`: seed, seed+1, ...), to show together with
             show_images. For an open request ("some ideas for...") or when the
@@ -5544,35 +5605,22 @@ IMPORT_AREA = 1024 * 1024
 async def import_image(url: str | None = None, package: str | None = None,
                        attachment: str | None = None, path: str | None = None,
                        ctx: Context | None = None) -> CallToolResult:
-    """Bring in an image arthouse did not make, which you can reach, so `edit` can change
-    it and `render` can follow it with `control`. Pass one of:
-
-    - `attachment`: the user attached the picture to this chat. Try this first when
-      they did; it works in chats set up to share attachments with arthouse.
-    - `path`: the picture is a file on the user's computer and you know its full path
-      (they wrote it, or it is in their project).
-    - `url`: the picture is online.
-
-    When none applies, or this fails, call `ask_for_image`: it shows a page where the
-    user gives the picture. The image is stored at a size the model works at, with its
-    proportions kept; when ComfyUI has no image model (a pod with only video), at about
-    1 megapixel, for a video workflow to start from.
+    """Bring in an image arthouse did not make, so `edit` can change it and `render` can
+    follow it with `control`. Pass one of `attachment`, `path` or `url`; when none
+    applies, or this fails, call `ask_for_image`. The result's `generation_id` has no
+    prompt: describe the image yourself when you pass it to `edit`.
 
     Args:
-        attachment: "last" for the picture attached most recently in this chat (in the
-            user's latest message when it has one), or "1", "2"... for the pictures in
-            the order they were attached.
+        attachment: The user attached the picture to this chat: "last" (the most
+            recent, in their latest message when it has one), or "1", "2"... in the
+            order they were attached. Try this first when they did.
         path: The full path of a PNG, JPEG or WebP file on the user's computer, with
-            forward slashes, e.g. "C:/Users/ana/Pictures/cat.png" or
-            "/home/ana/Pictures/cat.png". Read from the user's Pictures, Downloads and
-            Desktop folders and their project folder.
-        url: The https address of the image file itself (PNG, JPEG or WebP), not of a
-            page that shows it.
+            forward slashes ("C:/Users/ana/Pictures/cat.png"), when you know it. Read
+            from their Pictures, Downloads, Desktop and project folders.
+        url: The https address of the image file itself, not of a page that shows it.
         package: The model that will work on it, when get_guide listed more than one.
-            Omit it on a ComfyUI with only video models.
-
-    Returns a `generation_id`, with a preview. It has no prompt: describe the image
-    yourself when you pass it to `edit`.
+            Omit it on a ComfyUI with only video models (the image is then kept for a
+            video workflow to start from).
     """
     cfg = settings()
     given = [name for name, value in (("attachment", attachment), ("path", path), ("url", url))
@@ -5962,51 +6010,37 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
                sides: list[Literal["left", "right", "top", "bottom"]] | None = None,
                area: str | None = None,
                ctx: Context | None = None) -> list[Any]:
-    """Change an earlier image, with the model that made it. `get_guide` lists the
-    operations that model has.
+    """Change an earlier image, with the model that made it, by one of the operations
+    `get_guide` lists for that model under "Changing an earlier image": follow what it
+    says of each. The earlier image is kept; the result is a new generation, as from
+    `render`.
 
     Args:
         generation_id: The image to change.
-        operation: `inpaint` repaints one area and leaves the rest untouched: the
-            part named in `area`, found without the user (when `get_guide` says parts
-            can be found here), or else the area the user painted (call `mark_area`
-            first and wait for them). `redraw` makes the whole
-            image again starting from it: same composition, new details. `upscale`
-            enlarges it: with the model's upscale model (get_guide says) it stays
-            the same picture, and `strength` then also redraws the fine detail;
-            without one it is resized and redrawn at the default strength. `expand` makes the picture wider
-            or taller on the `sides` given and paints the new area; the old picture
-            stays. `instruct` changes what `instruction` says and keeps the rest, with
-            no area marked. `cutout` cuts the subject out of its background and gives
-            the picture back with the background transparent; it takes nothing else.
-        prompt: A full prompt for the image as it should be after the change, written
-            the way `get_guide` says. For `inpaint`: the whole scene, with the marked
-            or found area described as it should now look. For `expand`: the whole picture as
-            it will be, saying what is in the new area. Omit to keep the image's own
-            prompt (the usual choice for `upscale`). For `instruct` it is not what changes
-            the image: pass it only to keep the description up to date.
+        operation: As the guide lists them: `inpaint` repaints one area (call
+            `mark_area` first and wait for the user, unless `area` finds it),
+            `redraw` the whole image from it, `upscale` enlarges it, `expand` makes it
+            wider or taller, `instruct` changes what `instruction` says, `cutout`
+            removes the background.
+        prompt: The whole image as it should be after the change, written the way
+            `get_guide` says (for `inpaint` and `expand`, the whole picture, saying
+            what the changed or new area shows). Omit to keep the image's own prompt
+            (the usual choice for `upscale`); for `instruct`, only to keep the
+            description up to date.
         negative_prompt: As for `render`. Omit to keep the image's own.
         seed: Omit for a fresh random seed.
-        strength: How much is redone, above 0 and up to 1. Omit for the model's
-            default. Lower stays closer to the image; 1 replaces it. For `inpaint`,
-            pass 0.8 when the new thing goes onto something in the marked area that
-            has to stay as it is (a hat on a head: the ears stay); omit it when the
-            new thing goes where there was nothing, or replaces what was there.
+        strength: Above 0 and up to 1: lower stays closer, 1 replaces it. Omit for the
+            model's default. For `inpaint`, 0.8 when the new thing goes onto something
+            in the area that has to stay (a hat on a head: the ears stay).
         params: Overrides for the params the image was made with.
-        instruction: For `instruct` only, and required there: the change, as one short
-            order in English that names the thing ("Change the car's paint to matte blue.",
-            "Remove the bowl of oranges from the table."). One change at a time.
-        sides: For `expand` only, and required there: where the picture grows.
-        area: For `inpaint` only: the part to repaint, named in one or two plain English
-            words ("eye", "hand", "shirt"), found in the image instead of painted
-            by the user. Every match is repainted (both eyes, every hand of every
-            person): it cannot pick one. For a colour or a redo of a part that keeps
-            its outline; a new shape or a new thing goes to `instruct` or to a painted
-            area. When nothing is found, the result says so: call `mark_area`. The
-            result's `area.regions` counts the separate parts that changed.
-
-    Returns the same as `render`: a new generation with its own id. The earlier image
-    is kept.
+        instruction: For `instruct`, required: one short order in English that names
+            the thing ("Change the car's paint to matte blue."). One change at a time.
+        sides: For `expand`, required: where the picture grows.
+        area: For `inpaint`, when the guide says parts can be found here: the part in
+            one or two English words ("eye", "hand", "shirt"). Every match is
+            repainted and keeps its outline; for one of several, a new shape or a new
+            thing, use `mark_area` or `instruct`. The result's `area.regions` counts
+            the separate parts that changed.
     """
     cfg = settings()
     try:

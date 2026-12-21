@@ -434,7 +434,7 @@ cannot be opened, renders work as before, without progress.
 | Part | Where | What it holds |
 |---|---|---|
 | Skill | `skills/generate-image/` | The working loop: when to ask, the scene sheet, rendering, comparing, revising. Names no model. |
-| Skill | `skills/generate-video/` | Video from an image or a prompt, and scenes of several clips: one prompt per clip, showing a clip before continuing it, collecting a slow run. Names no model. Driven by a local LLM in the chat image on a Runpod pod. |
+| Skill | `skills/generate-video/` | Video from an image or a prompt: which way to go, the first `get_guide`, and how missing files are installed. How to make each clip or a scene of several (one prompt per clip, showing a clip before continuing it, collecting a slow run) is in `src/arthouse/video_guide.md`, which `get_guide` gives with every video package. Names no model. Driven by a local LLM in the chat image on a Runpod pod. |
 | Skill | `skills/setup-environment/` | Connecting arthouse to a ComfyUI (an address, or one on the user's computer), installing what a model lacks, proving it with a test render. Bringing up a cloud pod is the [comfyforge plugin](https://github.com/tcpassos/comfyforge-plugin)'s job. |
 | Skills | `skills/civitai/`, `skills/huggingface/` | Searching Civitai and Hugging Face for LoRAs and model versions, through their own MCP servers. See [Searching](#searching-civitai-and-hugging-face). |
 | Model package | `models/<name>/` | `guide.md` (how to prompt this model), `model.yaml` (slots, sizes, params), and the workflows. |
