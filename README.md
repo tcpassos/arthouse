@@ -77,7 +77,7 @@ the player and the comparison from [mcp-media](https://github.com/tcpassos/mcp-m
 
 ## Status
 
-Version 0.18.1, still young. Images (Anima, Krea 2), video (Wan 2.2, LTX 2.5 and
+Version 0.19.0, still young. Images (Anima, Krea 2), video (Wan 2.2, LTX 2.5 and
 MiniMax H3 with sound), video finishing and views of a place (`angles`) render against a real ComfyUI on
 Runpod pods, and a local LLM in the chat image has driven them from plain requests,
 including installing a missing model package from the chat. Scenes of several clips
@@ -159,7 +159,9 @@ chat image, [`tcpassos/comfyui-cloud-chat`](https://github.com/tcpassos/comfyui-
 a local LLM and arthouse. [comfyforge.app](https://comfyforge.app) builds that list,
 and can start from the packages in `models/index.json`. The
 [comfyforge plugin](https://github.com/tcpassos/comfyforge-plugin) lets an agent bring
-up such a pod and hand its address to arthouse.
+up such a pod and hand its address to arthouse. The chat image with `CHAT=off` is also
+ComfyUI and arthouse ready on a pod, without the chat: your own MCP client reaches its
+`/mcp` with a token (see [Serving over HTTP](#serving-over-http)).
 
 ## Supported models
 
@@ -259,7 +261,7 @@ fill the image gaps.
 | Tool | Purpose |
 |---|---|
 | `get_guide` | Start here: the model's prompt guide, sizes and params |
-| `render` | Render one image; returns the file path, the seed and a preview. With `control`, the new image follows an earlier one (its outlines, its pose, its character or its style, for a package that declares `controls`) |
+| `render` | Render one image; returns the file path, the seed and a preview. `@Name` in the prompt brings a character kept in the elements (its words, picture, LoRAs and model file), and a new character can be offered for keeping. With `control`, the new image follows an earlier one (its outlines, its pose, its character or its style, for a package that declares `controls`) |
 | `run_workflow` | Run one of the workflows `get_guide` lists (a clip from an image, continuing a clip, cutting, joining, smoothing, enlarging, or another view of a place from its picture), with the inputs in one object; an image or a video goes in by its `generation_id`. A video comes back as a file, with a contact sheet to look at |
 | `plan_scene` | Lay out a video of several clips as blocks on a track and open the scene editor in the chat, where the user reorders, cuts, retimes, swaps pictures and generates. Blocks name the elements in them; their start pictures are drawn from those |
 | `get_scene` | Read a scene as it is now, including what the user changed in the editor |
@@ -355,11 +357,11 @@ again.
 
 In the chat image on Runpod, the models can go on a Global volume and the data on a
 small Network volume (see
-[the chat image](https://github.com/tcpassos/comfyui-docker/tree/master/chat)). Give such
-a pod a container disk of 40 GB or more: downloads land there before they are copied to
-the Global volume. The first render with each model after a boot is slower there, by a few
-minutes for a video model (ComfyUI reads the weights from the Global volume as it needs
-them); the next ones are not.
+[the chat image](https://github.com/tcpassos/comfyui-docker/tree/master/chat)). Downloads land on the
+pod's container disk before they are copied to the Global volume, and the image keeps a
+copy of the models on that disk, because ComfyUI reads weights from a Global volume
+several times slower. Give such a pod a container disk of its models plus the largest
+one plus about 35 GB ([comfyforge.app](https://comfyforge.app) works it out).
 
 ### Remote ComfyUI
 
