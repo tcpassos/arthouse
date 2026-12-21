@@ -1232,6 +1232,52 @@ def mark_names(text: str, wanted: list[tuple[Entry, str | None]]) -> str:
     return text
 
 
+def video_text(scene: Scene, block: scenes.Block, start: str) -> str:
+    """The block's text as the video model reads it: each element it names (`@Mira`, or
+    a scene element's name as written) put in the same words as its start picture ("the
+    character", or the name where it tells two apart). A block that starts from the text
+    alone (`start` "text") also gets each named entry's traits and look, as its picture
+    would; one that starts from a picture or a clip has the look there already, and the
+    words would only crowd the movement. A mention of no one stays as it is."""
+    text = block.prompt.strip()
+    if "@" not in text and not scene.elements:
+        return text
+    everyone = elements_mod.entries(_cfg().data_dir)
+    if not everyone:
+        return text
+    wanted, _ = elements_mod.resolve(text, everyone, strict=False)
+    for entry in everyone:
+        if entry.id in scene.elements and written(text, entry.name) \
+                and all(e.id != entry.id for e, _ in wanted):
+            wanted.append((entry, None))
+    if not wanted:
+        return text
+    # The look a mention without one goes in with: the start picture's, else the block's.
+    kf = next((k for k in reversed(block.keyframes) if k.generation_id == block.start), None)
+    shown = {u.get("id"): u.get("variant") for u in (kf.used if kf else [])}
+    chosen = {w.id: w.variant for w in block.who}
+    wanted = [(e, v if v is not None else shown[e.id] if e.id in shown else chosen.get(e.id))
+              for e, v in wanted]
+    wanted = [(e, v if v in e.variants else None) for e, v in wanted]
+    # Who is in the picture decides "the character" or the name, as it did for the picture.
+    by_id = {e.id: e for e in everyone}
+    beside = [(by_id[i], None) for i in [*shown, *chosen]
+              if i in by_id and all(e.id != i for e, _ in wanted)]
+    together = wanted + list({e.id: (e, v) for e, v in beside}.values())
+    words = [elements_mod.plain_text(mark_names(text, wanted), together).strip()]
+    if start == "text":
+        names = elements_mod.named(together)
+        many = len({e.id for e, _ in together}) > 1
+        described: set[str] = set()
+        for entry, variant in wanted:
+            about = elements_mod.describe(entry, variant)
+            if about and entry.id not in described:
+                described.add(entry.id)
+                label = entry.name if entry.kind in names else _STAND_IN_LABEL[entry.kind]
+                words.append(f"{label}: {about}" if many else about)
+    return ". ".join(w.strip().rstrip(".") for w in words if w and w.strip())
+
+
 def _targets(scene: Scene, block: str | None, prompt: str | None) -> list[scenes.Block]:
     pl = scene_server._plans(scene)
     busy = set(drawing(scene.id))

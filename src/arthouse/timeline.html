@@ -31,8 +31,23 @@ button{cursor:pointer}
 .scr .card.on{background:rgba(0,0,0,.55)}
 .scr .card b{color:#fff;font-size:12px;font-weight:600;background:rgba(255,255,255,.12);padding:2px 8px;border-radius:99px}
 .tc{display:flex;align-items:center;gap:8px}
+/* the prompt and settings of what is on the monitor: mcp-media's details panel, over the editor's top */
+.top{position:relative}
+.dsf{position:absolute;inset:0 16px 14px;overflow:hidden;pointer-events:none;z-index:6;border-radius:12px}
+.dsf .det-panel{pointer-events:auto;max-height:100%;border-radius:12px;box-shadow:0 0 0 1px #ffffff14,0 16px 40px -16px #000000b3}
+/* lines of about 84 characters, with the scroll bar still at the panel's edge */
+.dsf .det-text,.dsf .det-list{padding-right:max(16px,calc(100% - 84ch - 16px))}
+.tc .det-open{margin-left:auto;width:36px;height:36px;padding:0;justify-content:center;border:0;background:var(--b2);box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:var(--mu);transition:background-color .14s,color .14s,transform .14s cubic-bezier(.22,1,.36,1)}
+.tc .det-open svg{width:18px;height:18px;stroke-width:2}
+.tc .det-label{display:none}
+.tc .det-open:hover{background:var(--b3);color:var(--tx)}
+.tc .det-open:active{transform:scale(.96)}
+.tc .det-open:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+/* open: the button stays, pressed, and closes it again */
+.tc .det-open.det-hiding{opacity:1;transform:none;pointer-events:auto;background:var(--b3);color:var(--tx)}
+.play{flex:none}.tc .tm{white-space:nowrap}
 @media(max-width:600px){.top{grid-template-columns:160px minmax(0,1fr)}.ins{height:320px!important}}
-@media(max-width:470px){.ins{height:356px!important}.ins .h{flex-wrap:wrap;row-gap:8px}.ins .h .vers{order:3;width:100%}#ov .card{font-size:0}#ov .card b{font-size:12px;margin:0}.blk .ticon{display:none}.top{grid-template-columns:minmax(0,1fr)}.mon{flex-direction:row;align-items:flex-end;gap:12px}.scr{width:132px;flex:none}}
+@media(max-width:470px){.ins{height:356px!important}.ins .h{flex-wrap:wrap;row-gap:8px}.ins .h .vers{order:3;width:100%}#ov .card{font-size:0}#ov .card b{font-size:12px;margin:0}.blk .ticon{display:none}.top{grid-template-columns:minmax(0,1fr)}.mon{display:grid;grid-template-columns:132px minmax(0,1fr);column-gap:12px;row-gap:8px;align-items:end}.scr{width:132px}.tc{grid-row:2;grid-column:1/-1}.mw{grid-row:1;grid-column:2}}
 .tc .tm{font-size:12px;color:var(--mu);font-variant-numeric:tabular-nums}
 .play svg{pointer-events:none}
 .play{border:0;width:36px;height:36px;border-radius:50%;background:var(--tx);color:var(--b1);display:grid;place-items:center}
@@ -294,8 +309,9 @@ body{margin:0;background:transparent;color:var(--ink);font:15px/1.55 system-ui,-
 <div class="cast" id="cast" hidden></div>
 <div class="top">
 <div class="mon"><div class="scr" id="scr"><video id="mv" playsinline muted preload="auto"></video><div id="ov"></div></div>
-<div class="tc"><button class="play" id="play" type="button" aria-label="Play"></button><button class="snd" id="snd" type="button" hidden></button><span class="tm" id="tm"></span></div><div class="mw" id="mw"></div></div>
+<div class="tc" id="tc"><button class="play" id="play" type="button" aria-label="Play"></button><button class="snd" id="snd" type="button" hidden></button><span class="tm" id="tm"></span></div><div class="mw" id="mw"></div></div>
 <div class="ins" id="ins"></div>
+<div class="dsf" id="dsf"></div>
 </div>
 <div class="tl" id="tl">
 <div class="ruler" id="ruler" aria-label="Time ruler"></div>
@@ -306,6 +322,7 @@ body{margin:0;background:transparent;color:var(--ink);font:15px/1.55 system-ui,-
 <div class="pop" id="pop" hidden></div>
 <input type="file" id="file" accept="image/*,video/*" hidden>
 </section>
+<!-- mcp-media details panel -->
 <script type="application/json" id="i18n">{}</script>
 <script>
 {
@@ -563,7 +580,7 @@ function monitor(force){
  if($('play').dataset.on!==String(S.playing)){$('play').dataset.on=String(S.playing);
   $('play').innerHTML=S.playing?'<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>':'<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
   $('play').setAttribute('aria-label',S.playing?T('timeline.pause'):T('timeline.play'));}
- if(!B.length){v.style.visibility='hidden';ov.innerHTML=`<div class="card">${T('timeline.nothing_on_the_timeline')}</div>`;lastShown='';return}
+ if(!B.length){v.style.visibility='hidden';ov.innerHTML=`<div class="card">${T('timeline.nothing_on_the_timeline')}</div>`;lastShown='';showDetails(null);return}
  const joined=joinedUrl();soundButton(!!joined);
  const {i,off:blockOff}=at(S.t),b=B[i],st=state(i);
  let src=null,from=0,off=blockOff;
@@ -583,8 +600,36 @@ function monitor(force){
   v.pause();v.style.visibility='hidden';
   if(key!==lastShown&&!pictureOnMonitor(b,ov))ov.innerHTML=b.type==='image'?`<img class="still" src="${U(MEDIA[b.m].src)}" alt=""><div class="card on"><b>${st==='run'?T('timeline.generating'):T('timeline.no_video_yet')}</b>${esc(short(b.text,90))}</div>`:`<div class="card"><b>${st==='run'?T('timeline.generating'):T('timeline.no_video_yet')}</b>${esc(short(b.text,90))}</div>`;
  }
- lastShown=key;placeHead();
+ lastShown=key;placeHead();showDetails(shownGen(b));
 }
+/* What the model read for what the monitor shows, and the settings it ran with: the
+   version of the block under the playhead (its own clip), else its start picture, else
+   the video put there. Fetched once per picture or video, when it comes on screen. */
+const DET=window.McpMediaDetails?window.McpMediaDetails.attach($('dsf'),{screen:$('scr'),locale:LANG}):null;
+if(DET)$('tc').appendChild(DET.button);
+const DETS=new Map(),DETASK=new Set();let detId=null,detTimer=0;
+function shownGen(b){if(!b)return null;if(b.type==='video')return b.m||null;
+ const t=shownTake(b);if(t)return t.details_id||t.generation_id||null;return b.type==='image'&&b.m||null}
+/* Another picture's texts never stay up: until the new ones come, nothing is shown. */
+function setDetails(list){if(!DET)return;
+ // Closed for lack of texts: the keys go on from Play, not from the page's top.
+ const had=DET.isOpen&&DET.owns(document.activeElement);DET.set(list);
+ if(had&&!list.length)$('play').focus({preventScroll:true})}
+function showDetails(id){if(!DET||id===detId||$('moved'))return;detId=id;clearTimeout(detTimer);
+ if(!id||!SCENE.id){setDetails([]);return}
+ if(DETS.has(id)){setDetails(DETS.get(id));return}
+ setDetails([]);
+ // Not while the playhead only passes through a block.
+ detTimer=setTimeout(()=>fetchDetails(id),250)}
+async function fetchDetails(id){if(DETASK.has(id))return;DETASK.add(id);let got=null;
+ try{const d=parse(await host.callTool('generation_details',{generation_id:id},20000));if(Array.isArray(d.details))got=d.details}
+ catch(e){}
+ finally{DETASK.delete(id)}
+ if($('moved'))return;
+ // An empty answer may be a video not done yet: asked again next time, not kept.
+ if(got&&got.length)DETS.set(id,got);
+ // A failed ask leaves the button hidden; it is asked again when it comes back on screen.
+ if(detId===id&&got)setDetails(got)}
 let raf=0,last=0;
 function tick(ts){if(!S.playing)return;S.t+=(ts-last)/1000;last=ts;if(S.t>=total()){S.t=0}monitor();raf=requestAnimationFrame(tick)}
 function toggleSound(){SOUND=!SOUND;monitor()}
@@ -897,6 +942,7 @@ function addAt(at,o){
 }
 document.addEventListener('pointerdown',e=>{if(!$('pop').hidden&&!e.target.closest('#pop')&&!e.target.closest('[data-add]')&&!e.target.closest('[data-seam]')&&!e.target.closest('[data-w]')&&!e.target.closest('[data-gm]')){opener=null;closePop()}});
 document.addEventListener('keydown',e=>{
+ if(DET&&DET.owns(e.target))return;
  const typing=/INPUT|TEXTAREA/.test(document.activeElement.tagName);
  if(e.key==='Escape'&&!$('pop').hidden){closePop();return}
  if(typing)return;
@@ -1181,7 +1227,7 @@ async function tellDone(v){
  }catch(e){}finally{TELLING=false}
 }
 function retired(){if(!(SV&&EPOCH&&SV.page_epoch>EPOCH))return false;
- if(!$('moved')){POLL=false;clearTimeout(timer);const d=document.createElement('div');d.className='moved';d.id='moved';d.textContent=T('timeline.this_editor_was_opened_again_further');$('ed').appendChild(d)}
+ if(!$('moved')){POLL=false;clearTimeout(timer);if(DET){DET.dismiss();DET.set([]);detId=null;clearTimeout(detTimer)}const d=document.createElement('div');d.className='moved';d.id='moved';d.textContent=T('timeline.this_editor_was_opened_again_further');$('ed').appendChild(d)}
  return true}
 
 /* the host: MCP Apps over postMessage */
@@ -1222,6 +1268,7 @@ function setLang(locale){if(!useLang(locale))return;
  $('redo').setAttribute('aria-label',T('timeline.redo'));$('redo').title=T('timeline.redo_ctrl_shift_z');
  $('ruler').setAttribute('aria-label',T('timeline.time_ruler'));
  $('ttl').textContent=(SV&&SV.title)||T('timeline.scene');
+ if(DET)DET.setLocale(LANG);
  if(!$('pop').hidden)closePop();
  delete $('play').dataset.on;lastShown='';
  if(!S.drag){const typing=document.activeElement&&document.activeElement.id==='tx';draw(!typing,false)}

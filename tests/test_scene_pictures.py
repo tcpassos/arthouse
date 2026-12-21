@@ -283,3 +283,45 @@ def test_a_failed_picture_is_in_the_block_view(world):  # noqa: F811
         assert view["blocks"][0]["picture_error"] == "ComfyUI said no"
     finally:
         elements_server._pic_errors.pop((SID, "a"), None)
+
+
+def test_the_video_reads_the_block_s_elements_in_words(world):  # noqa: F811
+    _, cfg, source = world
+    scenes.save(cfg.data_dir, _scene())
+    mira = _mira(cfg, source)
+    elements_server.elements("add", name="Mira", variant="winter", look="red coat")
+    elements_server.elements("add", name="Nora", traits="short grey hair", generation_id=source.id,
+                             scene_id=SID)
+    scene = scenes.load(cfg.data_dir, SID)
+    text = lambda prompt, how, **kw: elements_server.video_text(  # noqa: E731
+        scene, Block(id="a", kind="gen", prompt=prompt, **kw), how)
+    # No one named: the text as it is.
+    assert text("  a bird flies ", "image") == "a bird flies"
+    # From a picture: the mention in the picture's words, no traits.
+    assert text("@Mira lifts the mug", "image") == "the character lifts the mug"
+    # From the text alone: the traits and the look too; the name tells two apart.
+    assert text("@Mira hugs Nora", "text") == (
+        "Mira hugs Nora. Mira: green eyes, freckles, yellow raincoat. Nora: short grey hair")
+    # The look of the start picture, when the mention names none.
+    kf = Keyframe(generation_id="g1", used=[{"id": mira, "variant": "winter"}])
+    assert text("@Mira waves", "text", start="g1", keyframes=[kf]) == \
+        "the character waves. green eyes, freckles, red coat"
+    assert text("@Mira:winter waves", "text") == "the character waves. green eyes, freckles, red coat"
+    # An @ of no one stays.
+    assert text("a sign reads @shop", "image") == "a sign reads @shop"
+
+
+def test_the_video_names_who_its_picture_named(world):  # noqa: F811
+    _, cfg, source = world
+    scenes.save(cfg.data_dir, _scene())
+    mira = _mira(cfg, source)
+    elements_server.elements("add", name="Leo", traits="tall", generation_id=source.id, scene_id=SID)
+    leo = elements_mod.find(cfg.data_dir, "Leo").id
+    scene = scenes.load(cfg.data_dir, SID)
+    # Two characters in the picture: the name, as the picture had it, though only one is named.
+    block = Block(id="a", kind="gen", prompt="@Mira waves", who=[Who(id=mira), Who(id=leo)])
+    assert elements_server.video_text(scene, block, "image") == "Mira waves"
+    # Described once, whatever looks the text names.
+    elements_server.elements("add", name="Mira", variant="winter", look="red coat")
+    block = Block(id="a", kind="gen", prompt="@Mira:winter and @Mira")
+    assert elements_server.video_text(scene, block, "text").count("green eyes") == 1

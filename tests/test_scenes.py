@@ -11,7 +11,7 @@ import httpx
 import pytest
 from PIL import Image
 
-from arthouse import montage, scene_server, scenes, server
+from arthouse import elements_server, montage, scene_server, scenes, server
 from arthouse.modelpkg import load_package
 from arthouse.render import generate as gen_mod
 from arthouse.render.client import ComfyClient
@@ -782,3 +782,37 @@ async def test_a_scene_this_comfyui_cannot_run_says_so_before_queuing(comfy, mon
     monkeypatch.setattr(workflow_mod, "missing", real)
     assert _out(await scene_server.render_scene(sid))["generating"] is True
     await _settled(sid)
+
+
+@pytest.mark.asyncio
+async def test_a_block_s_mention_reaches_the_video_model_in_words(comfy):
+    image = _image()
+    elements_server.elements("add", name="Mira", traits="green eyes", look="yellow raincoat",
+                             generation_id=_image())
+    sid = _out(scene_server.plan_scene("clips", [
+        {"start": image, "prompt": "@Mira waves at @nobody", "seconds": 1}]))["scene_id"]
+    await scene_server.render_scene(sid)
+    scene = await _settled(sid)
+    take = next(iter(scene.takes.values()))[0]
+    made = gen_mod.load_generation(server.settings().generations_dir, take.generation_id)
+    # As in its start picture: "the character", and no traits (the picture has the look);
+    # an @ that names no one is the text's own.
+    assert made.prompt == "the character waves at @nobody"
+
+
+def test_a_page_reads_what_a_scene_s_version_was_made_from(comfy):
+    image = _image()
+    out = json.loads(server.generation_details(image))
+    assert [d["title"]["en"] for d in out["details"]] == ["Prompt"]
+    assert out["details"][0]["text"] == "a bird"
+    for bad in ("../etc", "nope-0000", ""):
+        assert json.loads(server.generation_details(bad))["details"] == []
+
+
+def test_the_editor_page_carries_the_details_panel_once():
+    import mcp_media
+    page = scene_server.timeline_page()
+    script = mcp_media.details_script()
+    assert page.count(script) == 1 and scene_server.DETAILS_SCRIPT not in page
+    # Before the editor's own script, which attaches it.
+    assert page.index(script) < page.index("McpMediaDetails.attach(")
