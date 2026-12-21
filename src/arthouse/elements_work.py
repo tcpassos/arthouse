@@ -33,7 +33,6 @@ from arthouse.render import control as control_mod
 from arthouse.render import generate as gen_mod
 from arthouse.render import library
 from arthouse.render import workflow as workflow_mod
-from arthouse.scenes import Scene
 
 logger = logging.getLogger(__name__)
 
@@ -454,9 +453,8 @@ async def _make(item: Item) -> None:
             wanted.insert(0, (shown, item.variant))
         else:
             wanted = [(e, item.variant if e.id == shown.id and not v else v) for e, v in wanted]
-        scene = Scene(id="scene-elements-try", model="")
         prompt, controls, loras, _ = elements_server._compose(
-            text, wanted, pkg, scene, dims, await elements_server.usable_controls(pkg, wanted),
+            text, wanted, pkg, "", dims, await elements_server.usable_controls(pkg, wanted),
             file=file)
         control = controls[0] if len(controls) == 1 else controls or None
     if _is_cancelled(item):
