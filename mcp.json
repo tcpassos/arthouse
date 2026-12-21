@@ -12,7 +12,7 @@
     },
     "danbooru": {
       "command": "uvx",
-      "args": ["--from", "https://github.com/tcpassos/mcp-danbooru-characters/archive/refs/heads/master.tar.gz", "mcp-danbooru"]
+      "args": ["--from", "https://github.com/tcpassos/mcp-danbooru/archive/refs/tags/v0.2.0.tar.gz", "mcp-danbooru"]
     },
     "civitai": {
       "command": "node",
