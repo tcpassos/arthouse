@@ -46,7 +46,7 @@ async def test_a_grid_by_link_carries_thumbnails(comfy, public, monkeypatch):  #
     assert config["title"] == "Hoje" and len(config["items"]) == 5
     assert all(item["src"].startswith("https://pod.test/") and item["thumb"] for item in config["items"])
     told = json.loads(result.content[0].text)
-    assert "pod.test" not in result.content[0].text and "compare a few right there" in told["next"]
+    assert "pod.test" not in result.content[0].text and "call compare_images with those" in told["next"]
 
 
 async def test_refusals(comfy):  # noqa: F811

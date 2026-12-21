@@ -5156,7 +5156,7 @@ def _full_picture(gen: Generation) -> str | None:
 def show_images(generation_ids: list[str], labels: list[str] | None = None,
                 title: str | None = None, ctx: Context | None = None) -> CallToolResult:
     """Show finished images in the chat: one large, or up to 24 as a grid, numbered,
-    where the user opens any of them large and can compare a few side by side. Use it
+    where the user opens any of them large. Use it
     when a result's `next` says to, for variations and versions to choose from (only the
     new ones, in the order they were made), for a series, and to show images again
     ("show me what I made today"). To see a change beside the image it came from, use
@@ -5218,8 +5218,8 @@ def show_images(generation_ids: list[str], labels: list[str] | None = None,
         **({"left_out": "Only the first 24 are shown."} if cut else {}),
         next=("The image is on screen. " if one else
               "The images are on screen, numbered as above; the person can open any of "
-              "them and compare a few right there, so do not call compare_images for "
-              "that. ") +
+              "them large. When they ask to see some side by side, call compare_images "
+              "with those. ") +
              "Say so in a sentence; do not paste links or put the image in markdown. " +
              (("Give the " + ("path above in one line" if one else
                               "paths above too, numbered, in one short line each") +

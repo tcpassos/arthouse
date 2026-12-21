@@ -425,8 +425,7 @@ nor for a video.
 ## Showing images
 
 `show_images` shows finished images on a page in the chat: one large, with zoom, or up
-to 24 as a numbered grid where the user opens any of them and compares a few right
-there. Call it:
+to 24 as a numbered grid where the user opens any of them large. Call it:
 
 - when a result's `next` says to: the chat cannot load the image from a link (arthouse
   runs on the user's computer), and a markdown image of a path shows nothing;
@@ -438,6 +437,6 @@ there. Call it:
   `list_generations`).
 
 To see a change beside the image it came from, use `compare_images` instead; do not
-call `compare_images` after `show_images` for the same images. After it, say in a sentence that the images are on screen, and when the
+call `compare_images` after `show_images` unless the user asks to compare some. After it, say in a sentence that the images are on screen, and when the
 user should pick one, ask for its number. When the result gives file paths, give them
 too, in one short line each, as where the files are: some chats do not show the page.
