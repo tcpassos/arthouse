@@ -16,6 +16,9 @@ import logging
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
+
+from mcp.server.transport_security import TransportSecuritySettings
 
 from arthouse import images
 
@@ -110,19 +113,40 @@ class _Routes:
             await self.mcp_app(scope, receive, send)
 
 
+def transport_security(host: str, public_url: str) -> TransportSecuritySettings | None:
+    """The MCP SDK's DNS rebinding protection for a loopback bind that is also reached
+    through `public_url` (a reverse proxy in front of it, such as the pod's nginx): the
+    loopback addresses the SDK allows on its own, plus that address. None leaves the
+    SDK's own choice, which is the same without a public address."""
+    if host not in LOOPBACK_HOSTS or not public_url:
+        return None
+    parts = urlsplit(public_url)
+    hosts = ["127.0.0.1:*", "localhost:*", "[::1]:*"]
+    origins = ["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"]
+    if parts.netloc and parts.netloc not in hosts:
+        hosts.append(parts.netloc)
+        origins.append(f"{parts.scheme}://{parts.netloc}")
+    return TransportSecuritySettings(allowed_hosts=hosts, allowed_origins=origins)
+
+
 def build_app(server: Any, *, host: str, token: str, images_dir: Path | None = None,
-              uploads: images.Uploads | None = None, path: str = "/mcp") -> ASGIApp:
+              uploads: images.Uploads | None = None, path: str = "/mcp",
+              public_url: str = "", signing_secret: str = "") -> ASGIApp:
     """The MCP server's streamable HTTP app, behind the token when one is set.
 
     With `images_dir`, `/images/<file>` serves generated images to signed URLs
-    (see arthouse.images), and with `uploads` takes the pictures it is waiting for."""
+    (see arthouse.images; signed with `signing_secret`, else the token), and with
+    `uploads` takes the pictures it is waiting for. `public_url` is the address a proxy
+    in front of a loopback bind is reached at: requests that name it are let through."""
     check_config(host, token)
-    app: ASGIApp = server.streamable_http_app(streamable_http_path=path, host=host)
+    app: ASGIApp = server.streamable_http_app(
+        streamable_http_path=path, host=host,
+        transport_security=transport_security(host, public_url))
     if token:
         app = BearerTokenMiddleware(app, token)
     else:
         logger.warning("serving MCP over HTTP on %s without a token; only this machine "
                        "can reach it", host)
     if images_dir is not None:
-        app = _Routes(app, images.ImageRoute(images_dir, images.signing_key(token), uploads))
+        app = _Routes(app, images.ImageRoute(images_dir, images.signing_key(signing_secret or token), uploads))
     return app

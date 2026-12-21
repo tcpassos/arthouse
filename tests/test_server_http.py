@@ -17,7 +17,7 @@ from mcp.shared._httpx_utils import create_mcp_http_client
 # The fake ComfyUI from the stdio test, as a fixture here too.
 from test_server_stdio import comfy  # noqa: F401
 
-from arthouse import http
+from arthouse import http, images
 
 TOKEN = "test-token-0123456789abcdef"
 
@@ -79,12 +79,13 @@ def test_exposed_server_without_token_does_not_start(tmp_path):
     assert done.returncode != 0 and "ARTHOUSE_HTTP_TOKEN" in done.stderr
 
 
-@pytest.fixture
-def http_server(tmp_path, comfy):  # noqa: F811  (the imported fixture)
+def _start_server(tmp_path, comfy, **extra):
+    """arthouse over HTTP on a free loopback port; yields (port, process)."""
     port = _free_port()
     env = _env(tmp_path, ARTHOUSE_HTTP_HOST="127.0.0.1", ARTHOUSE_HTTP_PORT=str(port),
                ARTHOUSE_HTTP_TOKEN=TOKEN, ARTHOUSE_COMFYUI_URL=comfy,
                ARTHOUSE_PUBLIC_URL=f"http://127.0.0.1:{port}/")
+    env.update({k: v.format(port=port) for k, v in extra.items()})
     proc = subprocess.Popen([sys.executable, "-m", "arthouse.server"], env=env, cwd=str(tmp_path),
                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     deadline = time.monotonic() + 30
@@ -99,9 +100,76 @@ def http_server(tmp_path, comfy):  # noqa: F811  (the imported fixture)
     else:
         proc.kill()
         pytest.fail("the HTTP server did not start listening")
+    return port, proc
+
+
+@pytest.fixture
+def http_server(tmp_path, comfy):  # noqa: F811  (the imported fixture)
+    port, proc = _start_server(tmp_path, comfy)
     yield f"http://127.0.0.1:{port}/mcp"
     proc.terminate()
     proc.wait(timeout=10)
+
+
+PUBLIC = "https://abc123-8080.proxy.runpod.net"
+
+
+@pytest.fixture
+def proxied_server(tmp_path, comfy):  # noqa: F811
+    """arthouse behind a proxy: reached at PUBLIC, with its own image-signing secret."""
+    port, proc = _start_server(tmp_path, comfy, ARTHOUSE_PUBLIC_URL=PUBLIC,
+                               ARTHOUSE_SIGNING_KEY="an older token kept on the volume")
+    yield f"http://127.0.0.1:{port}/mcp"
+    proc.terminate()
+    proc.wait(timeout=10)
+
+
+INIT = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                   "clientInfo": {"name": "test", "version": "0"}}}
+HEADERS = {"Authorization": f"Bearer {TOKEN}", "Accept": "application/json, text/event-stream"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("host, origin, status", [
+    ("abc123-8080.proxy.runpod.net", None, 200),
+    ("abc123-8080.proxy.runpod.net", PUBLIC, 200),
+    ("evil.example", None, 421),
+    ("abc123-8080.proxy.runpod.net", "https://evil.example", 403),
+])
+async def test_the_public_address_passes_the_host_check(proxied_server, host, origin, status):
+    headers = {**HEADERS, "Host": host, **({"Origin": origin} if origin else {})}
+    async with httpx.AsyncClient() as client:
+        response = await client.post(proxied_server, json=INIT, headers=headers)
+    assert response.status_code == status
+
+
+@pytest.mark.asyncio
+async def test_image_urls_are_signed_with_the_signing_secret(proxied_server):
+    client = create_mcp_http_client(headers={"Authorization": f"Bearer {TOKEN}"})
+    async with client, streamable_http_client(proxied_server, http_client=client) as streams, \
+            ClientSession(streams[0], streams[1]) as session:
+        await session.initialize()
+        result = await session.call_tool("render", {"prompt": "1girl", "seed": 5})
+        summary = json.loads(result.content[0].text)
+    url = summary["image_url"]
+    name = f"{summary['generation_id']}.png"
+    assert url.startswith(f"{PUBLIC}/images/{name}?sig=")
+    key = images.signing_key("an older token kept on the volume")
+    assert url.endswith("sig=" + images.sign(name, key))
+    local = url.replace(PUBLIC, proxied_server.removesuffix("/mcp"))
+    async with httpx.AsyncClient() as plain:
+        assert (await plain.get(local)).status_code == 200
+
+
+def test_transport_security_adds_the_public_address():
+    assert http.transport_security("127.0.0.1", "") is None
+    assert http.transport_security("0.0.0.0", PUBLIC) is None
+    settings = http.transport_security("127.0.0.1", "http://localhost:8080")
+    assert "localhost:8080" in settings.allowed_hosts or "localhost:*" in settings.allowed_hosts
+    settings = http.transport_security("127.0.0.1", PUBLIC)
+    assert "abc123-8080.proxy.runpod.net" in settings.allowed_hosts
+    assert PUBLIC in settings.allowed_origins
 
 
 @pytest.mark.asyncio

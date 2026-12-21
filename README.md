@@ -307,7 +307,8 @@ All through environment variables.
 | `ARTHOUSE_HTTP_TOKEN` | empty | Bearer token every HTTP request must carry, at least 24 characters. A client that sends its own `Authorization` (Open WebUI forwarding the user's session) sends it as `X-Arthouse-Token: <token>` instead |
 | `ARTHOUSE_OPENWEBUI_URL` | empty | Open WebUI's address as arthouse reaches it (`http://127.0.0.1:3000` in the chat image). With it, `import_image(attachment=...)` reads a picture attached in the chat a request comes from: Open WebUI must send the user's session (`auth_type: session`) and the headers `X-Arthouse-Chat-Id: {{CHAT_ID}}` and `X-Arthouse-User-Message-Id: {{USER_MESSAGE_ID}}` |
 | `ARTHOUSE_IMPORT_DIRS` | empty | More folders `import_image(path=...)` may read pictures from, separated by `:` (`;` on Windows). Over stdio only |
-| `ARTHOUSE_PUBLIC_URL` | empty | Address the HTTP server is reached at from outside. When set, results carry a signed `image_url` |
+| `ARTHOUSE_PUBLIC_URL` | empty | Address the HTTP server is reached at from outside. When set, results carry a signed `image_url`. Requests that name it (`Host`, `Origin`) pass the MCP SDK's DNS rebinding check when arthouse is bound to loopback behind a proxy |
+| `ARTHOUSE_SIGNING_KEY` | empty | Secret the image URLs are signed with. Unset, the token signs them. Set it to the old token to change the token without breaking the links already handed out |
 | `ARTHOUSE_COMFYUI_MODELS_DIR` | empty | ComfyUI's `models` folder, when arthouse runs on the same disk (e.g. `/workspace/models`). Turns on `install_file`, `install_package` and `install_node`, and lets arthouse identify the files there on Civitai by their hash. Unset, and with ComfyUI at a local address, arthouse asks that ComfyUI where its folders are (`/internal/folder_paths`) and uses them when the files it lists are on this disk; otherwise installing is not available |
 | `ARTHOUSE_PAGES` | empty | `on` or `off` forces arthouse's pages (comparison, gallery, player, canvas, scene editor) for every client of this process; `on` also trusts that they appear, so results leave out the way in words. Empty: pages when the client says it shows them (MCP Apps); until a page of that kind has run on the connection, each result also says what to do in words if no page appears |
 | `ARTHOUSE_COMFYUI_OUTPUT_DIR` | empty | ComfyUI's `output` folder, when arthouse runs on the same disk (e.g. `/workspace/output`). The image ComfyUI saved there gets the same Civitai metadata as arthouse's copy. Unset, and with ComfyUI at a local address, arthouse uses the folder ComfyUI's command line names, or `output` beside its `models`. Either way a file there is only rewritten when it is the same image arthouse received |
@@ -399,8 +400,18 @@ With `ARTHOUSE_PUBLIC_URL` set (for example `https://<pod-id>-8765.proxy.runpod.
 `render`, `get_generation` and `list_generations` also return an `image_url` that serves
 the full image from `/images/<file>`. A browser cannot send the bearer header, so each
 URL carries its own signature, `?sig=`, an HMAC of the file name under a key derived
-from the token. It reveals nothing about the token, and changing the token revokes
-every URL handed out before. A URL does not expire on its own.
+from the token (or from `ARTHOUSE_SIGNING_KEY`, when set). It reveals nothing about the
+token. Changing the key revokes every URL handed out before, so a server that changes
+its token and keeps its links sets `ARTHOUSE_SIGNING_KEY` to the old one. A URL does not
+expire on its own.
+
+Bound to `127.0.0.1` behind a reverse proxy (the chat image's nginx), arthouse accepts
+the proxy's address only when it is `ARTHOUSE_PUBLIC_URL`: the MCP SDK refuses any other
+`Host` (421) or browser `Origin` (403). The proxy must pass the `Host` the client sent,
+port included (nginx: `proxy_set_header Host $http_host`).
+
+The token gives full use of the pod: whoever holds it can install custom nodes, whose
+code runs on the machine. Treat it like the pod's own password.
 
 The server keeps one ComfyUI address, one model and one data directory for everyone
 connected: `connect` from one client changes it for all. Serve one user per process.
