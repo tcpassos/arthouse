@@ -64,7 +64,8 @@ mudaram) e o template do chat no Runpod.
 .claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.19.0)
 .mcp.json                                      registra o arthouse, o mcp-danbooru, o civitai e o huggingface
 skills/generate-image/SKILL.md                 ciclo: pedido, ficha da cena, prompt, render, correção
-skills/generate-video/SKILL.md                 vídeo a partir de uma imagem, clipe por clipe
+skills/generate-video/SKILL.md                 vídeo: qual caminho, o primeiro get_guide, arquivos que faltam
+src/arthouse/video_guide.md                    vídeo clipe por clipe e cenas; o get_guide o dá com cada pacote de vídeo
 skills/setup-environment/                      SKILL.md, local.md, troubleshooting.md
 skills/civitai/, skills/huggingface/           busca de LoRAs e modelos pelos servidores MCP dos sites
 models/anima/                                  model.yaml, guide.md, generate.json, comfyforge.json

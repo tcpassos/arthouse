@@ -59,8 +59,11 @@ def test_skills_name_no_model():
             if not pkg.works_on:  # an extra's title opens with an ordinary word ("New")
                 words.add((pkg.title or pkg.name).split()[0])
     words -= {"video", "Video"}  # the video tools package; "video" is an ordinary word
-    for skill in ("generate-image", "generate-video"):
-        text = (ROOT / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
+    for where in (ROOT / "skills" / "generate-image" / "SKILL.md",
+                  ROOT / "skills" / "generate-video" / "SKILL.md",
+                  srv.VIDEO_GUIDE):
+        skill = where.name
+        text = where.read_text(encoding="utf-8")
         text = re.sub(r"\(SDXL, Flux, Illustrious\s+next\s+to\s+Anima, say\)", "", text)
         for word in words:
             assert not re.search(rf"\b{re.escape(word)}\b", text, re.IGNORECASE), (skill, word)
@@ -126,5 +129,8 @@ async def test_what_is_not_ready_is_not_offered(monkeypatch):
 
 
 def test_the_video_skill_stays_small():
+    # The chat pastes the skill into every message; what is about making a clip or a
+    # scene is in src/arthouse/video_guide.md, read with a video package's guide.
     skill = (ROOT / "skills" / "generate-video" / "SKILL.md").stat().st_size
-    assert skill <= 12_000, skill
+    assert skill <= 4_500, skill
+    assert srv.VIDEO_GUIDE.stat().st_size <= 10_000

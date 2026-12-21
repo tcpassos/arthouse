@@ -7,4 +7,5 @@ description: Turn an image into a video clip through the user's own ComfyUI, and
 
 The procedure lives in one place, shared by every agent. Read and follow
 [skills/generate-video/SKILL.md](../../../skills/generate-video/SKILL.md) exactly.
-The workflows and the model's prompt rules come from the arthouse tool `get_guide`.
+The workflows, the model's prompt rules and how to make each clip or scene come from
+the arthouse tool `get_guide`.

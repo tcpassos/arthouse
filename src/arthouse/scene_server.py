@@ -825,7 +825,8 @@ Args:
     aspect: The pictures' shape with `elements`: "16:9" (default), "9:16", "1:1"...
     end: An image the shot must end on, if any.
     beats: What happens, one short English sentence per moment, in order.
-    blocks: The blocks in order, in place of seconds/start/end/beats. """ + _BLOCKS_HELP + """
+    blocks: The blocks in order, in place of seconds/start/end/beats. Each block as
+        scene_update describes it.
     title: A short name for the scene, in the user's language.
     style: English words added to every block's prompt (look, light, camera).
     size: The package's size value (wan22: resolution 480 or 720). Omit for its default
