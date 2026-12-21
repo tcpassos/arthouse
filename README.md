@@ -77,7 +77,7 @@ the player and the comparison from [mcp-media](https://github.com/tcpassos/mcp-m
 
 ## Status
 
-Version 0.18.0, still young. Images (Anima, Krea 2), video (Wan 2.2, LTX 2.5 and
+Version 0.18.1, still young. Images (Anima, Krea 2), video (Wan 2.2, LTX 2.5 and
 MiniMax H3 with sound), video finishing and views of a place (`angles`) render against a real ComfyUI on
 Runpod pods, and a local LLM in the chat image has driven them from plain requests,
 including installing a missing model package from the chat. Scenes of several clips
@@ -356,7 +356,9 @@ In the chat image on Runpod, the models can go on a Global volume and the data o
 small Network volume (see
 [the chat image](https://github.com/tcpassos/comfyui-docker/tree/master/chat)). Give such
 a pod a container disk of 40 GB or more: downloads land there before they are copied to
-the Global volume.
+the Global volume. The first render with each model after a boot is slower there, by a few
+minutes for a video model (ComfyUI reads the weights from the Global volume as it needs
+them); the next ones are not.
 
 ### Remote ComfyUI
 
