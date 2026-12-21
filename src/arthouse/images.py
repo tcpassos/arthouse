@@ -59,11 +59,12 @@ def _span(header: str, size: int) -> tuple[int, int] | None:
     return (first, last - first + 1) if first <= last else None
 
 
-def signing_key(token: str) -> bytes:
-    """A key for image URLs, derived from the HTTP token. Empty without a token."""
-    if not token:
+def signing_key(secret: str) -> bytes:
+    """A key for image URLs, derived from a secret: ARTHOUSE_SIGNING_KEY, else the HTTP
+    token. Empty without one."""
+    if not secret:
         return b""
-    return hmac.new(token.encode(), b"arthouse image urls v1", hashlib.sha256).digest()
+    return hmac.new(secret.encode(), b"arthouse image urls v1", hashlib.sha256).digest()
 
 
 #: Letters and digits of a signature: none that reads like another (no 0/o, 1/l/i).

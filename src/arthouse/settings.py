@@ -98,6 +98,10 @@ class PluginSettings:
     http_port: int = 8765
     #: Bearer token every HTTP request must carry. Required unless bound to loopback.
     http_token: str = ""
+    #: Secret the image URLs are signed with. Unset, the HTTP token signs them. Kept apart
+    #: so the token can change (a pod that takes it from a Runpod secret) without breaking
+    #: the links already in a chat's history.
+    signing_secret: str = ""
     #: Address the HTTP server is reached at from outside (e.g. the Runpod proxy URL).
     #: When set, results carry an `image_url` next to `image_path`.
     public_url: str = ""
@@ -160,6 +164,7 @@ def load_settings() -> PluginSettings:
         http_port=int(os.environ.get("ARTHOUSE_HTTP_PORT", "8765")),
         http_token=os.environ.get("ARTHOUSE_HTTP_TOKEN", "").strip(),
         public_url=os.environ.get("ARTHOUSE_PUBLIC_URL", "").strip().rstrip("/"),
+        signing_secret=os.environ.get("ARTHOUSE_SIGNING_KEY", "").strip(),
         # Not resolved: on a pod `models` may be a link to another disk (a Runpod
         # global volume), and the folders beside it (custom_nodes) are found from the
         # link's own place.

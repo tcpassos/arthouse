@@ -585,7 +585,7 @@ def _image_url(path: str | None) -> str | None:
     cfg = settings()
     if not path or not _has_public_url():
         return None
-    return images.url_for(path, cfg.public_url, images.signing_key(cfg.http_token))
+    return images.url_for(path, cfg.public_url, images.signing_key(cfg.signing_secret or cfg.http_token))
 
 
 _SILENT = ("ComfyUI stopped answering after it took this job; it is most likely still "
@@ -6217,7 +6217,9 @@ def main() -> None:
         _let_the_player_load(cfg.public_url)
         _let_the_editor_load(cfg.public_url)
         app = http.build_app(mcp, host=cfg.http_host, token=cfg.http_token,
-                             images_dir=cfg.images_dir, uploads=uploads)
+                             images_dir=cfg.images_dir, uploads=uploads,
+                             public_url=cfg.public_url,
+                             signing_secret=cfg.signing_secret)
     except http.HttpConfigError as exc:
         sys.exit(f"arthouse: {exc}")
     except connection.ConnectionError_ as exc:
