@@ -1325,7 +1325,7 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     variações e várias versões (`render` com `count`), comparação só para o antes e depois
     de uma mudança pedida numa imagem (#78). O pacote `h3` não instalava: o modelo de 15 GB
     passava do limite de 4 GB de `install_pinned`; a lista de um pacote, com sha256, não tem
-    mais limite de tamanho (este PR). No comfyui-docker (#24): a 8188 aceita a senha do chat
+    mais limite de tamanho (também no #78). No comfyui-docker (#24): a 8188 aceita a senha do chat
     de qualquer tamanho (ela já ia em base64url; o defeito era o mínimo de 15 bytes, não
     caractere especial), limite de 10 tentativas por minuto, aviso no boot com menos de 12
     bytes e a página de login diz por que a senha não vale quando não vale. Imagens
