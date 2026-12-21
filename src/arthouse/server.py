@@ -4149,8 +4149,9 @@ def _keep_offer(gen: Generation) -> str | None:
         if not isinstance(c, dict) or c.get("kind") != follow.control:
             continue
         source = gen_mod.load_generation(cfg.generations_dir, str(c.get("generation_id")))
+        # Not one made from the elements either: that character is kept already.
         if source is not None and source.operation != elements_server.CAST_REF \
-                and source.id not in kept:
+                and source.id not in kept and not source.elements:
             return _KEEP_FOLLOWED
     return None
 

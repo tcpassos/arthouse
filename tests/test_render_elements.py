@@ -137,6 +137,12 @@ async def test_a_character_followed_from_an_earlier_picture_is_offered_to_keep(w
     assert "elements" not in plain.get("next", "")
     # Once an entry is made from that picture, it is kept: nothing to offer.
     _mira(source.id)
+    # Following a picture made from the elements offers nothing either.
+    made = _told(await server.render("@Mira waves", package="anima"))
+    from_entry = _told(await server.render(
+        "1girl, beach", package="anima",
+        control={"generation_id": made["generation_id"], "kind": "character"}))
+    assert "elements" not in from_entry.get("next", "")
     kept = _told(await server.render("1girl, beach", package="anima",
                                      control={"generation_id": source.id, "kind": "character"}))
     assert "elements" not in kept.get("next", "")
