@@ -20,6 +20,14 @@ def _only_package(request, monkeypatch, tmp_path_factory):
     monkeypatch.setattr(server, "_settings", None)
     monkeypatch.setattr(server, "_packages", None)
     monkeypatch.setattr(server, "_last_available", None)
+    # Nor from what an earlier test found ready: every tool shows until a test asks.
+    # The tool list looks at what is ready in the background only in a module that sets
+    # `CHECKS_READY = True`: elsewhere it would ask whatever ComfyUI answers by default.
+    monkeypatch.setattr(server, "_ready", None)
+    monkeypatch.setattr(server, "_ready_at", 0.0)
+    monkeypatch.setattr(server, "_ready_check", None)
+    if not getattr(request.module, "CHECKS_READY", False):
+        monkeypatch.setattr(server, "_check_ready_soon", lambda: None)
     name = getattr(request.module, "ONLY_PACKAGE", None)
     if name is None:
         return

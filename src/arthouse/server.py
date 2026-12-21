@@ -23,7 +23,7 @@ import threading
 import time
 import weakref
 from pathlib import Path
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Annotated, Any, Literal
 from urllib.parse import unquote, urlsplit
 
@@ -34,6 +34,7 @@ from mcp.server.elicitation import AcceptedElicitation, CancelledElicitation, De
 from mcp.server.mcpserver.resolve import Elicit, Resolve
 from pydantic import Field, create_model
 from mcp.server.mcpserver import Context, Image, MCPServer
+from mcp.server.subscriptions import InMemorySubscriptionBus, ToolsListChanged
 from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from mcp.types import Tool as MCPTool
 
@@ -133,16 +134,108 @@ def lean_schema(schema: Any) -> Any:
     return lean
 
 
+#: Tools that can do nothing until a package that makes them work is ready on ComfyUI,
+#: by what they need: "scenes" (a package that makes scenes of clips) or "finishing"
+#: (the `video` extra). They leave the tool list while that is not ready, because the
+#: model reads every listed tool with every message. They stay registered: a call
+#: from a list read earlier is answered as before.
+NEEDS_READY = {"plan_scene": "scenes", "scene_update": "scenes",
+               "scene_keyframe": "scenes", "render_scene": "scenes",
+               "improve_video": "finishing"}
+#: How long what is ready counts as known before the tool list looks again, in seconds.
+READY_TTL = 300.0
+
+#: What is ready ("scenes", "finishing"); None while not known, when every tool shows.
+_ready: frozenset[str] | None = None
+_ready_at = 0.0
+#: Counts `forget_ready` calls: a look that began before one does not count as fresh.
+_ready_era = 0
+_ready_check: asyncio.Task[Any] | None = None
+#: Where a change of the tool list is told to the clients listening for it
+#: (`subscriptions/listen`, MCP 2026-07-28).
+tool_events = InMemorySubscriptionBus()
+
+
+def _ready_from(states: dict[str, dict[str, list[Any]]]) -> frozenset[str]:
+    """What is ready, from `_workflow_states`."""
+    from arthouse import finishing
+
+    def ready(name: str, workflows: Iterable[str]) -> list[str]:
+        return [w for w in workflows if f"{name}.{w}" in states and not states[f"{name}.{w}"]]
+
+    found: set[str] = set()
+    if any(pkg.timeline and ready(name, pkg.workflows()) for name, pkg in packages().items()):
+        found.add("scenes")
+    if ready(finishing.PKG, ("upscale", "interpolate")):  # each works on its own
+        found.add("finishing")
+    return frozenset(found)
+
+
+def hidden_tools() -> set[str]:
+    """The tools left out of the list now (none while what is ready is not known)."""
+    if _ready is None:
+        return set()
+    return {name for name, need in NEEDS_READY.items() if need not in _ready}
+
+
+async def _note_ready(states: dict[str, dict[str, list[Any]]] | None,
+                      era: int | None = None) -> None:
+    """Keep what `states` says is ready, and tell the listening clients when the tool
+    list changes with it. ComfyUI not answering (None) changes nothing. `era` is
+    `_ready_era` when ComfyUI was asked: when something was installed since, the
+    answer is kept but the next tool list looks again."""
+    global _ready, _ready_at
+    if states is None:
+        return
+    before = hidden_tools()
+    _ready = _ready_from(states)
+    _ready_at = time.monotonic() if era is None or era == _ready_era else 0.0
+    if hidden_tools() != before:
+        logger.info("tools shown changed; left out now: %s",
+                    ", ".join(sorted(hidden_tools())) or "none")
+        await tool_events.publish(ToolsListChanged())
+
+
+def _check_ready_soon() -> None:
+    """Look at what is ready in the background, when it is not known or old. The tool
+    list never waits for ComfyUI: `/object_info` can take long, and a chat asks for
+    the list at the start of every message."""
+    global _ready_check
+    if _ready is not None and time.monotonic() - _ready_at < READY_TTL:
+        return
+    if _ready_check is not None and not _ready_check.done():
+        return
+
+    async def check() -> None:
+        try:
+            await _workflow_states()
+        except Exception as exc:  # a background look: what is known stays as it was
+            logger.warning("could not tell which video tools are ready: %s", exc)
+
+    _ready_check = asyncio.get_running_loop().create_task(check())
+
+
+def forget_ready() -> None:
+    """Something was installed, or ComfyUI is another one: look at what is ready again
+    at the next tool list."""
+    global _ready_at, _ready_era
+    _ready_at = 0.0
+    _ready_era += 1
+
+
 class ArthouseServer(MCPServer):
-    """The MCP server, publishing each tool with `lean_schema`. The tool keeps its
-    whole schema: the SDK validates calls against that one."""
+    """The MCP server, publishing each tool with `lean_schema`, and without the tools
+    whose package is not ready (`hidden_tools`). The tool keeps its whole schema: the
+    SDK validates calls against that one."""
 
     async def list_tools(self) -> list[MCPTool]:
+        _check_ready_soon()
+        hidden = hidden_tools()
         return [tool.model_copy(update={"input_schema": lean_schema(tool.input_schema)})
-                for tool in await super().list_tools()]
+                for tool in await super().list_tools() if tool.name not in hidden]
 
 
-mcp = ArthouseServer("arthouse", instructions=INSTRUCTIONS)
+mcp = ArthouseServer("arthouse", instructions=INSTRUCTIONS, subscriptions=tool_events)
 
 #: Longest side of the preview handed back to the agent. The full image stays on disk.
 PREVIEW_MAX_SIDE = 1024
@@ -375,6 +468,7 @@ def forget_available() -> None:
     """Something was installed: what `available` found is out of date."""
     global _last_available
     _last_available = None
+    forget_ready()
     try:
         from arthouse import elements_page
         elements_page._models = None
@@ -785,12 +879,16 @@ async def _workflow_states() -> dict[str, dict[str, list[Any]]] | None:
     is ready. None when ComfyUI cannot be asked."""
     known = _workflows()
     if not known:
+        await _note_ready({})
         return {}
+    era = _ready_era
     try:
         info = await _object_info()
     except ComfyError:
         return None
-    return {full: workflow_mod.missing(pkg, name, info) for full, (pkg, name) in known.items()}
+    states = {full: workflow_mod.missing(pkg, name, info) for full, (pkg, name) in known.items()}
+    await _note_ready(states, era)
+    return states
 
 
 async def _video_lines() -> list[str]:
@@ -2146,11 +2244,14 @@ async def check_environment(wait_seconds: int = 0, package: str | None = None) -
     else:
         report["packages"] = [await _package_report(pkg, None) for pkg in known.values()]
     deadline = time.monotonic() + max(0, min(int(wait_seconds), MAX_ENVIRONMENT_WAIT))
+    era = _ready_era
     while True:
         try:
             info = await _object_info()
             installed = set(info)
             report["comfyui"] = "ok"
+            await _note_ready({full: workflow_mod.missing(pkg, name, info)
+                               for full, (pkg, name) in _workflows().items()}, era)
             break
         except ComfyUnauthorized as exc:  # waiting will not fix a refused credential
             report["comfyui"] = f"error: {exc}"
@@ -3660,6 +3761,8 @@ def _install_work(models: list[dict[str, Any]], wanted: list[dict[str, Any]],
     url, _ = comfyui_url()
     headers = {"Authorization": cfg.comfyui_auth} if cfg.comfyui_auth else {}
     folders = {model["folder"]: _write_folder(models_root, model["folder"]) for model in models}
+    # The job runs in a thread: what is ready is looked at again on the server's loop.
+    loop = asyncio.get_running_loop()
 
     def work(job: jobs.Job) -> None:
         for model in models:
@@ -3700,8 +3803,10 @@ def _install_work(models: list[dict[str, Any]], wanted: list[dict[str, Any]],
         if placed:
             job.step("waiting for ComfyUI to be idle, to restart it")
             job.note(comfyui=nodes_mod.restart(url, headers, cfg.comfyui_restart))
-        # What is installed changed: the next look asks ComfyUI again.
+        # What is installed changed: the next look asks ComfyUI again, and a client
+        # that keeps its tool list is told if it changed.
         forget_available()
+        loop.call_soon_threadsafe(_check_ready_soon)
 
     return work
 
@@ -3713,7 +3818,7 @@ INSTALL_HEADROOM = 2 << 30
 async def _install(key: str, title: str, models: list[dict[str, Any]],
                    wanted: list[dict[str, Any]], confirm: bool,
                    license: str | None = None, remember: str | None = None,
-                   ctx: Context | None = None) -> str:
+                   then: str | None = None, ctx: Context | None = None) -> str:
     """Describe an install, or start it as a job once the person agreed. `remember` is
     the package to keep on the list of what the chat installed (see arthouse.storage)."""
     def answer(body: dict[str, Any]) -> str:
@@ -3812,7 +3917,7 @@ async def _install(key: str, title: str, models: list[dict[str, Any]],
                    "many minutes. Tell the person it started and stop there: do not call "
                    "`check_environment` again and again to wait for it. When they ask, or "
                    "before the next thing that needs it, `check_environment` shows it "
-                   "under `installing`."})
+                   "under `installing`." + (f" {then}" if then else "")})
 
 
 async def _ask_key(ctx: Context | None, service: str, why: str) -> dict[str, Any]:
@@ -3884,9 +3989,18 @@ async def install_package(package: str, confirm: bool = False,
     brings = ({m.get("url") for m in detectors.get("models", [])}
               | {n.get("url") for n in detectors.get("nodes", []) if isinstance(n, dict)})
     shared = any(item["url"] in brings for item in models + wanted)
+    from arthouse import finishing
+
+    adds = sorted(name for name, need in NEEDS_READY.items() if name in hidden_tools()
+                  and ((need == "scenes" and pkg.timeline is not None)
+                       or (need == "finishing" and pkg.name == finishing.PKG)))
+    then = (f"Once it is installed and ready, {', '.join(f'`{name}`' for name in adds)} "
+            "join the tool list (a chat that does not ask for the list again has them in a "
+            "new conversation)."
+            if adds else None)
     return await _install(f"package:{pkg.name}", f"package {pkg.name}", models, wanted,
                           confirm, license=detectors.get("license") if shared else None,
-                          remember=pkg.name, ctx=ctx)
+                          remember=pkg.name, then=then, ctx=ctx)
 
 
 def _storage_report(models_root: Path | None) -> dict[str, Any]:
@@ -4545,6 +4659,8 @@ async def connect(url: str | None = None) -> str:
     except connection.ConnectionError_ as exc:
         return _fail(exc)[0]
     comfy_paths.forget()
+    forget_ready()
+    _check_ready_soon()
     active, source = comfyui_url()
     report: dict[str, Any] = {"comfyui_url": active, "comfyui_url_source": source,
                               "comfyui_auth": _auth_state(active)}

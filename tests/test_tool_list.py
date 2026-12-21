@@ -1,10 +1,23 @@
 """What the model reads of the tools with every message: lean schemas, and no text that
 another place it reads before already says."""
+import asyncio
+import time
+
 import pytest
 from mcp import Client
 
 from arthouse import scene_server
 from arthouse import server as srv
+
+#: The tool list looks at what is ready in the background here (see conftest).
+CHECKS_READY = True
+
+
+@pytest.fixture(autouse=True)
+def _no_check_left_running():
+    yield
+    if srv._ready_check is not None and not srv._ready_check.done():
+        srv._ready_check.cancel()
 
 
 def test_a_lean_schema_has_no_titles_and_no_null_choices():
@@ -110,3 +123,136 @@ async def test_a_video_package_guide_says_how_to_make_a_video(monkeypatch):
             assert guide.index("Scenes:") < guide.index("## Making a video"), pkg.name
     for pkg in extras:
         assert "### The loop" not in await srv._video_guide(pkg), pkg.name
+
+
+SCENE_TOOLS = {"plan_scene", "scene_update", "scene_keyframe", "render_scene"}
+
+
+def _states(ready: set[str]) -> dict[str, dict]:
+    """Every workflow of every package, ready only for the packages in `ready`."""
+    return {f"{name}.{w}": ({} if name in ready else {"nodes": ["Missing"]})
+            for name, pkg in srv.packages().items() for w in pkg.workflows()}
+
+
+@pytest.fixture
+def changes():
+    """The list changes told to listening clients during the test."""
+    seen: list = []
+    unsubscribe = srv.tool_events.subscribe(seen.append)
+    yield seen
+    unsubscribe()
+
+
+@pytest.mark.asyncio
+async def test_every_tool_shows_while_what_is_ready_is_not_known(monkeypatch):
+    async def slow():
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(srv, "_workflow_states", slow)
+    started = time.monotonic()
+    names = {tool.name for tool in await srv.mcp.list_tools()}
+    # The list never waits for ComfyUI: it looks in the background.
+    assert time.monotonic() - started < 5
+    assert SCENE_TOOLS | {"improve_video"} <= names
+    assert not srv._ready_check.done()
+
+
+@pytest.mark.asyncio
+async def test_the_list_changes_once_the_background_look_is_done(monkeypatch):
+    async def none_ready():
+        states = _states(set())
+        await srv._note_ready(states)
+        return states
+
+    monkeypatch.setattr(srv, "_workflow_states", none_ready)
+    assert "plan_scene" in {tool.name for tool in await srv.mcp.list_tools()}
+    await srv._ready_check
+    assert "plan_scene" not in {tool.name for tool in await srv.mcp.list_tools()}
+    assert srv._ready_check.done()  # fresh: the next list does not look again
+
+
+@pytest.mark.asyncio
+async def test_an_install_during_a_look_makes_the_next_list_look_again():
+    era = srv._ready_era
+    srv.forget_available()  # an install ended while ComfyUI was being asked
+    await srv._note_ready(_states(set()), era)
+    assert SCENE_TOOLS <= srv.hidden_tools()
+    assert srv._ready_at == 0.0
+    await srv._note_ready(_states(set()), srv._ready_era)
+    assert srv._ready_at > 0.0
+
+
+@pytest.mark.asyncio
+async def test_the_scene_tools_show_only_with_a_package_that_makes_scenes(changes):
+    seen = changes
+    await srv._note_ready(_states(set()))
+    names = {tool.name for tool in await srv.mcp.list_tools()}
+    assert not (SCENE_TOOLS | {"improve_video"}) & names
+    # What reads or shows what exists stays: an earlier video, a scene made before.
+    assert {"get_scene", "show_scene", "play_video", "run_workflow", "elements"} <= names
+    assert len(seen) == 1
+
+    makers = {name for name, pkg in srv.packages().items() if pkg.timeline}
+    await srv._note_ready(_states(makers))
+    names = {tool.name for tool in await srv.mcp.list_tools()}
+    assert SCENE_TOOLS <= names and "improve_video" not in names
+    assert len(seen) == 2
+
+    await srv._note_ready(_states(makers | {"video"}))
+    assert "improve_video" in {tool.name for tool in await srv.mcp.list_tools()}
+    await srv._note_ready(_states(makers | {"video"}))  # nothing changed: nothing told
+    assert len(seen) == 3
+
+
+@pytest.mark.asyncio
+async def test_a_video_extra_with_one_way_ready_keeps_improve_video():
+    states = _states(set())
+    states["video.interpolate"] = {}  # smoother works, sharper does not
+    await srv._note_ready(states)
+    assert "improve_video" not in srv.hidden_tools()
+
+
+@pytest.mark.asyncio
+async def test_no_package_with_workflows_leaves_the_scene_tools_out(monkeypatch):
+    monkeypatch.setattr(srv, "_workflows", dict)
+    assert await srv._workflow_states() == {}
+    assert SCENE_TOOLS <= srv.hidden_tools()
+
+
+@pytest.mark.asyncio
+async def test_an_element_hint_names_plan_scene_only_when_it_is_listed():
+    from arthouse import elements as elements_mod
+    from arthouse import elements_server
+
+    entry = elements_mod.Entry(id="mira", name="Mira", kind="place")
+    assert "plan_scene" in elements_server._cast_next(entry, None)
+    await srv._note_ready(_states(set()))
+    hint = elements_server._cast_next(entry, None)
+    assert "plan_scene" not in hint and "@Mira" in hint
+
+
+@pytest.mark.asyncio
+async def test_comfyui_not_answering_keeps_what_was_known():
+    await srv._note_ready(_states(set()))
+    await srv._note_ready(None)
+    assert SCENE_TOOLS <= srv.hidden_tools()
+
+
+@pytest.mark.asyncio
+async def test_a_tool_left_out_of_the_list_still_answers():
+    await srv._note_ready(_states(set()))
+    async with Client(srv.mcp) as client:
+        result = await client.call_tool("get_scene", {"scene_id": "none"})
+        hidden = await client.call_tool("render_scene", {"scene_id": "none"})
+    assert "Unknown tool" not in result.content[0].text
+    assert "Unknown tool" not in hidden.content[0].text
+
+
+@pytest.mark.asyncio
+async def test_a_listening_client_is_told_when_the_list_changes():
+    async with Client(srv.mcp) as client, client.listen(tools_list_changed=True) as sub:
+        assert sub.honored.tools_list_changed
+        await srv._note_ready(_states(set()))
+        event = await asyncio.wait_for(anext(aiter(sub)), 5)
+        assert type(event).__name__ == "ToolsListChanged"
+        assert "plan_scene" not in {tool.name for tool in (await client.list_tools()).tools}
