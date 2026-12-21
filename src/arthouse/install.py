@@ -660,7 +660,8 @@ def _extract(archive: Path, member: str, out: Path, sha256: str) -> None:
                            "sha256 differs); it was not installed")
 
 
-#: The largest file `install_pinned` downloads: SAM 3.1 is 1.75 GB.
+#: The largest file `install_pinned` downloads unless told otherwise: SAM 3.1 is 1.75 GB.
+#: A package's own list passes no limit, since its sha256 decides.
 MAX_PINNED = 4 << 30
 
 

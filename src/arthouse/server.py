@@ -3548,7 +3548,8 @@ def _install_work(models: list[dict[str, Any]], wanted: list[dict[str, Any]],
                         model["url"], folder, name=model["file"], sha256=model["sha256"],
                         extract=model.get("extract"),
                         extract_sha256=model.get("extract_sha256"),
-                        scratch=settings().scratch_dir)
+                        # The listed sha256 decides, whatever the size (H3's model: 15 GB).
+                        max_bytes=sys.maxsize, scratch=settings().scratch_dir)
                 else:
                     done = install_mod.install(model["url"], folder, name=model["file"],
                                                max_bytes=sys.maxsize,
