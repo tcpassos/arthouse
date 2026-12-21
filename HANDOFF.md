@@ -1,6 +1,6 @@
 # arthouse — passagem de bastão
 
-Estado em 18 de dezembro de 2026 (versão 0.18.0). Este arquivo resume o projeto, o que foi feito, o que
+Estado em 21 de dezembro de 2026 (versão 0.18.1). Este arquivo resume o projeto, o que foi feito, o que
 falta e o que é preciso para continuar em outra máquina ou em outra sessão.
 
 ## 1. O que é
@@ -43,10 +43,10 @@ a fonte das regras de pose e de roupa.
 
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
-| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.18.0`; o motor |
+| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.18.1`; o motor |
 | mcp-danbooru-characters | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru-characters | `master`; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
-| comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge (privado) | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.18.0`) |
+| comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge (privado) | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.18.1`) |
 | comfyui-docker | `C:\dev\comfyui-docker` | github.com/tcpassos/comfyui-docker | `master`; a imagem base e, em `chat/`, a imagem do chat |
 | comfyforge-plugin | — | github.com/tcpassos/comfyforge-plugin (público) | plugin de agente que sobe um pod com os pacotes escolhidos de `models/index.json`; `DEFAULT_REF` em `catalog.mjs` |
 | mcp-canvas | `C:\dev\mcp-canvas` | github.com/tcpassos/mcp-canvas | a página de pintar e desenhar no chat; o arthouse a fixa por commit no `pyproject.toml` |
@@ -61,7 +61,7 @@ mudaram) e o template do chat no Runpod.
 ### Estrutura do arthouse
 
 ```
-.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.18.0)
+.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.18.1)
 .mcp.json                                      registra o arthouse, o mcp-danbooru, o civitai e o huggingface
 skills/generate-image/SKILL.md                 ciclo: pedido, ficha da cena, prompt, render, correção
 skills/generate-video/SKILL.md                 vídeo a partir de uma imagem, clipe por clipe
@@ -82,7 +82,7 @@ src/arthouse/locales/                             textos das páginas por idioma
 src/arthouse/render/                              slots.py, client.py, generate.py, library.py, edit.py,
                                                control.py, pnginfo.py, workflow.py, readtext.py (o que o modelo leu)
 src/arthouse/canvas.py                            máscara, desenho e foto vindos do chat (a página é o mcp-canvas)
-tests/                                         1058 testes (`uv run python -m pytest`)
+tests/                                         1059 testes (`uv run python -m pytest`)
 data/                                          ignorado pelo git (imagens, datasets, cópias)
 ```
 
@@ -172,12 +172,12 @@ As imagens geradas pelo plugin instalado ficam em
   de teste do chat (`3ctbupfv6hspgc`) já não existem.
 - **Templates públicos do Runpod**: `9q2fj7ovm4` ("ComfyUI One-Click Deploy", imagem
   `tcpassos/comfyui-cloud:cu130`, volume de 50 GB) e `ga9y5isj3z` ("ComfyUI One-Click
-  Deploy with Chat", imagem `tcpassos/comfyui-cloud-chat:0.18.0`, portas 8080 e 8188,
-  `ARTHOUSE_REF=v0.18.0`, `CONFIG_URL` no config do Anima da mesma tag, sem
+  Deploy with Chat", imagem `tcpassos/comfyui-cloud-chat:0.18.1`, portas 8080 e 8188,
+  `ARTHOUSE_REF=v0.18.1`, `CONFIG_URL` no config do Anima da mesma tag, sem
   `ARTHOUSE_MODEL`, disco do contêiner de 40 GB e volume de 60 GB). O volume fica em
   60 GB por decisão do Tiago de 13/12; o texto do template avisa que vídeo (`wan22` ou `ltx25`,
   cerca de 40 GB cada) pede um pod com 110 GB, e os dois juntos cerca de 150 GB.
-  Regravado para a 0.18.0 no lançamento (item 76, imagem do chat 0.18.0, `LLM_CTX` 98304), sem
+  Regravado para a 0.18.1 no lançamento (item 77, imagem do chat 0.18.1, `LLM_CTX` 98304), sem
   `COMFYUI_TOKEN` nem senha no env. O texto do template está em
   `chat/TEMPLATE_README.md` do `comfyui-docker`; o template inteiro pode ser regravado
   pela API GraphQL do Runpod (`saveTemplate`).
@@ -1318,6 +1318,23 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     template vão para `v0.18.0`. 1058 testes. Volta para a 0.17.0: um pod que já usa
     Global volume não volta à `comfyui-cloud-chat:0.16.0` (sem o script do armazenamento).
     Plano e teste: `release/plano-lancamento-0.18.0.md`, nos arquivos do projeto.
+
+77. **Versão 0.18.1** (21/12/2026). A 0.18.0 ganhou tag mas nunca teve imagem do chat
+    publicada; o teste no pod (A40, Global volume + Network volume) achou um defeito e
+    entraram duas correções pedidas pelo Tiago, então sai tudo como 0.18.1. Galeria para
+    variações e várias versões (`render` com `count`), comparação só para o antes e depois
+    de uma mudança pedida numa imagem (#78). O pacote `h3` não instalava: o modelo de 15 GB
+    passava do limite de 4 GB de `install_pinned`; a lista de um pacote, com sha256, não tem
+    mais limite de tamanho (também no #78). No comfyui-docker (#24): a 8188 aceita a senha do chat
+    de qualquer tamanho (ela já ia em base64url; o defeito era o mínimo de 15 bytes, não
+    caractere especial), limite de 10 tentativas por minuto, aviso no boot com menos de 12
+    bytes e a página de login diz por que a senha não vale quando não vale. Imagens
+    `comfyui-cloud-chat:0.18.1` e `comfyui-cloud:latest`/`cu130` = as rc2 testadas (rc1 da
+    0.18.0 com os scripts do #24). No pod: modelos no Global, "onde estão meus arquivos",
+    galeria, comparação, wan22 com o LLM de 96k (pico de 42 GB), h3 com voz, reboot. Achado
+    aberto: o ComfyUI lê os pesos do Global a ~13 MB/s (mmap em geesefs), então o primeiro
+    vídeo de cada modelo leva minutos a mais (Wan +11 min); o README avisa. 1059 testes.
+    Resultado: `release/teste-0.18.1-rc2/resultado.md`, nos arquivos do projeto.
 
 ## 6. O que falta
 
