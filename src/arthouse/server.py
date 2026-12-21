@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import functools
+import importlib.metadata
 import io
 import itertools
 import json
@@ -59,6 +60,7 @@ from arthouse import (
 from arthouse import asking
 from arthouse import install as install_mod
 from arthouse import keys as keys_mod
+from arthouse import skill_resources
 from arthouse import storage as storage_mod
 from arthouse import nodes as nodes_mod
 from arthouse.modelpkg import ModelPackage, PackageError, ParamSpec, list_packages, load_package
@@ -73,7 +75,8 @@ from arthouse.render.client import (ComfyClient, ComfyError, ComfyExecutionFaile
                                     ComfyUnreachable, images_of)
 from arthouse.render.generate import Generation, RenderInputError
 from arthouse import comfy_paths
-from arthouse.settings import PluginSettings, load_settings, unreplaced_data_dir
+from arthouse.settings import (PROJECT_ROOT, PluginSettings, load_settings,
+                               unreplaced_data_dir)
 
 logger = logging.getLogger("arthouse.server")
 
@@ -142,7 +145,16 @@ class ArthouseServer(MCPServer):
                 for tool in await super().list_tools()]
 
 
-mcp = ArthouseServer("arthouse", instructions=INSTRUCTIONS)
+def _version() -> str | None:
+    """arthouse's version, for the client; none when it runs without being installed."""
+    try:
+        return importlib.metadata.version("arthouse")
+    except importlib.metadata.PackageNotFoundError:
+        return None
+
+
+mcp = ArthouseServer("arthouse", instructions=INSTRUCTIONS, version=_version())
+skill_resources.register(mcp, PROJECT_ROOT / "skills")
 
 #: Longest side of the preview handed back to the agent. The full image stays on disk.
 PREVIEW_MAX_SIDE = 1024
