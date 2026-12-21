@@ -34,7 +34,7 @@ from mcp.server.elicitation import AcceptedElicitation, CancelledElicitation, De
 from mcp.server.mcpserver.resolve import Elicit, Resolve
 from pydantic import Field, create_model
 from mcp.server.mcpserver import Context, Image, MCPServer
-from mcp.types import CallToolResult, ImageContent, TextContent
+from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 
 from arthouse import (
     attachments,
@@ -5405,6 +5405,21 @@ def mark_area(generation_id: str, ctx: Context | None = None) -> CallToolResult:
                                "there, and call `edit` with operation \"inpaint\" and "
                                "that `area`."))
     return CallToolResult(content=[TextContent(type="text", text=text)], meta=meta)
+
+
+@mcp.tool(meta={"ui": {"visibility": ["app"]}}, structured_output=False,
+          annotations=ToolAnnotations(readOnlyHint=True))
+def generation_details(generation_id: str, ctx: Context | None = None) -> str:
+    """For the scene editor page, not for the assistant: what the model read for a
+    picture or a video on the page and the settings it ran with, as the media page shows
+    them (`details`; empty when there is nothing to show)."""
+    page_ran(ctx, TIMELINE)
+    try:
+        gen = gen_mod.load_generation(settings().generations_dir, canvas.safe_id(generation_id))
+    except (canvas.MaskError, OSError, ValueError):
+        gen = None
+    details = _read_details(gen) if gen is not None and gen.status == "done" else None
+    return json.dumps({"generation_id": generation_id, "details": details or []}, ensure_ascii=False)
 
 
 @mcp.tool(meta={"ui": {"visibility": ["app"]}}, structured_output=False)

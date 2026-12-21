@@ -358,7 +358,11 @@ def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
                               "chosen": cur is t, "seed": t.seed,
                               **({"made_with": t.workflow} if t.workflow and p["op"]
                                  and t.workflow != p["op"] else {}),
-                              **({"url": srv._image_url(t.clip), "thumb": _thumb(_gen(t.clip_id))}
+                              **({"url": srv._image_url(t.clip), "thumb": _thumb(_gen(t.clip_id)),
+                                  # What the page reads its prompt and settings from: the
+                                  # workflow's own video when the clip is all of it, else the
+                                  # clip (its own length; its text is the video's).
+                                  "details_id": t.clip_id if t.first_frame else t.generation_id}
                                  if for_page else {})}
                              for k, t in enumerate(takes)]
             if not cur and takes:
@@ -647,7 +651,15 @@ def _seen(scene: Scene) -> None:
               mime_type=mcp_media.RESOURCE_MIME)
 def timeline_page() -> str:
     from arthouse import i18n
-    return i18n.page("timeline.html", "timeline")
+    page = i18n.page("timeline.html", "timeline")
+    # The details panel of the media page (prompt, settings), the same one the gallery shows.
+    if page.count(DETAILS_SCRIPT) != 1:
+        raise RuntimeError("timeline.html has no single place for the details panel")
+    return page.replace(DETAILS_SCRIPT, mcp_media.details_script())
+
+
+#: Where timeline.html takes the details panel's script.
+DETAILS_SCRIPT = "<!-- mcp-media details panel -->"
 
 
 #: When an editor last read each scene (in memory): one read lately is an editor that
@@ -1958,7 +1970,8 @@ async def _submit(scene_id: str, bid: str) -> tuple[Generation | None, str | Non
     op = p["op"]
     spec = workflow_mod.inputs_of(pkg, op)
     inputs: dict[str, Any] = {}
-    prompt = b.prompt.strip()
+    from arthouse import elements_server  # imports this module
+    prompt = elements_server.video_text(scene, b, p["start"])
     if scene.style:
         prompt = f"{prompt}. {scene.style}" if prompt else scene.style
     if "prompt" in spec:
