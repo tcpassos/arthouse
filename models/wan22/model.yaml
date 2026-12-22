@@ -14,6 +14,8 @@ name: wan22
 title: Wan 2.2
 description: Video from an image, in clips of up to 5 seconds that can be continued clip by clip.
 status: tested
+# No `choose`: in the blind comparison noted in models/h3/model.yaml it won none of the
+# nine (three were ties), so it is chosen by its facts and by what the person asks.
 negative: false
 
 # What the pages of this model's files name as their base model. The Wan 2.1 14B

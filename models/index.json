@@ -223,8 +223,8 @@
     {
       "name": "h3",
       "title": "MiniMax H3",
-      "description": "Video with stereo sound (speech, music, effects) from an image or a prompt, up to 15 seconds a call, between two images or continued. Clean on-screen text.",
-      "status": "experimental",
+      "description": "Video with stereo sound (speech, music, effects) from an image or a prompt, up to 15 seconds a call, between two images or continued. Clean on-screen text. Its licence excludes the EU, the UK, South Korea and the US.",
+      "status": "tested",
       "operations": [
         "extend",
         "first_last",
@@ -236,6 +236,9 @@
       ],
       "controls": [],
       "vocabulary": null,
+      "choose": {
+        "good_at": "anime and painted pictures in subtle movement, anime and photos in fast action"
+      },
       "requirements": {
         "min_vram_gb": 24,
         "container_disk_gb": 20,
@@ -667,6 +670,9 @@
       ],
       "controls": [],
       "vocabulary": null,
+      "choose": {
+        "good_at": "painted pictures with action or a camera move"
+      },
       "requirements": {
         "min_vram_gb": 28,
         "container_disk_gb": 20,

@@ -69,7 +69,8 @@ A scene's blocks on a timeline (`plan_scene`):
 <img src="docs/examples/chat-timeline.jpg" alt="The scene editor with who is in the block, where, what happens, and two blocks on a timeline" width="760">
 
 Ask what the model read, and the chat shows the exact prompt of a render (`get_generation`).
-The gallery, the comparison and the player show it too, with a Settings tab: the model,
+The timeline shows it too: the prompt and settings of the block on its monitor.
+So do the gallery, the comparison and the player, with a Settings tab: the model,
 LoRAs, sampler, steps, CFG, seed and size ComfyUI actually ran with.
 
 The drawing and masking pages come from [mcp-canvas](https://github.com/tcpassos/mcp-canvas),
@@ -77,7 +78,7 @@ the player and the comparison from [mcp-media](https://github.com/tcpassos/mcp-m
 
 ## Status
 
-Version 0.19.0, still young. Images (Anima, Krea 2), video (Wan 2.2, LTX 2.5 and
+Version 0.20.0, still young. Images (Anima, Krea 2), video (Wan 2.2, LTX 2.5 and
 MiniMax H3 with sound), video finishing and views of a place (`angles`) render against a real ComfyUI on
 Runpod pods, and a local LLM in the chat image has driven them from plain requests,
 including installing a missing model package from the chat. Scenes of several clips
@@ -171,7 +172,7 @@ ComfyUI and arthouse ready on a pod, without the chat: your own MCP client reach
 | `krea2` | Krea 2 | Generate photos, illustrations and designs from a plain description, with text in the image and style LoRAs | tested | 16 GB (12 GB with `krea2_turbo_nvfp4.safetensors`) |
 | `wan22` | Wan 2.2 | Video from an image, in clips of up to 5 seconds that can be continued clip by clip | tested | 24 GB (ComfyUI peaked near 17 GB on a 48 GB card) |
 | `ltx25` | LTX 2.5 | Video with sound (speech, music, effects) from an image or a prompt, up to 10 seconds a call; between two images, in a loop, or continued | tested | 28 GB (ComfyUI peaked near 24 GB on a 48 GB card) |
-| `h3` | MiniMax H3 | Video with stereo sound (speech, music, effects) from an image or a prompt, 5 to 15 seconds a call; between two images, or continued. Read its licence first (in `model.yaml`) | experimental | 24 GB (with the chat's LLM, an A40 48 GB peaked at 41 to 47 GB) |
+| `h3` | MiniMax H3 | Video with stereo sound (speech, music, effects) from an image or a prompt, 5 to 15 seconds a call; between two images, or continued. Its licence excludes the EU, the UK, South Korea and the US: read it first (in `model.yaml`) | tested | 24 GB (with the chat's LLM, an A40 48 GB peaked at 41 to 47 GB) |
 
 ### Extras
 

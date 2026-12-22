@@ -33,6 +33,10 @@ title: LTX 2.5
 description: Video with sound (speech, music, effects) from an image or a prompt, up to 10 seconds a call, between two images, in a loop or continued.
 status: tested
 
+# From the blind comparison noted in models/h3/model.yaml.
+choose:
+  good_at: painted pictures with action or a camera move
+
 base_models:
   civitai: [LTXV 2.5]
   huggingface: [Lightricks/LTX-2.5]

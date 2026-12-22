@@ -70,6 +70,18 @@ def test_runpod_network_volume_over_nfs(tmp_path):
                          mounts_file=mounts)["on"] == "Runpod Network volume"
 
 
+def test_runpod_volume_disk_over_nfs_is_lost_on_delete(tmp_path):
+    path = tmp_path / "mounts"
+    path.write_text("overlay / overlay rw 0 0\n"
+                    f"host.runpod.net:/runpodfs/podvolumes/a32/pod1 {tmp_path} nfs4 rw 0 0\n")
+    out = storage.place(tmp_path, env={"RUNPOD_POD_ID": "pod1"}, mounts_file=str(path))
+    assert out["on"] == "the pod's volume disk"
+    assert out["kept"] == "kept when the pod stops, lost when it is deleted"
+    assert "size_gb" in out
+    other = storage.place(tmp_path, env={"RUNPOD_POD_ID": "pod2"}, mounts_file=str(path))
+    assert other["on"] == "Runpod Network volume"
+
+
 def test_mount_points_with_escaped_spaces(tmp_path, monkeypatch):
     monkeypatch.setattr(storage, "in_container", lambda env: True)
     folder = tmp_path / "my disk"

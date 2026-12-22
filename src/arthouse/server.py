@@ -914,6 +914,10 @@ async def _video_lines() -> list[str]:
         if pkg.timeline:
             line += (" It makes scenes of several clips (`plan_scene`). "
                      + _video_facts(pkg, ready))
+            if pkg.choose is not None:
+                line += f" Good at: {pkg.choose.good_at}."
+                if pkg.choose.weak_at:
+                    line += f" Weak at: {pkg.choose.weak_at}."
             scene_makers += 1
         others = [w for w in pkg.workflows() if w not in ready
                   and states is not None and _lacks_package_files(pkg, states[f"{name}.{w}"])]
@@ -957,12 +961,15 @@ VIDEO_CHOICE = [
      "its own fps). A video the user brought: the model at its fps (two at that fps: go on to 3); "
      "at none, none can continue it: say so, and go on from its last frame as a new "
      "clip."),
-    ("3. What the request needs that only one can do: sound, speech or music; no "
-     "picture to start from; a loop or a clip between two images longer than the "
-     "other's longest call; a LoRA made for it. A longer shot alone is not one of "
+    ("3. What the request needs, leaving out each model whose line says it cannot do it: "
+     "sound, speech or music; no picture to start from; a loop; a clip shorter than its "
+     "shortest, or a loop or a clip between two images longer than its longest call; a "
+     "LoRA made for another model. One left: use it. A longer shot alone is not one of "
      "these: a scene joins several calls. A model that always makes sound is not ruled "
      "out by a silent request: its prompt then says \"silence\"."),
-    ("4. Still even: the one used in this conversation; else ask in one line, giving "
+    ("4. Among those left, what the request is about, by `Good at`, away from `Weak at`. "
+     "No `Good at` on a line only means that comparisons gave it no clear strength."),
+    ("5. Still even: the one used in this conversation; else ask in one line, giving "
      "each its facts from the lines above (sound, longest call, time)."),
     ("Say which you used. A scene keeps the model it was planned with (`model` of "
      "plan_scene). Times are for a 48 GB card."),
@@ -2182,7 +2189,7 @@ async def check_environment(wait_seconds: int = 0, package: str | None = None) -
     meant (none or several installed, and no `package`), it reports each one under
     `packages` instead.
     `keys` says whether the person's Civitai and Hugging Face keys are set, and where
-    (`environment` or `saved` on arthouse's key page, see `manage_keys`).
+    (`environment` or `saved`, see `manage_keys`).
     `storage` says where the models and the person's own files are kept, how full each
     place is and what happens to it when the machine stops; answer "where are my files?"
     from it. Its `missing` lists what the chat installed before and the models folder
@@ -3511,8 +3518,8 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
     model), the download must have the default model's weight layout, or it is
     discarded; a model of another family is refused. Accepts https links to a
     `.safetensors` file on huggingface.co, civitai.com or civitai.red; never replaces an existing
-    file. A download that needs the person's Civitai or Hugging Face key asks them for
-    it on arthouse's key page, never in chat. Afterwards
+    file. When a download needs the person's Civitai or Hugging Face key, the answer
+    says how they give it, never in chat. Afterwards
     `list_library` shows the file. When this refuses because arthouse cannot install
     here, never download the file another way: tell the person and stop.
 
@@ -3929,12 +3936,13 @@ async def _ask_key(ctx: Context | None, service: str, why: str) -> dict[str, Any
 
 @mcp.tool()
 async def manage_keys(service: str, ctx: Context | None = None) -> str:
-    """Open the page where the person gives arthouse their Civitai or Hugging Face key,
-    or changes or removes it. Use it when they ask to set, change or remove a key, and
-    offer it when a Civitai model they name cannot be found or read and no Civitai key
-    is set (`keys` in `check_environment`): a mature model is hidden from a search without
-    one. Downloads that need a key already ask for it by themselves. Never ask for a key
-    in the chat, and never accept one there.
+    """The person's Civitai or Hugging Face key: open the page where they give, change or
+    remove it or, when arthouse runs on another machine (a pod), which has no such page,
+    say how to set it there. Tell them only what the result says. Use it when they ask to
+    set, change or remove a key, and offer it when a Civitai model they name cannot be
+    found or read and no Civitai key is set (`keys` in `check_environment`): a mature
+    model is hidden from a search without one. Downloads that need a key already ask for
+    it by themselves. Never ask for a key in the chat, and never accept one there.
 
     Args:
         service: `civitai` or `huggingface`.
@@ -3943,9 +3951,11 @@ async def manage_keys(service: str, ctx: Context | None = None) -> str:
         return _fail(ValueError("service must be civitai or huggingface"))[0]
     title = keys_mod.SERVICES[service].title
     where = keys_mod.source(settings().data_dir, service)
-    why = {"environment": f"A {title} key is set in arthouse's environment, and the page "
-           "can save another to use when that is unset.",
-           "saved": f"A {title} key is saved; the page changes or removes it.",
+    page = settings().transport == "stdio"  # as _ask_key: a server has no key page
+    why = {"environment": f"A {title} key is set in arthouse's environment" + (
+           ", and the page can save another to use when that is unset." if page else "."),
+           "saved": f"A {title} key is saved" + (
+           "; the page changes or removes it." if page else "."),
            None: f"arthouse has no {title} key yet."}[where]
     asked = await _ask_key(ctx, service, why)
     return json.dumps(asked, ensure_ascii=False, indent=2)
