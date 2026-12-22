@@ -291,6 +291,16 @@ fill the image gaps.
 | `install_node` | Install a custom node from its repository (https, with an optional `ref` and `subdir`) in the `custom_nodes` folder beside ComfyUI's `models`, with its requirements, and restart ComfyUI when it is idle. Describes first, runs with `confirm`. Never replaces a node |
 | `use_file` | Make an installed file (such as another version of the image model) the one every later render uses; with no name, back to the package default. Stored in the data directory |
 
+The assistant reads every tool it is given with every message, so the list leaves out
+what cannot work yet: `plan_scene`, `scene_update`, `scene_keyframe` and `render_scene`
+while no package that makes scenes is ready on ComfyUI, and `improve_video` while the
+`video` extra is not. What is ready is looked at in the background (the list never
+waits for ComfyUI), every tool shows while it is not known, and a client listening on
+`subscriptions/listen` (MCP 2026-07-28) is told when the list changes, for example
+when an install ends. A client on an earlier protocol version sees the new tools the
+next time it asks for the list (Open WebUI asks with every message). A tool left out
+is still answered when called.
+
 ## Configuration
 
 All through environment variables.

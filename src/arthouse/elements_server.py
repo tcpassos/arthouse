@@ -704,10 +704,12 @@ def _cast_next(entry: Entry, variant: str | None) -> str:
                 "square bust portrait on a plain background (render), show it, and when the "
                 "user says it is them, add it with update and generation_id.")
     mention = elements_mod.mention(entry, variant)
-    return (f"For a picture with {entry.name}: write {mention} in the render prompt. For a "
-            f"scene: plan_scene with elements [\"{entry.name}\"] (and no `start`: the first "
-            "picture is made from the elements, never from this portrait); in a block's "
-            f"start_plan, write {mention}. Its words, image and LoRAs go in by themselves.")
+    scene = ("" if "plan_scene" in srv.hidden_tools() else
+             f"For a scene: plan_scene with elements [\"{entry.name}\"] (and no `start`: the "
+             "first picture is made from the elements, never from this portrait); in a "
+             f"block's start_plan, write {mention}. ")
+    return (f"For a picture with {entry.name}: write {mention} in the render prompt. "
+            f"{scene}Its words, image and LoRAs go in by themselves.")
 
 
 # --- keyframes ---------------------------------------------------------------------------
