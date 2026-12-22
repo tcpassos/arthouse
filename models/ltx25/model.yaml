@@ -45,13 +45,14 @@ base_models:
 gated: [Lightricks/LTX-2.5]
 
 # Measured on a 48 GB card: ComfyUI peaks at 21-23 GB for 5 seconds (0.5-1.5 MP),
-# 24 GB for 10 seconds and 23.4 GB with the GGUF Q8, when the card has that much free. It
-# also makes 5 seconds in the 17 GB the chat's LLM (31 GB) leaves free there, with the
-# rest of the model in RAM; 10 seconds is not measured that way. The five files take
-# 39.7 GB; the volume keeps room for the 8.9 GB distilled LoRA and another 22 GB
-# checkpoint (150 GB on the test pod).
+# 24 GB for 10 seconds and 23.4 GB with the GGUF Q8, when the card has that much free.
+# With less, ComfyUI keeps the rest of the model in RAM: image_to_video of 5 seconds at
+# 0.9 MP takes about 2 minutes on an 8 GB RTX 3070 with 32 GB of RAM (1 GB left free,
+# 46 GB of virtual memory in use). 10 seconds and the other operations are not measured
+# that way. The five files take 39.7 GB; the volume keeps room for the 8.9 GB distilled
+# LoRA and another 22 GB checkpoint (150 GB on the test pod).
 requirements:
-  min_vram_gb: 17
+  min_vram_gb: 8
   container_disk_gb: 20
   volume_gb: 80
   comfyforge_config: comfyforge.json

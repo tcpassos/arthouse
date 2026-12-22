@@ -36,11 +36,13 @@ variants:
   turbo_fp8_scaled: {}    # the defaults in this file
   # 7.7 GB instead of 13.1 GB. Measured on an RTX A6000: a render peaks at 8.4 to
   # 10.1 GB of VRAM, at the same speed there; four side-by-side renders looked alike.
+  # On an 8 GB RTX 3070 with 32 GB of RAM: 1024 in 34 to 39 s, and the edit by
+  # instruction, the controls (all but character_in_place) and a LoRA in 39 to 102 s.
   turbo_nvfp4:
     params:
       model: krea2_turbo_nvfp4.safetensors
     requirements:
-      min_vram_gb: 12
+      min_vram_gb: 8
       volume_gb: 30
       comfyforge_config: comfyforge.turbo_nvfp4.json
 

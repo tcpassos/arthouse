@@ -208,7 +208,7 @@ def test_krea2_ships_both_files():
     assert pkg.variant_files == {
         "turbo_fp8_scaled": {"model": "krea2_turbo_fp8_scaled.safetensors"},
         "turbo_nvfp4": {"model": "krea2_turbo_nvfp4.safetensors"}}
-    assert pkg.with_variant("turbo_nvfp4").requirements.min_vram_gb == 12
+    assert pkg.with_variant("turbo_nvfp4").requirements.min_vram_gb == 8
 
 
 def test_the_catalog_lists_the_main_model_and_how_to_recognise_the_package(tmp_path):

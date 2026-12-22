@@ -133,7 +133,7 @@ async def test_the_one_installed_model_is_used_without_naming_it(comfy, tmp_path
         report = json.loads(await _call(session, "check_environment"))
         assert report["ready"] is True and report["model"] == "krea2"
         assert (report["variant"], report["variant_source"]) == ("turbo_nvfp4", "installed")
-        assert report["requirements"]["min_vram_gb"] == 12
+        assert report["requirements"]["min_vram_gb"] == 8
         assert report["weights"][0] == {"kind": "model", "param": "model", "file": NVFP4,
                                         "installed": True}
         guide = await _call(session, "get_guide")
