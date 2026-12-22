@@ -78,7 +78,7 @@ the player and the comparison from [mcp-media](https://github.com/tcpassos/mcp-m
 
 ## Status
 
-Version 0.20.0, still young. Images (Anima, Krea 2), video (Wan 2.2, LTX 2.5 and
+Version 0.21.0, still young. Images (Anima, Krea 2), video (Wan 2.2, LTX 2.5 and
 MiniMax H3 with sound), video finishing and views of a place (`angles`) render against a real ComfyUI on
 Runpod pods, and a local LLM in the chat image has driven them from plain requests,
 including installing a missing model package from the chat. Scenes of several clips
@@ -162,7 +162,9 @@ and can start from the packages in `models/index.json`. The
 [comfyforge plugin](https://github.com/tcpassos/comfyforge-plugin) lets an agent bring
 up such a pod and hand its address to arthouse. The chat image with `CHAT=off` is also
 ComfyUI and arthouse ready on a pod, without the chat: your own MCP client reaches its
-`/mcp` with a token (see [Serving over HTTP](#serving-over-http)).
+`/mcp` with a token (see [Serving over HTTP](#serving-over-http)). For the same chat on
+your own computer, [`tcpassos/arthouse-chat`](https://github.com/tcpassos/comfyui-docker/tree/master/chat/lite)
+is a light image that talks to such a pod and to an LLM you choose.
 
 ## Supported models
 

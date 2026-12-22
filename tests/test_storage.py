@@ -29,7 +29,7 @@ def test_runpod_global_models_and_network_data(tmp_path):
     link.symlink_to(glob)
     mounts = _mounts(tmp_path, [("/", "overlay"), (str(work), "fuse"),
                                 (str(tmp_path / "workspace-global"), "fuse.geesefs")])
-    env = {"RUNPOD_POD_ID": "x", "COMFY_MODELS_OBJECT_STORE": "1"}
+    env = {"RUNPOD_POD_ID": "x", "RUNPOD_VOLUME_ID": "vol1", "COMFY_MODELS_OBJECT_STORE": "1"}
     out = storage.report(link, work / "arthouse", env=env, mounts_file=mounts)
     assert out["models"]["on"] == "Runpod Global volume"
     assert out["models"]["real_path"] == str(glob)
@@ -66,8 +66,8 @@ def test_runpod_volume_disk_is_lost_on_delete(tmp_path):
 
 def test_runpod_network_volume_over_nfs(tmp_path):
     mounts = _mounts(tmp_path, [("/", "overlay"), (str(tmp_path), "nfs4")])
-    assert storage.place(tmp_path, env={"RUNPOD_POD_ID": "x"},
-                         mounts_file=mounts)["on"] == "Runpod Network volume"
+    env = {"RUNPOD_POD_ID": "x", "RUNPOD_VOLUME_ID": "vol1"}
+    assert storage.place(tmp_path, env=env, mounts_file=mounts)["on"] == "Runpod Network volume"
 
 
 def test_runpod_volume_disk_over_nfs_is_lost_on_delete(tmp_path):
@@ -78,8 +78,20 @@ def test_runpod_volume_disk_over_nfs_is_lost_on_delete(tmp_path):
     assert out["on"] == "the pod's volume disk"
     assert out["kept"] == "kept when the pod stops, lost when it is deleted"
     assert "size_gb" in out
-    other = storage.place(tmp_path, env={"RUNPOD_POD_ID": "pod2"}, mounts_file=str(path))
+    other = storage.place(tmp_path, env={"RUNPOD_POD_ID": "pod2", "RUNPOD_VOLUME_ID": "vol1"},
+                          mounts_file=str(path))
     assert other["on"] == "Runpod Network volume"
+
+
+def test_runpod_volume_disk_on_a_shared_file_system_is_lost_on_delete(tmp_path):
+    # As mounted on a pod with its own volume in EU-SE-1.
+    path = tmp_path / "mounts"
+    path.write_text("overlay / overlay rw 0 0\n"
+                    f"mfs\\043eu-se-1.runpod.net:9421 {tmp_path} fuse rw 0 0\n")
+    out = storage.place(tmp_path, env={"RUNPOD_POD_ID": "pod1"}, mounts_file=str(path))
+    assert out["on"] == "the pod's volume disk"
+    assert out["kept"] == "kept when the pod stops, lost when it is deleted"
+    assert "size_gb" not in out  # the cluster's size
 
 
 def test_mount_points_with_escaped_spaces(tmp_path, monkeypatch):
