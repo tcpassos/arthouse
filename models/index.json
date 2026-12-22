@@ -204,6 +204,7 @@
           "pair": null,
           "single": false,
           "folder": "diffusion_models",
+          "subfolders": true,
           "extensions": [
             ".safetensors"
           ],
@@ -290,6 +291,7 @@
           "pair": null,
           "single": false,
           "folder": "diffusion_models",
+          "subfolders": true,
           "extensions": [
             ".safetensors"
           ],
@@ -439,6 +441,7 @@
           "pair": null,
           "single": false,
           "folder": "diffusion_models",
+          "subfolders": true,
           "extensions": [
             ".safetensors"
           ],
@@ -729,6 +732,7 @@
           "pair": null,
           "single": false,
           "folder": "diffusion_models",
+          "subfolders": true,
           "extensions": [
             ".safetensors",
             ".gguf"
@@ -906,6 +910,7 @@
           "pair": "model_low",
           "single": false,
           "folder": "diffusion_models",
+          "subfolders": true,
           "extensions": [
             ".safetensors",
             ".gguf"
@@ -928,6 +933,7 @@
           "pair": null,
           "single": true,
           "folder": "checkpoints",
+          "subfolders": true,
           "extensions": [
             ".safetensors"
           ],

@@ -216,7 +216,7 @@ def test_the_catalog_lists_the_main_model_and_how_to_recognise_the_package(tmp_p
     entry = build_index(tmp_path)["packages"][0]
     assert entry["main"] == [{
         "kind": "model", "param": "model", "pair": None, "single": False,
-        "folder": "diffusion_models", "extensions": [".safetensors"], "loaders": {},
+        "folder": "diffusion_models", "subfolders": True, "extensions": [".safetensors"], "loaders": {},
         "max_mb": None, "replaces": [f"diffusion_models/{FP8}"]}]
     assert entry["identity"] == [[f"diffusion_models/{f}"] for f in (FP8, FP4, RAW)]
 

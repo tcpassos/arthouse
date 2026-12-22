@@ -61,6 +61,27 @@ async def test_a_role_is_used_once_its_file_is_downloaded(demo):
     assert f"`{FINE}`" in await server.get_guide()     # and is the file in use
 
 
+def test_read_keeps_the_subfolder_a_path_names(tmp_path):
+    def name(**place):
+        entry = {"url": "https://x.test/b.safetensors", "role": "arthouse:demo.model", **place}
+        return roles.read(_config(tmp_path / "c.json", entry))["demo"]["model"]
+    assert name(path="models/diffusion_models/ANIMA") == "ANIMA/b.safetensors"
+    assert name(path="diffusion_models/a/b/") == "a/b/b.safetensors"
+    assert name(path="/workspace/ComfyUI/models/diffusion_models/a") == "a/b.safetensors"
+    assert name(path="models/diffusion_models") == "b.safetensors"
+    assert name(category="diffusion_models") == "b.safetensors"
+
+
+@pytest.mark.asyncio
+async def test_a_role_in_a_subfolder_is_used(demo):
+    use, config, data = demo
+    _config(config, {"path": "models/diffusion_models/ANIMA", "url": f"https://x.test/{FINE}",
+                     "role": "arthouse:demo.model"})
+    use([f"ANIMA\\{FINE}"])                        # as ComfyUI on Windows lists it
+    assert await server.available() == ["demo"]
+    assert choices.read(data, "demo") == {"model": f"ANIMA/{FINE}"}
+
+
 @pytest.mark.asyncio
 async def test_a_role_does_not_undo_a_later_choice_and_a_new_one_does(demo):
     use, config, data = demo
