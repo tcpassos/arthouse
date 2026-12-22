@@ -185,6 +185,18 @@ async def test_tools_over_http_with_token(http_server):
 
 
 @pytest.mark.asyncio
+async def test_a_remote_chat_reads_the_skill_and_the_version(http_server):
+    client = create_mcp_http_client(headers={"Authorization": f"Bearer {TOKEN}"})
+    async with client, streamable_http_client(http_server, http_client=client) as streams, \
+            ClientSession(streams[0], streams[1]) as session:
+        hello = await session.initialize()
+        assert hello.server_info.version
+        read = await session.read_resource("skill://generate-image/SKILL.md")
+        assert read.contents[0].text.startswith("---")
+        assert "render" in read.contents[0].text
+
+
+@pytest.mark.asyncio
 async def test_http_without_token_is_refused(http_server):
     async with httpx.AsyncClient() as client:
         response = await client.post(http_server, json={

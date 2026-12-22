@@ -406,6 +406,10 @@ non-loopback address without a token. With arthouse on the same machine as Comfy
 ComfyUI's own port need not be exposed at all. The alternative to a token is binding to
 `127.0.0.1` and reaching the server through an SSH tunnel.
 
+A client on another machine has no `skills/` folder to read, so each skill is also an MCP
+resource with the same text, `skill://<name>/SKILL.md` (for example
+`skill://generate-image/SKILL.md`).
+
 Behind a plain-HTTP port the token travels in clear; put the endpoint behind HTTPS
 (the Runpod proxy URL is HTTPS) or a tunnel.
 
