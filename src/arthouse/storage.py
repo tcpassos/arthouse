@@ -221,14 +221,19 @@ def place(path: Path, *, env: Mapping[str, str], object_store: bool = False,
             else:
                 out.update(on="the container's own disk", kept="lost when the container is deleted")
         elif runpod:
-            # The pod's own volume can be served over NFS too (seen in CA-MTL-1): its
-            # folder there is named after the pod, a Network volume's is not.
-            if fs.startswith(("nfs", "fuse")) and env["RUNPOD_POD_ID"] not in source.split("/"):
+            # The pod's own volume can be on a shared file system too: over NFS in a folder
+            # named after the pod (seen in CA-MTL-1), or with a source that says nothing
+            # (`mfs#eu-se-1.runpod.net:9421`). Runpod names an attached Network volume in
+            # RUNPOD_VOLUME_ID; without it, the files are the pod's and go with it.
+            shared = fs.startswith(("nfs", "fuse"))
+            own_folder = env["RUNPOD_POD_ID"] in source.split("/")
+            if shared and not own_folder and env.get("RUNPOD_VOLUME_ID"):
                 out.update(on="Runpod Network volume", kept=KEPT_VOLUME)
-                return out  # a shared file system: its size is the cluster's, not the volume's
             else:
                 out.update(on="the pod's volume disk",
                            kept="kept when the pod stops, lost when it is deleted")
+            if shared and not own_folder:
+                return out  # its size is the cluster's, not the volume's
         elif vast:
             out.update(on="Vast volume", kept=KEPT_VOLUME)
         else:
