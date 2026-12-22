@@ -46,6 +46,10 @@ variants:
 
 operations:
   generate:
+    # The workflow sets PyTorch's own attention for the model. On an RTX 3070 with
+    # ComfyUI started with --use-sage-attention (0.47.0, sageattention 2.2.0, torch
+    # 2.14.1, Turbo nvfp4) every picture was black without it (34 s) and right with
+    # it (36 s). Other cards were not compared; they lose SageAttention here too.
     workflow: generate.json
     slots:
       positive: "4.text"
