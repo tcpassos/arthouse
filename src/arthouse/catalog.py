@@ -72,6 +72,8 @@ def _main(pkg: ModelPackage) -> list[dict]:
             "pair": entry.pair,
             "single": entry.single,
             "folder": entry.folder,
+            # The file may be in a subfolder of it (roles.py reads the config's `path`).
+            "subfolders": True,
             "extensions": list(entry.extensions()),
             "loaders": {ext: loader.node.model_dump(exclude_none=True)
                         for ext, loader in entry.loaders.items() if loader.node},

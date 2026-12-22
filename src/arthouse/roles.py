@@ -30,8 +30,17 @@ REFUSED = "roles-refused.json"
 
 
 def _file_name(model: dict) -> str:
+    """The file as ComfyUI lists it: its name, after the subfolder of the model folder
+    that `path` puts it in ("models/diffusion_models/anime" gives "anime/x.safetensors")."""
     name = model.get("filename") or str(model.get("url", "")).split("?")[0].split("#")[0]
-    return name.replace("\\", "/").rsplit("/", 1)[-1]
+    name = name.replace("\\", "/").rsplit("/", 1)[-1]
+    path = model.get("path")
+    if not name or not isinstance(path, str):
+        return name
+    parts = [p for p in path.replace("\\", "/").split("/") if p not in ("", ".")]
+    if "models" in parts[:-1]:              # a path may start above it: ComfyUI/models/...
+        parts = parts[parts.index("models") + 1:]
+    return "/".join([*parts[1:], name])
 
 
 def read(config: Path) -> dict[str, dict[str, str]]:

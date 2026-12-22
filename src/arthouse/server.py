@@ -380,8 +380,7 @@ def _role_paths(name: str, files: dict[str, str]) -> list[Path] | None:
             continue
         folders = [entry.folder] + [loader.list for loader in entry.loaders.values()
                                     if loader.list]
-        path = next((root / folder / file for folder in folders
-                     if (root / folder / file).is_file()), None)
+        path = next((p for folder in folders if (p := _model_file(root, folder, file))), None)
         if path is None:
             return None
         found.append(path)
