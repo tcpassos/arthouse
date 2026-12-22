@@ -26,12 +26,11 @@ base_models:
   huggingface: [Wan-AI/Wan2.2-I2V-A14B, Wan-AI/Wan2.2-T2V-A14B, Wan-AI/Wan2.1-I2V-14B-480P,
                 Wan-AI/Wan2.1-I2V-14B-720P, Wan-AI/Wan2.1-T2V-14B]
 
-# Not measured: 24 GB is where the fp8 files are said to run; the volume holds the
-# 40.5 GB of files with room for LoRAs.
 # Measured on a 48 GB card: ComfyUI peaks near 17 GB for 5 seconds at 576x736 (480), and
-# the six files of image_to_video and extend take 38 GB.
+# does it in the 17 GB the chat's LLM (31 GB) leaves free; 720 is not measured there. The
+# volume holds the 40.5 GB of files with room for LoRAs.
 requirements:
-  min_vram_gb: 24
+  min_vram_gb: 17
   container_disk_gb: 20
   volume_gb: 60
   comfyforge_config: comfyforge.json

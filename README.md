@@ -171,10 +171,10 @@ is a light image that talks to such a pod and to an LLM you choose.
 | Package | Model | What the chat can do | Status | Min. VRAM |
 |---|---|---|---|---|
 | `anima` | Anima | Generate anime-style images from Danbooru tags, with LoRAs | tested | 8 GB |
-| `krea2` | Krea 2 | Generate photos, illustrations and designs from a plain description, with text in the image and style LoRAs | tested | 16 GB (12 GB with `krea2_turbo_nvfp4.safetensors`) |
-| `wan22` | Wan 2.2 | Video from an image, in clips of up to 5 seconds that can be continued clip by clip | tested | 24 GB (ComfyUI peaked near 17 GB on a 48 GB card) |
-| `ltx25` | LTX 2.5 | Video with sound (speech, music, effects) from an image or a prompt, up to 10 seconds a call; between two images, in a loop, or continued | tested | 28 GB (ComfyUI peaked near 24 GB on a 48 GB card) |
-| `h3` | MiniMax H3 | Video with stereo sound (speech, music, effects) from an image or a prompt, 5 to 15 seconds a call; between two images, or continued. Its licence excludes the EU, the UK, South Korea and the US: read it first (in `model.yaml`) | tested | 24 GB (with the chat's LLM, an A40 48 GB peaked at 41 to 47 GB) |
+| `krea2` | Krea 2 | Generate photos, illustrations and designs from a plain description, with text in the image and style LoRAs | tested | 16 GB (8 GB with `krea2_turbo_nvfp4.safetensors`, measured on an RTX 3070) |
+| `wan22` | Wan 2.2 | Video from an image, in clips of up to 5 seconds that can be continued clip by clip | tested | 17 GB (ran in about that much, left by the chat's LLM on an A40 48 GB) |
+| `ltx25` | LTX 2.5 | Video with sound (speech, music, effects) from an image or a prompt, up to 10 seconds a call; between two images, in a loop, or continued | tested | 8 GB, with 32 GB of RAM (5 s in about 2 min on an RTX 3070; it uses up to 24 GB when it can) |
+| `h3` | MiniMax H3 | Video with stereo sound (speech, music, effects) from an image or a prompt, 5 to 15 seconds a call; between two images, or continued. Its licence excludes the EU, the UK, South Korea and the US: read it first (in `model.yaml`) | tested | 8 GB, with 32 GB of RAM (5 s at the draft size in under 4 min on an RTX 3070) |
 
 ### Extras
 
