@@ -11,7 +11,7 @@ import yaml
 
 from arthouse import server
 from arthouse.modelpkg import PackageError, load_package
-from arthouse.render import control
+from arthouse.render import control, edit
 from arthouse.render import generate as gen_mod
 from tests.test_edit import MODELS, _summary, world  # noqa: F401  (a fixture)
 
@@ -480,3 +480,38 @@ async def test_render_follows_two_and_records_both(world):  # noqa: F811
     guide = "\n".join(server._control_lines(load_package(MODELS / "anima")))
     assert "takes `lines` with `depth`; `depth` with `pose`" in guide
     assert "Two at once" not in "\n".join(server._control_lines(load_package(MODELS / "krea2")))
+
+
+def _model_wire(graph: dict) -> list[dict]:
+    """The nodes the model goes through, from the sampler back to the file."""
+    sampler, = (n for n in graph.values() if n["class_type"] == "KSampler")
+    wire, node = [], sampler
+    while isinstance(node["inputs"].get("model"), list):
+        node = graph[node["inputs"]["model"][0]]
+        wire.append(node)
+    return wire
+
+
+@pytest.mark.parametrize("change", ["generate", "inpaint", "redraw", "instruct",
+                                    *load_package(MODELS / "krea2").controls])
+def test_krea2_runs_with_plain_attention_in_everything_it_does(change):
+    """With ComfyUI's --use-sage-attention Krea 2 was black on an RTX 3070: the model's
+    own attention is set once, under whatever a LoRA, an edit or a control adds."""
+    pkg = load_package(MODELS / "krea2")
+    operation = pkg.operation(gen_mod.OPERATION)
+    graph, _ = gen_mod.build_graph(pkg, prompt="p", seed=1,
+                                   params={"loras": [{"name": "a.safetensors"}]})
+    if change == "instruct":
+        edit.instruct(graph, operation, pkg.instruct(), "x.png", "do it", (1024, 1024))
+    elif change in pkg.controls:
+        spec = pkg.controls[change]
+        control.apply(graph, spec, "x.png", spec.strength, operation=operation,
+                      second_name="y.png" if control.second(spec) else None)
+    elif change != "generate":
+        edit.apply(graph, operation.anchors, change, "x.png", 0.5)
+    *added, attention, loader = _model_wire(graph)
+    assert loader["class_type"] == "UNETLoader"
+    assert attention["class_type"] == "ModelAttentionBackend"
+    assert attention["inputs"]["attention"] == "pytorch attention"
+    assert any(n["inputs"].get("lora_name") == "a.safetensors" for n in added)
+    assert all(n["class_type"] != "ModelAttentionBackend" for n in added)

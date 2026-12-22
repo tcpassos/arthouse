@@ -4,6 +4,11 @@
     "_meta": {"title": "Diffusion model"},
     "inputs": {"unet_name": "krea2_turbo_fp8_scaled.safetensors", "weight_dtype": "default"}
   },
+  "10": {
+    "class_type": "ModelAttentionBackend",
+    "_meta": {"title": "Plain attention: Krea 2 came out black with SageAttention on an RTX 3070"},
+    "inputs": {"model": ["1", 0], "attention": "pytorch attention"}
+  },
   "2": {
     "class_type": "CLIPLoader",
     "_meta": {"title": "Text encoder"},
@@ -39,7 +44,7 @@
       "sampler_name": "euler",
       "scheduler": "simple",
       "denoise": 1.0,
-      "model": ["1", 0],
+      "model": ["10", 0],
       "positive": ["4", 0],
       "negative": ["5", 0],
       "latent_image": ["6", 0]
