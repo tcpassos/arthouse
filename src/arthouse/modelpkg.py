@@ -37,7 +37,7 @@ REQUIRED_SLOTS = ("positive", "seed", "width", "height")
 #: uses when neither the package nor the caller says.
 #:   inpaint  repaint the area the user marked, leave the rest untouched
 #:   redraw   make the whole image again, starting from it
-#:   upscale  enlarge it and redo the detail at the new size
+#:   upscale  enlarge it: by the package's upscale model, or a resize with the detail redone
 EDIT_KINDS = {"inpaint": 1.0, "redraw": 0.6, "upscale": 0.35}
 #: The key of the operation that changes an earlier image by a written instruction.
 #: Unlike the kinds above it is not built from ComfyUI's own nodes: the package says

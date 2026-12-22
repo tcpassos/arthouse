@@ -2638,7 +2638,8 @@ def _edit_lines(pkg: ModelPackage, finds: dict[str, str] | None = None) -> list[
                 "This is the usual upscale: leave `strength` and `prompt` out. Pass "
                 f"`strength` (about {spec.strength:g}) only when the user asks for more "
                 "detail or texture: then it is also redrawn at that strength, which adds "
-                "fine detail and can shift small colours (the eyes).")
+                "fine detail and can change small things (an eye's colour, freckles, a "
+                "small face) or mark flat colours.")
             continue
         lines.append(f"- `{name}`: {helped} Default strength {spec.strength:g}{extra}.")
         if by_name:
@@ -3993,6 +3994,8 @@ async def install_package(package: str, confirm: bool = False,
         known = sorted([*packages(), *_addons()])
         return _fail(ValueError(f"unknown package '{package}'. arthouse knows: "
                                 f"{', '.join(known)}"))[0]
+    if pkg.variants:  # the files of the one in use, not a second main model
+        pkg, _ = await active_package(package=pkg.name)
     config = _package_config(pkg)
     models, wanted = _missing_models(config), _missing_nodes(config)
     detectors = _addons().get(AREAS_ADDON, {})
@@ -6070,14 +6073,16 @@ async def _cutout(pkg: ModelPackage, source: Generation, strength: float | None)
                                 timeout=cfg.render_wait)
 
 
-async def _check_upscaler(client: ComfyClient, upscaler: modelpkg.Upscaler) -> None:
+async def _check_upscaler(client: ComfyClient, pkg: ModelPackage,
+                          upscaler: modelpkg.Upscaler) -> None:
     """Raise when this ComfyUI cannot run the package's upscale model: its file or the
     nodes that run it are missing."""
     for folder, file in upscaler.files():
         if not library.file_installed(await client.model_files(folder), file):
+            await _ask_comfyui_folders()  # decides whether it can be installed here
             raise RenderInputError(
                 f"'upscale' needs the file {file} in ComfyUI's {folder} folder, and it is "
-                "not there (check_environment has the link)")
+                f"not there. {_package_remedy(pkg)} check_environment has its link.")
     absent = sorted(set(edit_mod.UPSCALER_NODES) - set(await client.node_types()))
     if absent:
         raise RenderInputError(
@@ -6095,7 +6100,7 @@ async def _upscale_plain(pkg: ModelPackage, source: Generation, spec: modelpkg.E
     is not read; it is kept as the picture's description, as for `instruct`."""
     cfg = settings()
     client = _client()
-    await _check_upscaler(client, spec.upscaler)
+    await _check_upscaler(client, pkg, spec.upscaler)
     size = edit_mod.enlarged_size((source.width, source.height), spec.scale, spec.max_side)
     # Through a PNG of its own size, as a cut-out: a picture with transparency is
     # flattened the way every other edit sees it.
@@ -6237,7 +6242,7 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
         if operation == "upscale":
             size = edit_mod.enlarged_size(size, spec.scale, spec.max_side)
         if upscaler is not None:
-            await _check_upscaler(client, upscaler)
+            await _check_upscaler(client, pkg, upscaler)
         data = await asyncio.to_thread(_edit_image, operation, source, size, mask_file,
                                        upscaler is not None)
         name = await client.upload_image(f"arthouse-{source.id}-{secrets.token_hex(3)}.png", data)

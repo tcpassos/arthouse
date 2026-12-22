@@ -274,13 +274,19 @@ def _upscaler_ready(fake):
     fake.types = list(edit.UPSCALER_NODES)
 
 
-def test_anima_upscales_with_animesharp_and_krea2_without():
-    spec = load_package(MODELS / "anima").edit("upscale")
-    assert spec.upscaler.files() == [("upscale_models", UPSCALER)]
-    assert load_package(MODELS / "krea2").edit("upscale").upscaler is None
-    listed = json.loads((MODELS / "anima" / "comfyforge.json").read_text())["models"]
-    assert any(m["url"].endswith("/" + UPSCALER) and m["category"] == "upscale_models"
-               for m in listed)
+KREA2_UPSCALER = "2xNomosUni_esrgan_multijpg.safetensors"
+
+
+@pytest.mark.parametrize("model, file", [("anima", UPSCALER), ("krea2", KREA2_UPSCALER)])
+def test_each_image_package_upscales_with_its_own_model(model, file):
+    assert load_package(MODELS / model).edit("upscale").upscaler.files() == [
+        ("upscale_models", file)]
+    configs = sorted((MODELS / model).glob("comfyforge*.json"))
+    assert configs
+    for config in configs:                            # every variant installs it
+        listed = json.loads(config.read_text())["models"]
+        assert any(m["url"].endswith("/" + file) and m["category"] == "upscale_models"
+                   for m in listed), config.name
 
 
 def test_the_upscale_graph_enlarges_by_the_model_then_resizes():
@@ -345,12 +351,16 @@ async def test_upscale_with_a_strength_also_redraws(world):
 
 
 @pytest.mark.asyncio
-async def test_upscale_says_what_this_comfyui_lacks(world):
+async def test_upscale_says_what_this_comfyui_lacks(world, monkeypatch):
     fake, _, source = world
     fake.types = list(edit.UPSCALER_NODES)
     for strength in (None, 0.3):
         told = _summary(await server.edit(source.id, "upscale", strength=strength))
         assert told["status"] == "error" and f"needs the file {UPSCALER}" in told["error"]
+        assert "cannot install here" in told["error"] and "install_package(" not in told["error"]
+    monkeypatch.setattr(server, "_install_unavailable", lambda: None)
+    told = _summary(await server.edit(source.id, "upscale"))
+    assert 'install_package(package="anima")' in told["error"]
     fake.files, fake.types = [*fake.files, UPSCALER], ["UpscaleModelLoader"]
     told = _summary(await server.edit(source.id, "upscale"))
     assert "ImageUpscaleWithModel" in told["error"] and "update it" in told["error"]
@@ -358,10 +368,31 @@ async def test_upscale_says_what_this_comfyui_lacks(world):
 
 
 @pytest.mark.asyncio
-async def test_the_guide_says_upscale_keeps_the_picture():
-    guide = await server.get_guide(package="anima")
+async def test_a_package_with_no_upscale_model_resizes_and_redraws(world, monkeypatch, tmp_path):
+    fake, _, source = world
+
+    def change(root):
+        text = (root / "model.yaml").read_text()
+        (root / "model.yaml").write_text(text.replace(
+            f"    upscaler:\n      folder: upscale_models\n      file: {UPSCALER}\n", ""))
+    pkg = load_package(_copy(tmp_path, change))
+    assert pkg.edit("upscale").upscaler is None
+    monkeypatch.setattr(server, "_packages", {**server.packages(), "anima": pkg})
+    done = _summary(await server.edit(source.id, "upscale"))
+    assert done["status"] == "done", done
+    assert done["strength"] == 0.2
+    assert fake.uploaded[0].size == (1344, 1728)      # already enlarged when it is sent
+    types = [node["class_type"] for node in fake.submitted[0].values()]
+    assert "KSampler" in types and "ImageUpscaleWithModel" not in types
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model, file", [("anima", UPSCALER), ("krea2", KREA2_UPSCALER)])
+async def test_the_guide_says_upscale_keeps_the_picture(world, monkeypatch, model, file):
+    monkeypatch.setattr(server, "_packages", {model: load_package(MODELS / model)})
+    guide = await server.get_guide(package=model)
     line = next(l for l in guide.splitlines() if l.startswith("- `upscale`:"))
-    assert UPSCALER in line and "leave `strength`" in line
+    assert file in line and "leave `strength`" in line
 
 
 @pytest.mark.asyncio

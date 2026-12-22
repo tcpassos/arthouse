@@ -111,6 +111,25 @@ async def test_a_confirmed_package_lands_in_the_folders_of_its_list(comfy, monke
     assert json.loads(await server.check_environment())["installing"][0]["status"] == "done"
 
 
+async def test_a_package_gets_only_what_the_variant_in_use_lacks(comfy, monkeypatch):
+    """A Krea 2 on its smaller file, from before the upscale model joined the list."""
+    _host(monkeypatch, _safetensors(4096))
+    listed = json.loads((MODELS_DIR / "krea2" / "comfyforge.turbo_nvfp4.json").read_text())
+    for model in listed["models"]:
+        if model["category"] != "upscale_models":
+            path = comfy / "models" / model["category"] / model["url"].rsplit("/", 1)[-1]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x")
+
+    async def model_files(self, folder):
+        return [p.name for p in (comfy / "models" / folder).glob("*")]
+    monkeypatch.setattr(type(server._client()), "model_files", model_files, raising=False)
+    monkeypatch.setattr(server, "_packages",
+                        {"krea2": server.load_package(MODELS_DIR / "krea2")})
+    report = json.loads(await server.install_package("krea2"))
+    assert [m["file"] for m in report["models"]] == ["2xNomosUni_esrgan_multijpg.safetensors"]
+
+
 async def test_a_package_too_large_for_the_disk_is_refused(comfy, monkeypatch):
     _host(monkeypatch, _safetensors(4096))
     monkeypatch.setattr(server.shutil, "disk_usage",

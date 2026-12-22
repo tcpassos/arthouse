@@ -88,15 +88,24 @@ makes (and a `strength` below 1 when the model draws a second subject in the new
 operations:
   inpaint: { strength: 1.0 }
   redraw:  { strength: 0.6 }
-  upscale: { strength: 0.2, scale: 1.5, max_side: 2048 }
+  upscale:
+    upscaler: { folder: upscale_models, file: 2x-AnimeSharpV4_RCAN.safetensors }
+    scale: 1.5
+    max_side: 2048
+    strength: 0.2
   expand:  { max_pixels: 2100000 }
 ```
+
+`upscaler` names an upscale model that ComfyUI's own `UpscaleModelLoader` reads; list its
+file in `comfyforge.json` too. With one, `upscale` runs no sampler, and `strength` is used
+only when the caller passes it, to also redraw the detail. Without one, the picture is
+resized and always redrawn at `strength`.
 
 | Operation | What it promises |
 |---|---|
 | `inpaint` | Only the area the user painted changes; the rest is untouched |
 | `redraw` | The whole image again from the same composition, with new details |
-| `upscale` | The same image, larger, with the fine detail redone and nothing else changed |
+| `upscale` | The same image, larger and sharper, and nothing else changed |
 | `expand` | The picture grows on the sides asked; the new area goes with it and the old picture is untouched |
 
 They need the workflow to have one sampler, one VAE decode and one output node. A
@@ -267,7 +276,7 @@ only be seen on a real ComfyUI with the model installed.
    | `generate` | Every size of the list; each variant; with a LoRA if the package has `library.lora` |
    | `inpaint` | The marked area changes and the rest looks the same: no shift in colour, no visible seam |
    | `redraw` | Same composition; find the strength where details change and the subject does not |
-   | `upscale` | Sharper, and the same face, hands and small objects; lower the strength until they stop changing |
+   | `upscale` | Sharper, and the same face, hands and small objects. With an `upscaler`, compare a few models at 100%: some turn a faint pattern of the generator into texture. Without one, lower the strength until nothing changes |
    | `expand` | One side and two, from each size: no visible seam, no second subject in the new area; raise `max_pixels` only as far as that holds |
    | `cutout` | A picture this model makes, a character and a scene: the subject is whole, hair included, and nothing of the background is left |
    | `lines`, `depth`, `pose` | A source image and a prompt that asks for something different (another subject, another medium). What the kind promises stays; what it leaves free changes. Try the strength from low to high and keep the lowest that holds |
