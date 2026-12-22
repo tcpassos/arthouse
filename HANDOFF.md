@@ -31,7 +31,7 @@ a fonte das regras de pose e de roupa.
   nela na prática. Não há montador de prompt em código.
 - Poucas ferramentas, porque cada uma ocupa contexto do agente.
 - Outro modelo de imagem é outra pasta em `models/`. As tags do Danbooru ficam num
-  servidor à parte, o `mcp-danbooru-characters`, registrado pelo plugin ao lado do
+  servidor à parte, o `mcp-danbooru`, registrado pelo plugin ao lado do
   arthouse. Nenhuma ferramenta do arthouse tem nome de modelo nem conhece tags.
 - Editar uma imagem pronta é do arthouse, e não de plugins de terceiros (decisão revista
   em dezembro de 2026, ver passo 27): `inpaint`, `redraw` e `upscale` (depois vieram
@@ -44,7 +44,7 @@ a fonte das regras de pose e de roupa.
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
 | **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.19.0`; o motor |
-| mcp-danbooru-characters | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru-characters | `master`; tags e personagens do Danbooru |
+| mcp-danbooru (até a 0.1.0, mcp-danbooru-characters) | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru | `main`, fixado pela tag `v0.2.0`; `master` congelada na 0.1.0 para as imagens até a 0.18.1; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
 | comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge (privado) | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.19.0`) |
 | comfyui-docker | `C:\dev\comfyui-docker` | github.com/tcpassos/comfyui-docker | `master`; a imagem base e, em `chat/`, a imagem do chat |
@@ -1380,7 +1380,7 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
 3. **Autenticação no ComfyUI.** O arthouse já envia a credencial; falta o nginx da imagem
    exigi-la e a skill configurá-la. A porta 8188 é pública e sem senha enquanto o pod
    está ligado, nos dois templates.
-4. **Personagens:** agora vêm do `mcp-danbooru-characters` (dataset
+4. **Personagens:** agora vêm do `mcp-danbooru` (dataset
    `Sn0w123/booru-characters`, ~21 mil, com variantes), filtrados para aparência e
    roupa comum. As fichas próprias do arthouse (`characters.json`) e o
    `build_characters.py` foram retirados.
@@ -1553,10 +1553,9 @@ ficar fácil de localizar, estes são todos os pontos, com o que cada um faz:
 | Onde | O que faz |
 |---|---|
 | `models/anima/guide.md`, início e item 2 do bloco 1 | O guia declara cobrir só imagens `safe` e `sensitive`. É texto |
-| `mcp-danbooru-characters`: `data/vocabulary/danbooru/info.json`, campo `search_kinds` | Não oferece `act` e `exposure` como filtros do `search_tags`. As tags continuam no índice e são validadas pelo `check_tags` |
-| `mcp-danbooru-characters`: `data/vocabulary/danbooru/taxonomy.json`, campo `explicit` | Marca as tags listadas nas páginas sexuais da wiki. É usado pelo item abaixo |
-| `mcp-danbooru-characters`: `src/mcp_danbooru/character_filter.py` | Descrições de personagem só com aparência e roupa comum: nada marcado `explicit` ou de exposição, nenhuma palavra reveladora ou de corpo. Desligável por `DANBOORU_CHARACTER_FILTER=off` |
-| `mcp-danbooru-characters`: `tests/test_character_filter.py` | Testes que fixam a lista permitida das descrições |
+| `mcp-danbooru`: `data/vocabulary/danbooru/info.json`, campo `search_kinds` | Não oferece `act` e `exposure` como filtros do `search_tags`. As tags continuam no índice e são validadas pelo `check_tags` |
+| `mcp-danbooru`: `data/vocabulary/danbooru/taxonomy.json`, campo `explicit` | Marca as tags listadas nas páginas sexuais da wiki. É usado pelo item abaixo |
+| `mcp-danbooru`: `src/mcp_danbooru/character_filter.py` e `tests/test_character_filter.py` | RETIRADO (revert na master em 02/12): as descrições de personagem voltaram a trazer aparência e roupa do dataset, sem filtro |
 | Não migrado do `anima-orchestrator` | A parte de atos do `config/reference/pose_vocab.md`, o `config/reference/position_lexicon.yaml` e as regras de exposição do `dialects/anima.py` |
 
 O que **não** tem filtro: o `render` envia qualquer prompt que receber; o índice e a

@@ -223,7 +223,7 @@ Use `nsfw` or `explicit` in block 1 when that is the picture. Find the act with 
 - The one scene-wide act is the pose tag in block 1 (`cunnilingus`, `fingering`). It names what the image is about.
 - Exposure and what someone wears belong in that character's sentence, not in block 1. A loose `nude` or `topless` in block 1 lands on the wrong person.
 - Name the body part a mouth or a hand touches, in the doer's sentence and in the receiver's. "Her mouth against her" lands on the chest. "Her mouth between the thighs" says where. A tag such as `cunnilingus` or `fingering` does not choose the spot when two people are in the frame.
-- A character lookup from mcp-danbooru describes usual appearance and ordinary clothes. It does not list sexual clothing or acts. Take those from the request and from `search_tags`.
+- A character lookup from mcp-danbooru gives the character's usual appearance and outfit. It does not give acts. Take those, and any change of clothes the scene needs, from the request and from `search_tags`.
 - When the scene leaves a region bare, leave out every garment that covers it. A bare chest drops the shirt, the dress and any other top. Bare hips drop the skirt, the trousers and the underwear. A garment that covers the whole body drops for either. Hair ornaments, earrings and anything else that covers nothing stay.
 
 A popular name is often not the tag. Match the phrase below, put its tag in block 1 as the one pose tag, and copy the geometry into the sentences. Say which character is which. A bare "amazon" or "lotus" is not enough: those words also mean the forest and the flower.

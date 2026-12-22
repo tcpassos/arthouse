@@ -130,7 +130,7 @@ it), install the skills, and register the server. For Codex:
 git clone https://github.com/tcpassos/arthouse
 npx skills add tcpassos/arthouse --skill generate-image generate-video setup-environment -g -y -a codex
 codex mcp add arthouse --env ARTHOUSE_COMFYUI_AUTH="Bearer <token>" -- uv run --frozen --project /path/to/arthouse python -m arthouse.server
-codex mcp add danbooru -- uvx --from https://github.com/tcpassos/mcp-danbooru-characters/archive/refs/heads/master.tar.gz mcp-danbooru
+codex mcp add danbooru -- uvx --from https://github.com/tcpassos/mcp-danbooru/archive/refs/tags/v0.2.0.tar.gz mcp-danbooru
 ```
 
 Codex passes only a few environment variables to MCP servers, so give arthouse's with
@@ -141,7 +141,7 @@ Codex passes only a few environment variables to MCP servers, so give arthouse's
 {
   "mcpServers": {
     "arthouse": { "command": "uv", "args": ["run", "--frozen", "--project", "/path/to/arthouse", "python", "-m", "arthouse.server"] },
-    "danbooru": { "command": "uvx", "args": ["--from", "https://github.com/tcpassos/mcp-danbooru-characters/archive/refs/heads/master.tar.gz", "mcp-danbooru"] }
+    "danbooru": { "command": "uvx", "args": ["--from", "https://github.com/tcpassos/mcp-danbooru/archive/refs/tags/v0.2.0.tar.gz", "mcp-danbooru"] }
   }
 }
 ```
@@ -440,7 +440,7 @@ cannot be opened, renders work as before, without progress.
 | Model package | `models/<name>/` | `guide.md` (how to prompt this model), `model.yaml` (slots, sizes, params), and the workflows. |
 | Server | `src/arthouse/` | Loads the package, fills the workflow's slots, talks to ComfyUI over HTTP, stores generations. |
 | Chat pages | [mcp-canvas](https://github.com/tcpassos/mcp-canvas), [mcp-media](https://github.com/tcpassos/mcp-media) | The MCP Apps the chat shows: mcp-canvas for `mark_area`, `sketch` and `ask_for_image` (a brush to mark an area, a sheet to draw on, a picture of the user's), mcp-media for `play_video`, `compare_images` and `show_images`. arthouse depends on both, each pinned to a commit in `pyproject.toml`. |
-| Tag tools | [mcp-danbooru-characters](https://github.com/tcpassos/mcp-danbooru-characters) | A separate MCP server the plugin registers next to arthouse: checking and finding Danbooru tags, and looking up characters (filtered to appearance and ordinary clothing). A package names the vocabulary it uses (`vocabulary: danbooru`); a prose-only model names none. |
+| Tag tools | [mcp-danbooru](https://github.com/tcpassos/mcp-danbooru) | A separate MCP server the plugin registers next to arthouse: checking and finding Danbooru tags, and looking up characters (their usual appearance and outfit). A package names the vocabulary it uses (`vocabulary: danbooru`); a prose-only model names none. |
 
 Supporting another image model means adding a folder under `models/`. No server code
 changes. [Adding an image model](docs/adding-a-model.md) says what the folder
@@ -565,10 +565,10 @@ known file is left as ComfyUI saved it.
 ## Tags: the mcp-danbooru server
 
 arthouse renders; it does not know any tag. For a tag-trained model such as Anima, the
-plugin also registers [mcp-danbooru-characters](https://github.com/tcpassos/mcp-danbooru-characters)
+plugin also registers [mcp-danbooru](https://github.com/tcpassos/mcp-danbooru)
 (`.mcp.json`, server `danbooru`), which serves `check_tags`, `search_tags`,
-`suggest_tags`, the character lookups and related tags. Its character descriptions are
-filtered to appearance and ordinary clothing. The model guide and the generate-image
+`suggest_tags`, the character lookups and related tags. A character lookup gives the
+character's usual appearance and outfit. The model guide and the generate-image
 skill name those tools; without that server the agent writes the tags it is sure of
 and says the rest in plain language.
 
