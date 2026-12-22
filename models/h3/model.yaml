@@ -50,10 +50,11 @@ base_models:
   civitai: []
   huggingface: [MiniMaxAI/MiniMax-H3, Comfy-Org/MiniMax-H3]
 
-# 18 GB of model and LoRA on the card while it samples, the text encoder before it.
-# Measured on a 48 GB card beside the chat's LLM; a 24 GB card is not measured.
+# 18 GB of model and LoRA, the text encoder before it; ComfyUI keeps in RAM what the card
+# has no room for. Measured on a 48 GB card in the 17 GB the chat's LLM (31 GB) leaves
+# free: 5 seconds at 0.4 MP. 1 MP is not measured there.
 requirements:
-  min_vram_gb: 24
+  min_vram_gb: 17
   container_disk_gb: 20
   volume_gb: 60
   comfyforge_config: comfyforge.json

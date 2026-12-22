@@ -241,7 +241,7 @@
         "good_at": "anime and painted pictures in subtle movement, anime and photos in fast action"
       },
       "requirements": {
-        "min_vram_gb": 24,
+        "min_vram_gb": 17,
         "container_disk_gb": 20,
         "volume_gb": 60
       },
@@ -689,7 +689,7 @@
         "good_at": "painted pictures with action or a camera move"
       },
       "requirements": {
-        "min_vram_gb": 28,
+        "min_vram_gb": 17,
         "container_disk_gb": 20,
         "volume_gb": 80
       },
@@ -850,7 +850,7 @@
       "controls": [],
       "vocabulary": null,
       "requirements": {
-        "min_vram_gb": 24,
+        "min_vram_gb": 17,
         "container_disk_gb": 20,
         "volume_gb": 60
       },
