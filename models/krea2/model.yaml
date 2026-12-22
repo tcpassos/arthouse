@@ -87,8 +87,28 @@ operations:
   redraw:
     strength: 0.6
   upscale:
-    # Measured on a pod from 0.15 to 0.5: every value sharpens, and the higher ones
-    # start to change small things (the colour of an eye, the lines of a face).
+    # Enlarged by 2xNomosUni_esrgan_multijpg (ESRGAN, by Philip Hofmann (Phips),
+    # CC BY 4.0, 33 MB), then resized to `scale`; no sampler runs. Compared on an
+    # RTX 3070 with the plain resize, the redraw at 0.2 used before and seven other
+    # models, on six pictures of Turbo nvfp4 (portrait, full body, landscape, sign,
+    # painting, flat poster; one seed each). It takes 3 s and keeps the content; the
+    # redraw took 100 s there (a card below this package's minimum), multiplied
+    # freckles, changed a small face and stained flat colours. Krea 2 leaves a faint
+    # regular weave in its pictures: the sharper models (4xNomos2_hq_dat2,
+    # 4xNomos8kDAT, 4xNomosWebPhoto_RealPLKSR, 4xBHI_dat2_real, 4x-UltraSharpV2 and its
+    # Lite) turn it into cloth on skin, stone and wool, and this one nearly removes it.
+    # SeedVR2 adds the most detail, and stretches freckles and hardens faces.
+    # Real texture (linen, printed dots of 4 pixels or more) keeps at least 92% of its
+    # contrast. Not compared on Turbo fp8.
+    # The model is 2x: keep `scale` at 2 or below, or the rest is a plain resize.
+    upscaler:
+      folder: upscale_models
+      file: 2xNomosUni_esrgan_multijpg.safetensors
+    # Only when the caller passes it: the enlarged picture is then also redrawn at this
+    # strength. At 0.2 over the upscale model it adds pores and lashes to a portrait,
+    # and also many more freckles and lines (an older face); on a flat poster it stains
+    # the plain colours. Measured on a pod from 0.15 to 0.5, over a plain resize: the
+    # higher ones also change the colour of an eye and the lines of a face.
     strength: 0.2
     scale: 1.5
     max_side: 2048
