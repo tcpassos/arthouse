@@ -134,3 +134,20 @@ def test_the_video_skill_stays_small():
     skill = (ROOT / "skills" / "generate-video" / "SKILL.md").stat().st_size
     assert skill <= 4_500, skill
     assert srv.VIDEO_GUIDE.stat().st_size <= 10_000
+
+
+@pytest.mark.asyncio
+async def test_a_compared_video_model_says_what_it_is_good_at(monkeypatch):
+    monkeypatch.setattr(srv, "_workflow_states", _no_states)
+    lines = await srv._video_lines()
+    for name, pkg in srv.packages().items():
+        if pkg.timeline is None:
+            continue
+        line = next(x for x in lines if x.startswith(f"- `{name}`"))
+        if pkg.choose is None:
+            assert "Good at:" not in line
+        else:
+            assert f"Good at: {pkg.choose.good_at}." in line
+    text = "\n".join(lines)
+    # what a model cannot do comes before what it is good at
+    assert text.index("leaving out each model") < text.index("Among those left")

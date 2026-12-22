@@ -160,8 +160,8 @@ def recorded(data_dir: Path) -> tuple[list[str], list[dict[str, str]]]:
 
 # ----- where a folder is -----------------------------------------------------------------
 
-def _mounts(path: str) -> list[tuple[str, str]]:
-    """(mount point, file system type) of each mount, from /proc/mounts."""
+def _mounts(path: str) -> list[tuple[str, str, str]]:
+    """(mount point, file system type, what is mounted) of each mount, from /proc/mounts."""
     try:
         lines = Path(path).read_text(encoding="utf-8").splitlines()
     except OSError:
@@ -172,17 +172,17 @@ def _mounts(path: str) -> list[tuple[str, str]]:
         if len(parts) >= 3:
             # Spaces and the like are written as octal escapes (\040).
             point = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), parts[1])
-            found.append((point, parts[2]))
+            found.append((point, parts[2], parts[0]))
     return found
 
 
-def _holder(path: Path, mounts: list[tuple[str, str]]) -> tuple[str, str] | None:
+def _holder(path: Path, mounts: list[tuple[str, str, str]]) -> tuple[str, str, str] | None:
     """The deepest mount that holds `path`."""
     best = None
-    for point, kind in mounts:
+    for point, kind, source in mounts:
         root = Path(point)
         if (path == root or root in path.parents) and (best is None or len(point) > len(best[0])):
-            best = (point, kind)
+            best = (point, kind, source)
     return best
 
 
@@ -207,7 +207,7 @@ def place(path: Path, *, env: Mapping[str, str], object_store: bool = False,
         out.update(on="this computer's disk", kept=KEPT_COMPUTER)
     else:
         holder = _holder(real, _mounts(mounts_file))
-        point, fs = holder if holder else ("/", "")
+        point, fs, source = holder if holder else ("/", "", "")
         if object_store:
             out.update(on="Runpod Global volume" if runpod else "an object storage volume",
                        kept=KEPT_GLOBAL if runpod else KEPT_VOLUME)
@@ -221,7 +221,9 @@ def place(path: Path, *, env: Mapping[str, str], object_store: bool = False,
             else:
                 out.update(on="the container's own disk", kept="lost when the container is deleted")
         elif runpod:
-            if fs.startswith(("nfs", "fuse")):
+            # The pod's own volume can be served over NFS too (seen in CA-MTL-1): its
+            # folder there is named after the pod, a Network volume's is not.
+            if fs.startswith(("nfs", "fuse")) and env["RUNPOD_POD_ID"] not in source.split("/"):
                 out.update(on="Runpod Network volume", kept=KEPT_VOLUME)
                 return out  # a shared file system: its size is the cluster's, not the volume's
             else:

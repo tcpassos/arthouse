@@ -701,8 +701,9 @@ DEFAULT_FOLLOWS = {"character": "character", "style": "style"}
 
 
 class Choose(BaseModel):
-    """What the chat reads to choose among image models when the user names none. Short
-    phrases, not categories, so a new model needs no code. Shown by `get_guide`."""
+    """What the chat reads to choose among image models, or among video models that
+    make scenes, when the user names none. Short phrases, not categories, so a new
+    model needs no code. Shown by `get_guide`."""
     model_config = ConfigDict(extra="forbid")
     #: What the model does best ("anime illustration, known anime characters").
     good_at: str = Field(min_length=1)
@@ -737,7 +738,9 @@ class ModelPackage(BaseModel):
     #: `anime` for a model that draws anime: a video made from its pictures is
     #: improved with the anime upscaler (arthouse.finishing). Omit it otherwise.
     look: Literal["anime"] | None = None
-    #: For an image model: how the chat chooses it among several (see `Choose`).
+    #: For an image model, or a video model with a `timeline`: how the chat chooses it
+    #: among several (see `Choose`). A video model has it only for what a comparison
+    #: with the others showed.
     choose: Choose | None = None
     #: `generate` is a workflow; the other keys are operations on an earlier image.
     operations: dict[str, Operation | Edit | Expand | Instruct | Cutout]

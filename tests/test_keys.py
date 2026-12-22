@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import http.client
+import json
 import threading
+import time
 from types import SimpleNamespace
 from urllib.parse import urlencode, urlsplit
 
 import httpx
 import pytest
 
-from arthouse import keys
+from arthouse import keys, server
 
 
 @pytest.fixture(autouse=True)
@@ -80,6 +82,14 @@ def _request(url: str, method: str = "GET", body: str | None = None,
     conn.request(method, parts.path, body=body, headers=headers or {})
     response = conn.getresponse()
     return response.status, response.read().decode("utf-8")
+
+
+def _until(true, seconds: float = 5) -> None:
+    """The page answers the browser first and closes right after."""
+    end = time.monotonic() + seconds
+    while not true():
+        assert time.monotonic() < end
+        time.sleep(0.01)
 
 
 def _post(url: str, form: dict[str, str], **extra: str) -> tuple[int, str]:
@@ -163,7 +173,7 @@ def test_answering_one_service_keeps_the_page_open_for_the_other(tmp_path, monke
     assert _post(civitai, {"key": "civitai-key-1"})[0] == 200
     assert _request(hf)[0] == 200
     assert _post(hf, {"key": "hf_abcdefgh"})[0] == 200
-    assert keys.PAGE.port() is None
+    _until(lambda: keys.PAGE.port() is None)
 
 
 def _ctx(url_mode: bool, answer: str, then=None):
@@ -214,3 +224,14 @@ def test_on_a_server_the_answer_names_the_secret_and_opens_no_page(tmp_path):
     asked = asyncio.run(keys.ask(ctx, tmp_path, "huggingface", "Needs it.", local=False))
     assert asked["status"] == "key_needed" and "HF_TOKEN" in asked["tell"]
     assert "key_page" not in asked and not sent and keys.PAGE.port() is None
+    # Seen on a pod: the chat told the person to paste the key in a page that is not there.
+    assert "no page opened" in asked["tell"] and "page" not in asked["never"]
+
+
+def test_manage_keys_on_a_server_never_speaks_of_a_page_it_has(tmp_path, monkeypatch):
+    monkeypatch.setenv("ARTHOUSE_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ARTHOUSE_TRANSPORT", "http")
+    monkeypatch.setenv("HF_TOKEN", "hf_" + "a" * 34)
+    told = json.loads(asyncio.run(server.manage_keys("huggingface")))["tell"]
+    assert "is set in arthouse's environment. arthouse runs on another machine" in told
+    assert "the page can" not in told

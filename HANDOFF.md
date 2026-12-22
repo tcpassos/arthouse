@@ -1,6 +1,6 @@
 # arthouse — passagem de bastão
 
-Estado em 21 de dezembro de 2026 (versão 0.19.0). Este arquivo resume o projeto, o que foi feito, o que
+Estado em 21 de dezembro de 2026 (versão 0.20.0). Este arquivo resume o projeto, o que foi feito, o que
 falta e o que é preciso para continuar em outra máquina ou em outra sessão.
 
 ## 1. O que é
@@ -43,7 +43,7 @@ a fonte das regras de pose e de roupa.
 
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
-| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.19.0`; o motor |
+| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.20.0`; o motor |
 | mcp-danbooru (até a 0.1.0, mcp-danbooru-characters) | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru | `main`, fixado pela tag `v0.2.0`; `master` congelada na 0.1.0 para as imagens até a 0.18.1; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
 | comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge (privado) | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.19.0`) |
@@ -61,7 +61,7 @@ mudaram) e o template do chat no Runpod.
 ### Estrutura do arthouse
 
 ```
-.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.19.0)
+.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.20.0)
 .mcp.json                                      registra o arthouse, o mcp-danbooru, o civitai e o huggingface
 skills/generate-image/SKILL.md                 ciclo: pedido, ficha da cena, prompt, render, correção
 skills/generate-video/SKILL.md                 vídeo: qual caminho, o primeiro get_guide, arquivos que faltam
@@ -173,12 +173,12 @@ As imagens geradas pelo plugin instalado ficam em
   de teste do chat (`3ctbupfv6hspgc`) já não existem.
 - **Templates públicos do Runpod**: `9q2fj7ovm4` ("ComfyUI One-Click Deploy", imagem
   `tcpassos/comfyui-cloud:cu130`, volume de 50 GB) e `ga9y5isj3z` ("ComfyUI One-Click
-  Deploy with Chat", imagem `tcpassos/comfyui-cloud-chat:0.19.0`, portas 8080 e 8188,
-  `ARTHOUSE_REF=v0.19.0`, `CONFIG_URL` no config do Anima da mesma tag, sem
+  Deploy with Chat", imagem `tcpassos/comfyui-cloud-chat:0.20.0`, portas 8080 e 8188,
+  `ARTHOUSE_REF=v0.20.0`, `CONFIG_URL` no config do Anima da mesma tag, sem
   `ARTHOUSE_MODEL`, disco do contêiner de 40 GB e volume de 60 GB). O volume fica em
   60 GB por decisão do Tiago de 13/12; o texto do template avisa que vídeo (`wan22` ou `ltx25`,
   cerca de 40 GB cada) pede um pod com 110 GB, e os dois juntos cerca de 150 GB.
-  Regravado para a 0.19.0 no lançamento (item 78, imagem do chat 0.19.0, LLM Qwen4-35B-A3B
+  Regravado para a 0.20.0 no lançamento (item 79, imagem do chat 0.20.0, LLM Qwen4-35B-A3B
   em duas partes, `LLM_PARALLEL` 4, `LLM_CTX` 98304), sem
   `COMFYUI_TOKEN` nem senha no env. O texto do template está em
   `chat/TEMPLATE_README.md` do `comfyui-docker`; o template inteiro pode ser regravado
@@ -1350,6 +1350,19 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     contêiner (`comfy-model-cache`; Anima 103-132 s para ~10 s, Wan 370 s para ~16 s), com
     espaço guardado para os downloads em andamento. Plano e teste:
     `release/0.19.0/`, nos arquivos do projeto.
+
+79. **Versão 0.20.0** (21/12/2026). A linha do tempo mostra o prompt e os ajustes de cada
+    bloco, e `@Nome` vai em palavras para o vídeo (#97, mcp-media #8); a lista de ferramentas
+    e a skill de vídeo ficaram menores (#98: 16,2 mil para 10,9 mil tokens por mensagem), e as
+    ferramentas de cena só aparecem com um pacote de vídeo instalado (#100); mcp-danbooru
+    v0.2.0, com 430 mil tags até 30/09/2025 (#99). Duas correções achadas no pod: num
+    servidor, o chat dizia que abriu a página de chaves, que só existe no PC; e o volume do
+    pod montado por rede (`/podvolumes/<pod>`) era descrito como se sobrevivesse ao pod.
+    O pacote `h3` rodou por inteiro num A40 com o LLM do chat (primeiro/último quadro,
+    continuação até 15 s, fala). Comparação às cegas de 27 rascunhos (Wan, LTX, H3): H3 4,
+    LTX 2, Wan 0, 3 empates; virou o `choose` do `h3` e do `ltx25`, lido na escolha do modelo
+    de vídeo. Imagem `comfyui-cloud-chat:0.20.0`; a imagem sem chat não mudou. Resultado:
+    `release/0.20.0/resultado.md`, nos arquivos do projeto.
 
 ## 6. O que falta
 

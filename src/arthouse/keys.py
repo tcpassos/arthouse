@@ -525,12 +525,15 @@ async def ask(ctx: Any, data_dir: Path, service: str, why: str, *, local: bool) 
     through the client when it can open links, waiting for the key (status "saved"), or
     as a link the answer carries (status "key_needed")."""
     svc = SERVICES[service]
-    never = ("Never ask for the key in the chat, and never accept one there: it is "
-             "typed only on the key page or set in arthouse's environment.")
     if not local:
         return {"status": "key_needed", "service": svc.title, "tell": (
-            f"{why} The {svc.title} key is set where arthouse runs: on a Runpod pod, as "
-            f"the {svc.env} secret, then restart the pod."), "never": never}
+            f"{why} arthouse runs on another machine and has no key page: no page opened. "
+            f"The person sets, changes or removes the {svc.title} key there, as {svc.env} "
+            "(on a Runpod pod, a secret of that name in its environment), then restarts "
+            "the pod or arthouse. Tell them that and stop."), "never": (
+            "Never ask for the key in the chat, and never accept one there.")}
+    never = ("Never ask for the key in the chat, and never accept one there: it is "
+             "typed only on the key page or set in arthouse's environment.")
     url = PAGE.open(data_dir, service)
     if _opens_links(ctx):
         elicitation = uuid.uuid4().hex

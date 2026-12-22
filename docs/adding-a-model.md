@@ -36,7 +36,7 @@ description: One sentence on what the chat can make with it.
 status: experimental          # tested once it has rendered end to end (see the end)
 negative: false               # true needs a `negative` slot
 # vocabulary: danbooru        # only for a model prompted with tags
-choose:                       # an image model: how the chat picks it among several
+choose:                       # how the chat picks it among several (a video model: if a comparison showed it)
   good_at: what it does best, in a short phrase
   weak_at: what it does poorly
   # knows_by_name: who it draws from the name alone; leave out when nobody
@@ -303,7 +303,9 @@ A weakness that is written down is acceptable; one the chat walks into is not.
 - [ ] Measured values and their limits are in `model.yaml`; weaknesses are in `guide.md`.
 - [ ] The licence of the model and of each extra file is noted where the file is named.
 - [ ] An image model has `choose` (`good_at`, `weak_at`, and `knows_by_name` when it
-      knows characters by name), read against the other image models' lines.
+      knows characters by name), read against the other image models' lines. A video
+      model has it only from a comparison with the others; its facts (sound, length,
+      time) come from `timeline`.
 - [ ] `python -m arthouse.catalog` was run (it rewrites `models/index.json`) and the
       package has its row in the README's "Supported models" table.
 - [ ] `status: tested`, once all of the above holds; `experimental` until then.

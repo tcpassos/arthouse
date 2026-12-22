@@ -51,5 +51,5 @@ ref2va files are another model and don't fit these workflows.
 
 ## Licence
 The model's licence does not cover use, nor the videos made, in the European Union,
-the United Kingdom, South Korea or the United States. If the person asks about it,
+the United Kingdom, South Korea or the United States. Say this once, before the first h3 clip of a conversation; for more,
 point them to https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE.
