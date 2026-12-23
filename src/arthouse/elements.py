@@ -559,6 +559,11 @@ def plain_text(text: str, found: list[tuple[Entry, str | None]]) -> str:
     return _MENTION.sub(name_of, text or "")
 
 
+def said(text: str) -> str:
+    """The text with each mention written as the bare name, as someone says it."""
+    return _MENTION.sub(lambda m: (m.group(1) or m.group(2)).strip(), text)
+
+
 def renamed(text: str, old: str, entry: Entry) -> str:
     """`text` with each mention of the name `old` written with the entry's name now,
     its variant kept."""

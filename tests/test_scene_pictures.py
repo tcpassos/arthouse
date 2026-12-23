@@ -307,6 +307,19 @@ def test_the_video_reads_the_block_s_elements_in_words(world):  # noqa: F811
     assert text("@Mira waves", "text", start="g1", keyframes=[kf]) == \
         "the character waves. green eyes, freckles, red coat"
     assert text("@Mira:winter waves", "text") == "the character waves. green eyes, freckles, red coat"
+    # A structured prompt (h3): the look ends the description, before the other fields,
+    # and what is said keeps the name.
+    said = "<d>[Portuguese] Mira, você chegou.</d>"
+    fields = "overall_soundscape: Rain.\n\nnon_diegetic_music: N/A"
+    prompt = f"d: [Shot 1] @Mira hears {said}\n\n{fields}"
+    assert elements_server.video_text(
+        scene, Block(id="a", kind="gen", prompt=prompt), "text", "overall_soundscape:") == (
+        f"d: [Shot 1] the character hears {said}. green eyes, freckles, yellow raincoat\n\n{fields}")
+    assert text("@Mira hears <d>[English] Hi, @Mira!</d>", "image") == \
+        "the character hears <d>[English] Hi, Mira!</d>"
+    # Who is only spoken of is not in the shot: no look, and no name to tell apart.
+    assert text("@Mira says <d>[English] Hi, Nora.</d>", "text") == (
+        "the character says <d>[English] Hi, Nora.</d>. green eyes, freckles, yellow raincoat")
     # An @ of no one stays.
     assert text("a sign reads @shop", "image") == "a sign reads @shop"
 

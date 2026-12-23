@@ -1234,26 +1234,34 @@ def mark_names(text: str, wanted: list[tuple[Entry, str | None]]) -> str:
     return text
 
 
-def video_text(scene: Scene, block: scenes.Block, start: str) -> str:
+#: Speech as MiniMax H3 takes it.
+_SPOKEN = re.compile(r"<d>.*?</d>", re.DOTALL)
+
+
+def video_text(scene: Scene, block: scenes.Block, start: str, before: str | None = None) -> str:
     """The block's text as the video model reads it: each element it names (`@Mira`, or
     a scene element's name as written) put in the same words as its start picture ("the
     character", or the name where it tells two apart). A block that starts from the text
     alone (`start` "text") also gets each named entry's traits and look, as its picture
     would; one that starts from a picture or a clip has the look there already, and the
-    words would only crowd the movement. A mention of no one stays as it is."""
+    words would only crowd the movement. A mention of no one stays as it is, and so do the
+    names said inside <d>...</d> (less their `@`). `before`: see scenes.with_words."""
     text = block.prompt.strip()
     if "@" not in text and not scene.elements:
         return text
     everyone = elements_mod.entries(_cfg().data_dir)
     if not everyone:
         return text
+    # Who is only spoken of is not in the shot: speech is set aside, then put back.
+    spoken = iter([elements_mod.said(s) for s in _SPOKEN.findall(text)])
+    whole, text = text, _SPOKEN.sub("<d></d>", text)
     wanted, _ = elements_mod.resolve(text, everyone, strict=False)
     for entry in everyone:
         if entry.id in scene.elements and written(text, entry.name) \
                 and all(e.id != entry.id for e, _ in wanted):
             wanted.append((entry, None))
     if not wanted:
-        return text
+        return whole
     # The look a mention without one goes in with: the start picture's, else the block's.
     kf = next((k for k in reversed(block.keyframes) if k.generation_id == block.start), None)
     shown = {u.get("id"): u.get("variant") for u in (kf.used if kf else [])}
@@ -1266,7 +1274,8 @@ def video_text(scene: Scene, block: scenes.Block, start: str) -> str:
     beside = [(by_id[i], None) for i in [*shown, *chosen]
               if i in by_id and all(e.id != i for e, _ in wanted)]
     together = wanted + list({e.id: (e, v) for e, v in beside}.values())
-    words = [elements_mod.plain_text(mark_names(text, wanted), together).strip()]
+    text = elements_mod.plain_text(mark_names(text, wanted), together).strip()
+    words = []
     if start == "text":
         names = elements_mod.named(together)
         many = len({e.id for e, _ in together}) > 1
@@ -1277,7 +1286,9 @@ def video_text(scene: Scene, block: scenes.Block, start: str) -> str:
                 described.add(entry.id)
                 label = entry.name if entry.kind in names else _STAND_IN_LABEL[entry.kind]
                 words.append(f"{label}: {about}" if many else about)
-    return ". ".join(w.strip().rstrip(".") for w in words if w and w.strip())
+    about = ". ".join(w.strip().rstrip(".") for w in words if w and w.strip())
+    text = scenes.with_words(text, about, before) if about else text.rstrip(".")
+    return _SPOKEN.sub(lambda _m: next(spoken), text)
 
 
 def _targets(scene: Scene, block: str | None, prompt: str | None) -> list[scenes.Block]:

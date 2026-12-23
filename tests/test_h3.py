@@ -197,6 +197,22 @@ def workflow_mod_names():
     return found
 
 
+def test_the_prompt_is_in_the_models_own_fields():
+    """MiniMax's prompt guide (docs/VIDEO_PROMPT_WRITING_GUIDE_base_en.md): N/A for no music.
+    A scene's style goes in the description, not after the music."""
+    from arthouse import scenes
+    pkg = _pkg()
+    order = [pkg.guide.index(f) for f in ("integrated_multimodal_description: [Shot 1]",
+                                          "overall_soundscape: Rain", "non_diegetic_music: N/A")]
+    assert order == sorted(order)
+    before = pkg.timeline.words_before
+    fields = "overall_soundscape: Rain.\n\nnon_diegetic_music: N/A"
+    assert scenes.with_words(f"d: [Shot 1] She waves.\n\n{fields}", "Watercolor", before) == \
+        f"d: [Shot 1] She waves. Watercolor\n\n{fields}"
+    assert scenes.with_words("She waves", "Watercolor", before) == "She waves. Watercolor"
+    assert scenes.with_words("", "Watercolor", before) == "Watercolor"
+
+
 def test_the_chat_is_told_there_is_no_clip_shorter_than_5_s():
     from arthouse import server
     pkg = _pkg()

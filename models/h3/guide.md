@@ -4,24 +4,22 @@
 - `h3.image_to_video`: a clip that starts at an image (made with `render`, or
   brought in with `import_image`). The usual way.
 - `h3.text_to_video`: no image, only the prompt; `aspect` sets the proportions.
-  Prefer an image first when the look matters: the person sees it before the clip.
+  Prefer an image first when the look matters.
 - `h3.first_last`: from `image` to `end_image`, two pictures of the same
   scene. `end` similar ends near the image (its framing and place, a pose of its own), not on it.
 - `h3.image_at`: `image` appears at a moment inside the clip, not at its start
   (`position` 0.5 is the middle; 2 s of 5 s is 0.4). The model makes the rest.
 - `h3.loop`: starts and ends on the same image, to play over and over. Describe a
-  movement that comes back to where it began, with a steady sound (rain, a hum) or
-  "silence", not speech or music: nothing guides it across the seam.
+  movement that comes back to where it began, with a steady sound (rain, a hum), no
+  speech or music: nothing guides it across the seam.
 - `h3.extend`: continues a video (24 fps, one made here) from its last 22 frames and
   their sound, and returns the whole video, `add_seconds` longer (up to 30 s and
   1344 px in). Run it again for more. Faces lose detail first over many runs.
 
-Each makes 5 to 15 seconds, picture and sound together: there is no shorter clip. extend adds 4 to 14 s to a video.
-Show the person each clip before going on. A result that comes back "running" is
-collected with `get_generation`, which is the usual case here. On a 48 GB card at the
-default 0.4 MP, 10 seconds take about 3.5 to 4.5 minutes, 15 seconds about 6.
-`megapixels` 1.0 is the model's own size and the sharpest, but about 3 times slower
-(10 s in about 12 minutes): offer it after a draft, not for trying things out.
+Each makes 5 to 15 seconds, no less. extend adds 4 to 14 s to a video.
+On a 48 GB card at the default 0.4 MP, 10 seconds take about 4 minutes, 15 about 6.
+`megapixels` 1.0 is the model's own size and the sharpest, but about 3 times slower:
+offer it after a draft.
 
 The clip keeps the first image's proportions; `extend` keeps the video's size.
 `video.interpolate` keeps the sound.
@@ -29,37 +27,43 @@ The clip keeps the first image's proportions; `extend` keeps the video's size.
 ## Scenes
 Each block keeps its own sound, crossfaded into the next: keep each line of speech
 inside one block. No "smoother" here: the clips are 24 fps already. A block is at
-least 5 seconds (4 when it continues the one before).
+least 5 seconds (4 when it continues the one before). Give `blocks`, not `beats`, also
+for one shot: each with a whole prompt in the form below, less the
+<Picture 1> line, and `start_plan` for a picture made from the elements.
 
 ## The prompt
-One paragraph in plain English, scene first, then what happens in order, with the
-sound in the same paragraph. With an image at the start, it already shows what things look like:
-write what moves, what the camera does and what is heard. With `text_to_video`,
-describe the scene too. With `first_last`, say how the first picture becomes the
-second. With `image_at`, describe the scene, what leads to the image, then what
-follows. With `extend`, write what happens next, not what already
-happened.
+In English, in the form MiniMax documents, for every call:
 
-- What moves and how: "she lifts the cup and blows on it, then looks up".
-- The camera, when it matters: "slow push-in", "static camera", "low-angle".
-- Cuts inside one clip work: "Cut to a close-up of her hands".
-- Speech, in quotes, with who says it, the language and how: `she says softly in
-  Brazilian Portuguese, "Você chegou bem na hora."` A few words a second.
-- Sounds and music: "rain drumming on the roof", "a bus engine and the hiss of its
-  brakes", "soft lo-fi music".
-- Text on screen, in quotes, comes out legible: `a neon sign reads "OPEN LATE"`.
-- Say "no music" or "silence" when the person wants none.
+```
+integrated_multimodal_description: [Shot 1] 2D-animated, a medium shot of the girl at the cafe table. She lifts the cup and blows on it. The camera pushes in with small amplitude. The girl (S1) says softly in Brazilian Portuguese: <d>[Portuguese] Você chegou bem na hora.</d>
 
-There is no negative prompt: say what you want.
+overall_soundscape: Rain taps on the window over a quiet room.
+
+non_diegetic_music: N/A
+```
+
+- Description: the style and framing, then what happens in order, with the camera and
+  the sounds as they come. A cut: `[Shot 2] At 00:03.500, the camera cuts to...`. Text on
+  screen in quotes: `a sign reads "OPEN LATE"`.
+- Speech only inside `<d>`, word for word, a few words a second; before it, who
+  says it and how, with (S1), (S2) for each speaker.
+- `overall_soundscape`: ambience and physical sounds. `N/A` only for total silence.
+- `non_diegetic_music`: instruments and tempo, or `N/A` for no music. Never "no music":
+  music can still come. Music heard in the scene (a radio) goes in the description.
+
+`image_to_video`, `first_last` and `loop` start with this line, then a blank one:
+`For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.`
+`first_last`: say how the first picture becomes the second. `image_at`: describe the scene,
+what leads to the image, what follows. `extend`: only what happens next. No negative prompt.
 
 ## LoRAs
 A LoRA made for MiniMax H3 (fl2va, the "pruned" file when there are two) goes on with
 `loras`; prefer fl2va: one made for ref2va may do little. The package runs its own turbo
-LoRA: don't add another. If the page's strength looks overdone, lower it.
+LoRA: don't add another.
 
 ## Another checkpoint
 `use_file` takes another H3 fl2va build from `diffusion_models`. One with a turbo merged in
-needs `speed_lora` 0, with its page's steps and sampler. A ref2va file is another form and
+needs `speed_lora` 0, with its page's steps and sampler. A ref2va file
 does not fit these workflows; a "hybrid" may.
 
 ## Licence

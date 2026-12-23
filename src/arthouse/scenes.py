@@ -129,6 +129,15 @@ class Keyframe(BaseModel):
 Block.model_rebuild()
 
 
+def with_words(prompt: str, words: str, before: str | None = None) -> str:
+    """The prompt with `words` at the end of its description: before the field `before`
+    (Timeline.words_before) when the prompt has it, else at the end."""
+    at = prompt.find(before) if before else -1
+    text, fields = (prompt, "") if at < 0 else (prompt[:at], "\n\n" + prompt[at:])
+    text = text.rstrip().rstrip(".")
+    return (f"{text}. {words}" if text else words) + fields
+
+
 def picture_text(block: Block) -> str:
     """What the block's start picture shows: its start_plan (written by the
     assistant), else its own text when the editor asked for a picture from it."""
