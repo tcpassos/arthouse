@@ -674,6 +674,10 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
       configuração (`strokesResource`). A página usa primeiro o que o navegador
       guardou (é o mais novo, salvo ou não) e, sem isso, lê o recurso, quando o chat
       anuncia `serverResources`.
+    - Desde a issue #120, a folha do `mark_area` tem id próprio (`sheet_id`), e não o da
+      imagem: `masks/<id>.json` guarda a folha da máscara e se um `edit` já a usou.
+      Máscara ainda não usada: `mark_area` reabre a mesma folha. Já usada: folha nova e
+      vazia. `get_generation` diz ao agente onde a área está (`marked_area`).
     - Folha limpa depois de salva: a página chama a ferramenta de salvar com traços
       vazios, e o arthouse apaga a máscara, ou o desenho do `sketch` com a geração dele.
       Sem isso o desenho apagado voltaria ao reabrir.

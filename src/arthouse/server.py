@@ -548,6 +548,23 @@ async def _installed_variant(pkg: ModelPackage) -> str | None:
     return None
 
 
+def _refuse_other_models_file(pkg: ModelPackage, params: dict[str, Any]) -> None:
+    own = {Path(file).name for files in pkg.known_files() for file in files.values()}
+    for param in pkg.file_folders():
+        name = params.get(param)
+        if not isinstance(name, str) or (file := Path(name.replace("\\", "/")).name) in own:
+            continue
+        for other in image_packages().values():
+            if other.name != pkg.name and any(
+                    Path(known).name == file
+                    for files in other.known_files() for known in files.values()):
+                raise PackageError(
+                    f"{file} is a model file of `{other.name}`, and this call is for "
+                    f"`{pkg.name}`. To work with `{other.name}`, pass `package: "
+                    f"\"{other.name}\"` and leave `{param}` out; its prompt is written as "
+                    "its own get_guide says")
+
+
 async def active_package(params: dict[str, Any] | None = None, *,
                          package: str | None = None,
                          detect: bool = True) -> tuple[ModelPackage, str | None]:
@@ -556,8 +573,12 @@ async def active_package(params: dict[str, Any] | None = None, *,
 
     In order: the variant whose file the render names or `use_file` chose ("file"),
     the first whose files ComfyUI has ("installed"), the first declared ("default").
-    A package without variants is returned as loaded, with None."""
+    A package without variants is returned as loaded, with None.
+
+    A model file in `params` that another package declares is refused: this one would
+    run it with its own text encoder and VAE, and ComfyUI fails on that."""
     pkg = await resolve(package)
+    _refuse_other_models_file(pkg, params or {})
     if not pkg.variants:
         return pkg, None
     name = pkg.variant_for({**_chosen(pkg), **(params or {})})
@@ -592,8 +613,9 @@ def _client_of(gen: Generation) -> ComfyClient:
                        auth=auth if connection.may_carry_auth(gen.comfyui_url) else "")
 
 
-def _preview(path: str) -> Image | None:
-    """A downscaled JPEG of a saved image, small enough to travel in a tool result."""
+def _preview(path: str, mask: Any = None) -> Image | None:
+    """A downscaled JPEG of a saved image, small enough to travel in a tool result.
+    With `mask`, a PIL image, the area it marks is outlined."""
     try:
         from PIL import Image as PILImage
 
@@ -602,6 +624,8 @@ def _preview(path: str) -> Image | None:
             if img.mode in ("RGBA", "LA"):
                 img = _on_checks(img.convert("RGBA"))
             img = img.convert("RGB")
+            if mask is not None:
+                img = canvas.outlined(img, mask)
             buffer = io.BytesIO()
             img.save(buffer, format="JPEG", quality=85)
         return Image(data=buffer.getvalue(), format="jpeg")
@@ -635,7 +659,8 @@ def _report(gen: Generation, *, with_inputs: bool = False, compare: bool = False
     """Tool result for a generation: a JSON summary, plus a preview once it is done.
 
     `with_inputs` adds the prompt, negative prompt and scene sheet, for a caller that
-    is picking a generation back up rather than one that just sent them. `offer`, for a
+    is picking a generation back up rather than one that just sent them, and where the
+    area the user painted on it is (`marked_area`). `offer`, for a
     render just made (or collected), adds to `next` what the user may want kept
     (`_keep_offer`). `compare`,
     for a chat that shows pages, sends a finished edit to `compare_images` beside the
@@ -670,6 +695,9 @@ def _report(gen: Generation, *, with_inputs: bool = False, compare: bool = False
         summary["prompt"] = gen.prompt
         summary["negative_prompt"] = gen.negative_prompt
         summary["model_read"] = _model_read(gen)
+    mask = _painted_on(gen) if with_inputs and gen.status == "done" else None
+    if mask is not None:
+        summary["marked_area"] = {**areas_mod.painted(mask), "note": _MARKED_NOTE}
     if gen.status == "running":
         _add_progress(summary, gen)
         summary["next"] = "Still rendering. Call get_generation with this generation_id."
@@ -694,10 +722,25 @@ def _report(gen: Generation, *, with_inputs: bool = False, compare: bool = False
             summary["all_images"] = gen.images
     result: list[Any] = [json.dumps(summary, ensure_ascii=False, indent=2)]
     if gen.status == "done":
-        preview = _preview(gen.images[0])
+        preview = _preview(gen.images[0], mask)
         if preview is not None:
             result.append(preview)
     return result
+
+
+_MARKED_NOTE = (
+    "The user painted this area for `edit` with `inpaint`; the preview shows it outlined "
+    "in magenta, which is not in the image. In the prompt, put the new thing in this place.")
+
+
+def _painted_on(gen: Generation) -> Any:
+    """The mask the user painted on this image, a PIL image; None without one."""
+    try:
+        found = canvas.painted_mask(settings().data_dir, gen.id)
+    except (canvas.MaskError, OSError) as exc:  # the image is still the answer
+        logger.warning("could not read the area painted on %s: %s", gen.id, exc)
+        return None
+    return found[0] if found else None
 
 
 _SHOW_NEXT = (
@@ -2608,7 +2651,8 @@ def _variant_lines(pkg: ModelPackage) -> list[str]:
 
 
 _EDIT_HELP = {
-    "inpaint": "repaint only an area the user paints. Call `mark_area` first.",
+    "inpaint": "repaint only an area the user paints. Call `mark_area` first; when they have "
+               "painted, `get_generation` says where.",
     "redraw": "make the whole image again starting from it: same composition, new details.",
     "upscale": "enlarge it and redo the fine detail.",
 }
@@ -2639,6 +2683,10 @@ def _edit_lines(pkg: ModelPackage, finds: dict[str, str] | None = None) -> list[
         return ["", "## Changing an earlier image",
                 "This model has no `edit` operations: render again with a revised prompt."]
     lines = ["", "## Changing an earlier image (`edit`)"]
+    if len(image_packages()) > 1:
+        lines.append(f'To change with this model an image another one made, pass `package: '
+                     f'"{pkg.name}"` and a full `prompt` as this guide says; never the '
+                     "model's file in `params`.")
     for name, spec in found.items():
         extra = (f"; {spec.scale:g}x, up to {spec.max_side} px on the longest side"
                  if name == "upscale" else "")
@@ -5689,6 +5737,11 @@ def _done_generation(generation_id: str, *, editable: bool = False) -> Generatio
     return gen
 
 
+def _edit_failed(generation_id: str) -> bool:
+    gen = gen_mod.load_generation(settings().generations_dir, generation_id)
+    return gen is not None and gen.status == "failed"
+
+
 @mcp.tool(meta={"ui": {"resourceUri": canvas.RESOURCE_URI},
                 "ui/resourceUri": canvas.RESOURCE_URI}, structured_output=False)
 def mark_area(generation_id: str, ctx: Context | None = None) -> CallToolResult:
@@ -5698,14 +5751,15 @@ def mark_area(generation_id: str, ctx: Context | None = None) -> CallToolResult:
     a named part (an eye, a hand, a shirt) where `get_guide` says it can, with no
     painting. Use this when nothing was found, when the part has no name, when only one
     of several people should change, or when the user wants to paint it; then wait for
-    them to say what goes there. The painted area is stored
-    with the generation and stays until they paint it again."""
+    them to say what goes there, and see where they painted with `get_generation`
+    before you write the prompt. The area stays with the image for `edit` to use
+    again; once an edit used it, calling this again opens an empty sheet."""
     try:
         gen = _done_generation(generation_id, editable=True)
-        if gen.model not in packages():
-            raise canvas.MaskError(f"the model '{gen.model}' that made this image is not here")
-        package(gen.model).edit("inpaint")
+        if not any("inpaint" in pkg.edits() for pkg in image_packages().values()):
+            raise canvas.MaskError("no image model here can repaint an area")
         data, width, height = canvas.canvas_jpeg(gen.images[0])
+        sheet_id = canvas.open_sheet(settings().data_dir, gen.id, _edit_failed)
     except (canvas.MaskError, PackageError, OSError) as exc:
         return CallToolResult(is_error=True, content=[TextContent(
             type="text", text=json.dumps({"status": "error", "error": str(exc)}))])
@@ -5716,12 +5770,15 @@ def mark_area(generation_id: str, ctx: Context | None = None) -> CallToolResult:
     text, meta = mcp_canvas.tool_result(
         mcp_canvas.canvas_config(
             "mask", width, height, image=data, image_tool="canvas_image",
-            image_arguments=arguments, save_tool="save_mask", save_arguments=arguments,
-            strokes_resource=STROKES_URI.format(sheet_id=gen.id)),
+            image_arguments=arguments, save_tool="save_mask",
+            save_arguments={**arguments, "sheet_id": sheet_id},
+            strokes_resource=STROKES_URI.format(sheet_id=sheet_id)),
         status="waiting", generation_id=gen.id,
         next="The image is on screen with a brush. Ask the user to paint the area "
-             "and then say what to put there. When they have, call `edit` with "
-             "this generation_id and operation \"inpaint\". If they say the page "
+             "and then say what to put there. When they have, call `get_generation` "
+             "with this generation_id: its `marked_area` says where they painted. Then "
+             "call `edit` with operation \"inpaint\" and a prompt that puts the new "
+             "thing in that place. If they say the page "
              "could not save, do not open the brush again: call `edit` with `area` "
              "named in words if get_guide says parts can be found, otherwise ask "
              "them to describe the change for a redraw." +
@@ -5760,13 +5817,16 @@ def canvas_image(generation_id: str, ctx: Context | None = None) -> list[Any] | 
 
 
 @mcp.tool(meta={"ui": {"visibility": ["app"]}}, structured_output=False)
-def save_mask(generation_id: str, strokes: str, ctx: Context | None = None) -> str:
+def save_mask(generation_id: str, strokes: str, sheet_id: str | None = None,
+              ctx: Context | None = None) -> str:
     """For the mask canvas page, not for the assistant: store the painted area.
-    `strokes` is what the user drew, as mcp-canvas writes it, in canvas pixels."""
+    `strokes` is what the user drew, as mcp-canvas writes it, in canvas pixels;
+    `sheet_id` is the sheet `mark_area` opened."""
     page_ran(ctx, CANVAS)
     try:
         gen = _done_generation(generation_id)
-        stored = canvas.save_mask(settings().data_dir, gen.id, gen.images[0], strokes)
+        stored = canvas.save_mask(settings().data_dir, gen.id, gen.images[0], strokes,
+                                  sheet_id)
     except (canvas.MaskError, OSError) as exc:
         return json.dumps({"error": str(exc)})
     if not stored.pop("mask_path"):
@@ -6230,10 +6290,11 @@ async def _upscale_plain(pkg: ModelPackage, source: Generation, spec: modelpkg.E
     """`source` enlarged by the package's upscale model, with no sampler: the same
     picture, larger. It keeps the source's params and sampler, so a later edit of it
     uses the same model files and the image's text says how the picture was made (not
-    for a picture another package made: its sampler is not this package's). A `prompt`
+    for a picture made without an image model, by `angles`). A `prompt`
     is not read; it is kept as the picture's description, as for `instruct`."""
     cfg = settings()
     client = _client()
+    made_with = image_packages().get(source.model)  # the result keeps this model
     await _check_upscaler(client, pkg, spec.upscaler)
     size = edit_mod.enlarged_size((source.width, source.height), spec.scale, spec.max_side)
     # Through a PNG of its own size, as a cut-out: a picture with transparency is
@@ -6245,21 +6306,21 @@ async def _upscale_plain(pkg: ModelPackage, source: Generation, spec: modelpkg.E
         client, cfg.generations_dir, edit_mod.upscale_graph(name, spec.upscaler.file, size),
         source=source, operation="upscale", size=f"{size[0]}x{size[1]}", width=size[0],
         height=size[1], params=kept,
-        sampler=source.sampler if source.model == pkg.name else None,
+        sampler=source.sampler if made_with is not None else None,
         **({"prompt": prompt} if (prompt or "").strip() else {}),
         **({"negative_prompt": negative_prompt}
            if negative_prompt is not None and pkg.negative else {}))
     return await _finish_noting(client, gen, cfg.generations_dir, cfg.images_dir,
-                                timeout=cfg.render_wait, **_tagging(pkg))
+                                timeout=cfg.render_wait, **_tagging(made_with or pkg))
 
 
 def _edit_image(kind: str, source: Generation, size: tuple[int, int],
-                mask_file: Path | Any, by_model: bool = False) -> bytes:  # Any: a PIL image
+                mask: Any, by_model: bool = False) -> bytes:
     """The file ComfyUI works on for `kind`. Runs off the event loop: it is image work.
-    For `inpaint` the mask is the painted file, or the picture of a found area. An
+    For `inpaint`, `mask` is a PIL image: the area painted, or the one found. An
     image an upscale model enlarges (`by_model`) goes at its own size."""
     if kind == "inpaint":
-        return canvas.masked_image(source.images[0], mask_file)
+        return canvas.masked_image(source.images[0], mask)
     if by_model:
         return edit_mod.enlarged(source.images[0], (source.width, source.height))
     return edit_mod.enlarged(source.images[0], size)
@@ -6273,9 +6334,9 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
                params: dict[str, Any] | None = None,
                instruction: str | None = None,
                sides: list[Literal["left", "right", "top", "bottom"]] | None = None,
-               area: str | None = None,
+               area: str | None = None, package: str | None = None,
                ctx: Context | None = None) -> list[Any]:
-    """Change an earlier image, with the model that made it, by one of the operations
+    """Change an earlier image, with the model that made it (or `package`), by one of the operations
     `get_guide` lists for that model under "Changing an earlier image": follow what it
     says of each. The earlier image is kept; the result is a new generation, as from
     `render`.
@@ -6283,7 +6344,8 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
     Args:
         generation_id: The image to change.
         operation: As the guide lists them: `inpaint` repaints one area (call
-            `mark_area` first and wait for the user, unless `area` finds it),
+            `mark_area` first, wait for the user, then `get_generation` says where
+            they painted; none of it when `area` finds the part),
             `redraw` the whole image from it, `upscale` enlarges it, `expand` makes it
             wider or taller, `instruct` changes what `instruction` says, `cutout`
             removes the background.
@@ -6306,6 +6368,10 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
             repainted and keeps its outline; for one of several, a new shape or a new
             thing, use `mark_area` or `instruct`. The result's `area.regions` counts
             the separate parts that changed.
+        package: Another image model to change it with, when the user asks for one.
+            Read its get_guide first. Nothing the image was made with carries over: pass
+            a full `prompt` written for that model (`cutout` and the plain `upscale`
+            need none).
     """
     cfg = settings()
     try:
@@ -6313,18 +6379,20 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
         # An image made by a package that makes none from words (a view of a place by
         # `angles`) is changed like an imported one: by the image model there is.
         made_apart = source.model in packages() and source.model not in image_packages()
+        by_another = bool(package) and source.model != package
         allowed = None
         if source.model in image_packages():
-            generate = package(source.model).operation(gen_mod.OPERATION)
-            allowed = set(generate.params) | {e.param for e in package(source.model).library.values()}
+            made_with = image_packages()[source.model]
+            generate = made_with.operation(gen_mod.OPERATION)
+            allowed = set(generate.params) | {e.param for e in made_with.library.values()}
         kept = {} if made_apart else {
             k: v for k, v in source.params.items() if allowed is None or k in allowed}
         if source.operation == modelpkg.INSTRUCT:
             kept = _before_instruct(source, kept)
-        merged = {**kept, **(params or {})}
+        merged = {**({} if by_another else kept), **(params or {})}
         # An import kept for video (model "") is edited with the image model there is.
-        pkg, _ = await active_package(merged, package=None if made_apart
-                                      else source.model or None)
+        pkg, _ = await active_package(merged, package=package or (
+            None if made_apart else source.model or None))
         if area is not None and operation != "inpaint":
             raise RenderInputError("'area' is for the operation 'inpaint'")
         if area is not None:
@@ -6340,15 +6408,21 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
                     "this upscale runs no sampler, so 'seed' and 'params' do nothing: leave "
                     "them out, or pass `strength` to also redraw the detail")
             return _report(await _upscale_plain(pkg, source, pkg.edit("upscale"), kept,
-                                                prompt, negative_prompt),
+                                                *((None, None) if by_another
+                                                  else (prompt, negative_prompt))),
                            compare=_offers_pages(ctx), show=_offers_pages(ctx))
-        if not (prompt or "").strip() and (source.operation == IMPORT or made_apart
+        if by_another:
+            # Written for another model; the prompt is asked for just below.
+            source = source.model_copy(update={"negative_prompt": None})
+        if not (prompt or "").strip() and (source.operation == IMPORT or made_apart or by_another
                                            or not (source.prompt or "").strip()):
             raise RenderInputError(
                 ("this image was brought in and" if source.operation == IMPORT
                  else "this image was made from another picture and" if made_apart
+                 else "this image was made by another model and" if by_another
                  else "this image")
-                + " has no prompt: pass `prompt` with a full description of it as it "
+                + (" has no prompt" + (f" for `{pkg.name}`" if by_another else ""))
+                + ": pass `prompt` with a full description of it as it "
                 "should be, written the way get_guide says")
         if operation == modelpkg.INSTRUCT:
             return _report(compare=_offers_pages(ctx), show=_offers_pages(ctx), gen=await _instruct(pkg, source, instruction, prompt, negative_prompt, seed,
@@ -6362,22 +6436,27 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
             raise RenderInputError(f"'sides' is for the operation '{modelpkg.EXPAND}'")
         spec = pkg.edit(operation)
         used = edit_mod.check_strength(spec.strength if strength is None else strength)
-        size, mask_file = (source.width, source.height), canvas.mask_path(cfg.data_dir, source.id)
+        size = (source.width, source.height)
+        mask, painting = None, {}
         found: areas_mod.Found | None = None
         found_by: areas_mod.Route | None = None
         if area is not None:
             found, found_by = await _find_area(source, area)
-            mask_file = found.mask
-        elif operation == "inpaint" and not mask_file.is_file():
-            raise canvas.MaskError("no area is marked on this image yet: call mark_area "
-                                   "and wait for the user to paint it")
+            mask = found.mask
+        elif operation == "inpaint":
+            # Read once: the user may paint again while this one is on its way.
+            painted = canvas.painted_mask(cfg.data_dir, source.id)
+            if painted is None:
+                raise canvas.MaskError("no area is marked on this image yet: call mark_area "
+                                       "and wait for the user to paint it")
+            mask, painting = painted
         client = _client()
         upscaler = spec.upscaler if operation == "upscale" else None
         if operation == "upscale":
             size = edit_mod.enlarged_size(size, spec.scale, spec.max_side)
         if upscaler is not None:
             await _check_upscaler(client, pkg, upscaler)
-        data = await asyncio.to_thread(_edit_image, operation, source, size, mask_file,
+        data = await asyncio.to_thread(_edit_image, operation, source, size, mask,
                                        upscaler is not None)
         name = await client.upload_image(f"arthouse-{source.id}-{secrets.token_hex(3)}.png", data)
         anchors = pkg.operation(gen_mod.OPERATION).anchors
@@ -6395,14 +6474,15 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
                     "source_id": source.id, "strength": used})
         if operation == "inpaint":
             kept_mask = canvas.mask_path(cfg.data_dir, source.id).with_name(f"{gen.id}.used.png")
+            kept_mask.parent.mkdir(parents=True, exist_ok=True)
+            mask.save(kept_mask, format="PNG")
             if found is not None and found_by is not None:
-                kept_mask.parent.mkdir(parents=True, exist_ok=True)
-                found.mask.save(kept_mask, format="PNG")
                 gen.area = {"text": found_by.word, "detector": found_by.detector,
                             "regions": len(found.boxes), "boxes": found.boxes,
                             "marked_percent": found.percent}
             else:
-                shutil.copyfile(mask_file, kept_mask)
+                gen.area = await asyncio.to_thread(areas_mod.painted, mask)
+                canvas.mask_used(cfg.data_dir, source.id, painting, gen.id)
             gen.mask = str(kept_mask)
             gen_mod.save_generation(cfg.generations_dir, gen)
         _identify_files(pkg, gen.params)
