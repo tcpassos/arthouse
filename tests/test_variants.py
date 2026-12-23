@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from arthouse import server
-from arthouse.catalog import build_index
+from arthouse.catalog import _needs, build_index
 from arthouse.modelpkg import PackageError, load_package
 from arthouse.render import generate as gen_mod
 
@@ -178,6 +178,7 @@ async def test_check_environment_reports_the_variant_and_a_missing_file(demo):
     assert (report["variant"], report["variant_source"]) == ("turbo_fp4", "installed")
     assert report["variants"] == ["turbo_fp8", "turbo_fp4", "raw_fp8"]
     assert report["requirements"]["min_vram_gb"] == 12
+    assert "min_ram_gb" not in report["requirements"]            # this package says nothing of RAM
     assert report["requirements"]["comfyforge_config"].endswith("deploy.fp4.json")
     assert report["weights"] == [
         {"kind": "model", "param": "model", "file": FP4, "installed": True}]
@@ -209,6 +210,13 @@ def test_krea2_ships_both_files():
         "turbo_fp8_scaled": {"model": "krea2_turbo_fp8_scaled.safetensors"},
         "turbo_nvfp4": {"model": "krea2_turbo_nvfp4.safetensors"}}
     assert pkg.with_variant("turbo_nvfp4").requirements.min_vram_gb == 8
+
+
+def test_the_catalog_gives_the_ram_only_where_a_package_says_it(tmp_path):
+    pkg = load_package(_write(tmp_path / "demo", MANIFEST.replace(
+        "requirements: {min_vram_gb: 12,", "requirements: {min_vram_gb: 12, min_ram_gb: 32,")))
+    assert _needs(pkg.with_variant("turbo_fp4"))["requirements"]["min_ram_gb"] == 32
+    assert "min_ram_gb" not in _needs(pkg)["requirements"]
 
 
 def test_the_catalog_lists_the_main_model_and_how_to_recognise_the_package(tmp_path):

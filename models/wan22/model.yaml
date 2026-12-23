@@ -27,10 +27,14 @@ base_models:
                 Wan-AI/Wan2.1-I2V-14B-720P, Wan-AI/Wan2.1-T2V-14B]
 
 # Measured on a 48 GB card: ComfyUI peaks near 17 GB for 5 seconds at 576x736 (480), and
-# does it in the 17 GB the chat's LLM (31 GB) leaves free; 720 is not measured there. The
+# runs beside the chat's LLM (31 GB). With less, it keeps the rest of the models in RAM:
+# image_to_video of 5 seconds at 480 on an 8 GB RTX 3070 with 32 GB of RAM (2 GB left
+# free, 48 GB of virtual memory in use) takes under 5 minutes in the fast rhythm and about
+# 17 in the natural one. 720 and the other operations are not measured that way. The
 # volume holds the 40.5 GB of files with room for LoRAs.
 requirements:
-  min_vram_gb: 17
+  min_vram_gb: 8
+  min_ram_gb: 32
   container_disk_gb: 20
   volume_gb: 60
   comfyforge_config: comfyforge.json

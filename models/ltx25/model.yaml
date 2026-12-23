@@ -53,6 +53,7 @@ gated: [Lightricks/LTX-2.5]
 # LoRA and another 22 GB checkpoint (150 GB on the test pod).
 requirements:
   min_vram_gb: 8
+  min_ram_gb: 32
   container_disk_gb: 20
   volume_gb: 80
   comfyforge_config: comfyforge.json
