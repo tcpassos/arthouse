@@ -13,18 +13,17 @@ longer applies. "Civitai does not know this file" is an answer too, kept for a w
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
-import threading
 import time
 from pathlib import Path
 
 import httpx
 
+from arthouse import state
+
 FILE_NAME = "sources.json"
 BY_HASH = "https://civitai.com/api/v1/model-versions/by-hash/"
 logger = logging.getLogger(__name__)
-_lock = threading.Lock()
 
 
 def _key(folder: str, name: str) -> str:
@@ -32,22 +31,14 @@ def _key(folder: str, name: str) -> str:
 
 
 def _read(data_dir: Path) -> dict:
-    path = data_dir / FILE_NAME
-    if not path.is_file():
-        return {}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except ValueError:
-        return {}
-    return data if isinstance(data, dict) else {}
+    return state.load(data_dir / FILE_NAME)
 
 
 def _write(data_dir: Path, key: str, entry: dict) -> None:
-    with _lock:
-        data = _read(data_dir)
-        data[key] = entry
-        data_dir.mkdir(parents=True, exist_ok=True)
-        (data_dir / FILE_NAME).write_text(json.dumps(data, indent=2), encoding="utf-8")
+    try:
+        state.change(data_dir / FILE_NAME, lambda data: data.update({key: entry}))
+    except (OSError, state.Unreadable):  # where a file came from is a help, not a need
+        logger.warning("could not write %s", data_dir / FILE_NAME, exc_info=True)
 
 
 def _entry(data_dir: Path, folder: str, name: str, models_dir: Path | None) -> dict | None:

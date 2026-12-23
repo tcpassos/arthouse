@@ -27,8 +27,9 @@ import weakref
 from pathlib import Path
 from collections.abc import Callable, Iterable
 from typing import Any, Literal
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
+import httpx
 import mcp_canvas
 import mcp_media
 from mcp.server.apps import client_supports_apps
@@ -51,8 +52,10 @@ from arthouse import (
     modelpkg,
     pages,
     profiles,
+    removed,
     roles,
     sources,
+    state,
     video,
     weights,
 )
@@ -266,6 +269,10 @@ def settings() -> PluginSettings:
     if _settings is None:
         _settings = load_settings()
         keys_mod.use(_settings.data_dir)
+        if _settings.shared_state_dir is not None:
+            state.adopt([choices.FILE_NAME, profiles.FILE_NAME, sources.FILE_NAME,
+                         roles.APPLIED, roles.REFUSED],
+                        _settings.data_dir, _settings.shared_state_dir)
     return _settings
 
 
@@ -354,7 +361,14 @@ async def _apply_roles() -> None:
     config goes back to its own file, unless the chat chose another one since."""
     global _applying_roles
     cfg = settings()
-    todo = roles.pending(cfg.comfyui_config, cfg.data_dir, _role_stamp)
+    shared = cfg.shared_state_dir is not None
+    try:  # a record that cannot be read does not make a role new again
+        state.read(cfg.model_state_dir / roles.APPLIED)
+        todo = roles.pending(cfg.comfyui_config, cfg.model_state_dir, _role_stamp,
+                             shared=shared)
+    except state.Unreadable as exc:
+        logger.warning("the config's roles were not looked at: %s", exc)
+        return
     if _applying_roles or not todo:
         return
     _applying_roles = True
@@ -368,10 +382,14 @@ async def _apply_roles() -> None:
             except Exception:  # never let a role break the call that triggered it
                 logger.exception("config role for %s could not be applied", name)
                 outcome = "refused"
-            if outcome == "applied":
-                roles.mark(cfg.data_dir, name, files)
-            elif outcome == "refused":
-                roles.mark(cfg.data_dir, name, files, refused=_role_stamp(name, files) or "")
+            try:
+                if outcome == "applied":
+                    roles.mark(cfg.model_state_dir, name, files, shared=shared)
+                elif outcome == "refused":
+                    roles.mark(cfg.model_state_dir, name, files, shared=shared,
+                               refused=_role_stamp(name, files) or "")
+            except (OSError, state.Unreadable):
+                logger.exception("could not record the config role for %s", name)
     finally:
         _applying_roles = False
 
@@ -418,11 +436,13 @@ async def _apply_package_roles(pkg: ModelPackage | None, name: str,
         return "applied"
     kinds = {kind: entry for kind, entry in pkg.library.items() if entry.insert is None}
     if not files:
-        before = roles.applied(cfg.data_dir).get(name, {})
-        chosen = choices.read(cfg.data_dir, name)
+        before = roles.applied(cfg.model_state_dir).get(name, {})
+        chosen = choices.read(cfg.model_state_dir, name)
         for kind, entry in kinds.items():
             if entry.param in before and chosen.get(entry.param) == before[entry.param]:
-                await use_file(kind, None, package=name)
+                back = json.loads(await use_file(kind, None, package=name))
+                if back.get("status") != "ok":
+                    return "wait"  # the package's own file is still downloading
         return "applied"
     wanted = {kind: entry for kind, entry in kinds.items()
               if entry.param in files or (entry.pair and entry.pair in files)}
@@ -440,7 +460,7 @@ async def _apply_package_roles(pkg: ModelPackage | None, name: str,
     refused = False
     for kind, entry in wanted.items():
         # A low-noise half alone goes with the high-noise file in use.
-        high = files.get(entry.param) or choices.read(cfg.data_dir, name).get(entry.param) \
+        high = files.get(entry.param) or choices.read(cfg.model_state_dir, name).get(entry.param) \
             or (pkg.params.get(entry.param).default if pkg.params.get(entry.param) else None)
         low = files.get(entry.pair) if entry.pair else None
         result = json.loads(await use_file(kind, high, package=name,
@@ -1557,7 +1577,7 @@ def profiled_package(name: str) -> ModelPackage | None:
 def _profiled(pkg: ModelPackage) -> ModelPackage:
     """A package of workflows with the file chosen by `use_file` and that file's
     profile as its defaults, so everything that reads a default reads those."""
-    data_dir = settings().data_dir
+    data_dir = settings().model_state_dir
     chosen = choices.read(data_dir, pkg.name) if pkg.workflows() else {}
     entries = [entry for entry in pkg.library.values()
                if entry.insert is None and chosen.get(entry.param)]
@@ -2363,6 +2383,7 @@ async def _weight_report(pkg: ModelPackage) -> tuple[list[dict[str, Any]], str |
         return [], None
     op = pkg.operation(gen_mod.OPERATION)
     urls = _download_urls(pkg)
+    chosen = _chosen(pkg)
     found: list[dict[str, Any]] = []
     for kind, entry in pkg.library.items():
         if entry.insert is not None:
@@ -2376,7 +2397,10 @@ async def _weight_report(pkg: ModelPackage) -> tuple[list[dict[str, Any]], str |
             return found, str(exc)
         weight = {"kind": kind, "param": entry.param, "file": spec.default,
                   "installed": library.file_installed(files, spec.default)}
-        if not weight["installed"] and spec.default in urls:
+        instead = chosen.get(entry.param)
+        if not weight["installed"] and instead and library.file_installed(files, instead):
+            weight["replaced_by"] = instead  # not missing: this one is used
+        elif not weight["installed"] and spec.default in urls:
             weight["url"] = urls[spec.default]
         found.append(weight)
     pieces = {f"control:{kind}": control for kind, control in pkg.controls.items()}
@@ -2654,9 +2678,10 @@ def _accepted(pkg: ModelPackage) -> dict[str, list[str]]:
     return {"civitai": pkg.base_models.civitai, "huggingface": pkg.base_models.huggingface}
 
 
-def _reference_file(pkg: ModelPackage) -> tuple[str, str] | None:
+def _reference_file(pkg: ModelPackage, in_use: bool = False) -> tuple[str, str] | None:
     """(folder, file) of the model this package's LoRAs go on: one of the files the
-    package itself names, the first that is on the disk."""
+    package itself names, the first that is on the disk. With `in_use`, else the one
+    chosen with use_file, for a package whose own model was deleted."""
     entry = next((e for e in pkg.library.values() if e.insert is None and not e.single), None)
     root = _models_dir()
     if entry is None or root is None:
@@ -2666,6 +2691,8 @@ def _reference_file(pkg: ModelPackage) -> tuple[str, str] | None:
     else:
         spec = pkg.params.get(entry.param)
         names = [str(spec.default)] if spec and spec.default else []
+    if in_use:
+        names.append(choices.read(settings().model_state_dir, pkg.name).get(entry.param))
     for name in names:
         if name and (root / entry.folder / name).is_file():
             return entry.folder, name
@@ -2696,7 +2723,7 @@ def _shapes_on_disk(path: Path) -> dict | None:
 def _fits_on_disk(pkg: ModelPackage, entry: Any, name: str) -> str:
     """"yes", "no" or "unknown": what the file's header says of whether it is for this
     package's model. Only when arthouse reads ComfyUI's disk, and the model is there."""
-    root, ref = _models_dir(), _reference_file(pkg)
+    root, ref = _models_dir(), _reference_file(pkg, in_use=True)
     if root is None or ref is None or entry.single:
         return "unknown"
     path = root / entry.folder / name
@@ -2863,7 +2890,7 @@ PAGE_WAIT = 20.0
 
 
 def _page_key(folder: str, name: str) -> str | None:
-    return sources.page_key(settings().data_dir, folder, name, models_dir=_models_dir())
+    return sources.page_key(settings().model_state_dir, folder, name, models_dir=_models_dir())
 
 
 async def _read_page(key: str | None) -> dict | None:
@@ -2888,11 +2915,11 @@ def _known_page(folder: str, name: str) -> dict | None:
 
 def _verdicts(pkg: ModelPackage, entry: Any, files: list[str]) -> dict[str, str]:
     """`_fits` for every file of a folder, reading the kept pages once."""
-    data_dir, root = settings().data_dir, _models_dir()
-    kept = pages.everything(data_dir)
+    root = _models_dir()
+    kept = pages.everything(settings().data_dir)
     found = {}
     for name in files:
-        key = sources.page_key(data_dir, entry.folder, name, models_dir=root)
+        key = sources.page_key(settings().model_state_dir, entry.folder, name, models_dir=root)
         found[name] = _fits(pkg, entry, name, kept.get(key) if key else None)
     return found
 
@@ -2914,7 +2941,7 @@ def _identify_one(folder: str, name: str) -> bool:
     key = (folder, name)
     if key in _identifying:
         return True
-    if root is None or sources.is_known(cfg.data_dir, folder, name, models_dir=root):
+    if root is None or sources.is_known(cfg.model_state_dir, folder, name, models_dir=root):
         return False
     return _start_identify(root, folder, name)
 
@@ -2930,11 +2957,48 @@ def _start_identify(root: Path, folder: str, name: str) -> bool:
         return False
     key = (folder, name)
     task = asyncio.create_task(asyncio.to_thread(
-        sources.identify, settings().data_dir, root, folder, name, path=path))
+        sources.identify, settings().model_state_dir, root, folder, name, path=path))
     _identifying[key] = task
     task.add_done_callback(lambda _, key=key: _identifying.pop(key, None))
     task.add_done_callback(lambda _, key=key: _in_background(_retag_waiting, key))
     return True
+
+
+def _suggested(name: str, page: dict | None, specs: dict[str, Any]
+               ) -> tuple[dict[str, Any], dict[str, Any] | None, str | None]:
+    """The recipe a model file asks for: (values, the page's summary, what to ask the
+    person). The page gives the values and the name fills what it leaves out, but whether
+    a speed-up is merged is a fact of the file: a page often describes several files (a
+    turbo one and a raw one), so the name decides it, and what neither settles is asked."""
+    excerpt = pages.summary(page, specs) if page is not None else None
+    told = dict((excerpt or {}).pop("suggested", {}))
+    named = profiles.suggest(name, specs)
+    values = {**named, **told}
+    if "speed_lora" not in specs or "speed_lora" not in told:
+        return values, excerpt, None
+    merged, says_merged = profiles.speed_merged(name), told["speed_lora"] == 0
+    if merged is None:
+        # The page may speak of another file of the same version.
+        if not says_merged or not any(profiles.speed_merged(f["name"])
+                                      for f in (page or {}).get("files") or []):
+            return values, excerpt, None
+        doubt = "has files with and without it, and this one's name does not say"
+    elif merged == says_merged:
+        return values, excerpt, None
+    else:
+        doubt = (f"says {'it has one' if says_merged else 'it wants the speed LoRA'}, and "
+                 "the file's name says otherwise")
+    values["speed_lora"] = named.get("speed_lora", specs["speed_lora"].default)
+    return values, excerpt, (
+        f"Whether this file has a speed-up (turbo) merged in is not clear: its page {doubt}. "
+        f"speed_lora is {values['speed_lora']:g} for now. Ask the person once; if it has one, "
+        "speed_lora is 0, if not, 1.")
+
+
+def _other_form(entry: Any, name: str) -> str | None:
+    """Why a file is of the form of the model this package does not run, by its name."""
+    word = entry.forms.other_in(name) if entry.forms is not None else None
+    return f"its name says `{word}`. {entry.forms.help}" if word else None
 
 
 async def _detail(pkg: ModelPackage, kind: str, entry: Any, name: str,
@@ -2951,19 +3015,23 @@ async def _detail(pkg: ModelPackage, kind: str, entry: Any, name: str,
             detail["low" if entry.pair else "other_half"] = others[0]
     recipe = entry.insert is None
     if recipe:
-        prior = profiles.read(settings().data_dir, pkg.name, name)
+        prior = profiles.read(settings().model_state_dir, pkg.name, name)
         detail["profile"] = (prior or {}).get("params")
-    if page is not None:
-        summary = pages.summary(page, _recipe_specs(pkg) if recipe else None)
-        detail.update({k: summary.pop(k) for k in ("suggested",) if k in summary})
+    if (other := _other_form(entry, name)):
+        detail["other_form"] = other
+    if recipe:
+        values, summary, ask = _suggested(name, page, _recipe_specs(pkg))
+        if values:
+            detail["suggested"] = values
+        if ask:
+            detail["ask"] = ask
+    else:
+        summary = pages.summary(page, None) if page is not None else None
+    if summary is not None:
         detail["page"] = summary
     elif _identify_one(entry.folder, name):
         detail["page"] = ("identifying: arthouse is reading the file to look it up on "
                           "Civitai. Ask again in a minute.")
-    if recipe and "suggested" not in detail:
-        named = profiles.suggest(name, _recipe_specs(pkg))
-        if named:
-            detail["suggested"] = named
     root = _models_dir()
     if root is not None:
         detail.update(await asyncio.to_thread(
@@ -3144,7 +3212,7 @@ def _civitai_lookup(*pkgs: ModelPackage):
     models_dir = _comfyui_models_dir() if _shares_disk() else None
 
     def lookup(folder: str, name: str) -> int | None:
-        recorded = sources.civitai_version(cfg.data_dir, folder, name, models_dir=models_dir)
+        recorded = sources.civitai_version(cfg.model_state_dir, folder, name, models_dir=models_dir)
         return recorded if recorded is not None else declared.get((folder, name))
     return lookup
 
@@ -3169,7 +3237,7 @@ def _identify_files(pkg: ModelPackage, params: dict[str, Any]) -> None:
     for folder, item, _ in pnginfo.files(pkg, params):
         key = (folder, item["name"])
         if key in _identifying or lookup(*key) is not None or sources.is_known(
-                cfg.data_dir, *key, models_dir=models_dir):
+                cfg.model_state_dir, *key, models_dir=models_dir):
             continue
         _start_identify(models_dir, folder, item["name"])
 
@@ -3305,7 +3373,7 @@ def _start_run_lookups(gen: gen_mod.Generation, *, again: bool) -> list[concurre
         with _video_lookup_lock:
             future = _video_lookups.get(key)
             if future is None or (again and future.done()):
-                if lookup(*key) is not None or sources.is_known(cfg.data_dir, *key,
+                if lookup(*key) is not None or sources.is_known(cfg.model_state_dir, *key,
                                                                 models_dir=root):
                     continue
                 path = _model_file(root, *key)
@@ -3313,7 +3381,7 @@ def _start_run_lookups(gen: gen_mod.Generation, *, again: bool) -> list[concurre
                     logger.info("%s/%s is in none of ComfyUI's folders; not looked up on "
                                 "Civitai", *key)
                     continue
-                future = _in_daemon(sources.identify, cfg.data_dir, root, *key, path=path)
+                future = _in_daemon(sources.identify, cfg.model_state_dir, root, *key, path=path)
                 _video_lookups[key] = future
         running.append(future)
     return running
@@ -3455,7 +3523,8 @@ def _install_unavailable() -> str | None:
 
 @mcp.tool()
 async def install_file(url: str, kind: str = "lora", name: str | None = None,
-                       package: str | None = None, ctx: Context | None = None) -> str:
+                       package: str | None = None, use: bool = False,
+                       confirm: bool = False, ctx: Context | None = None) -> str:
     """Download a model file by link into ComfyUI's folder for one library kind.
 
     Only for a link the user gave and asked to install, or picked from a list you
@@ -3468,7 +3537,8 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
     `.safetensors` file on huggingface.co, civitai.com or civitai.red; never replaces an existing
     file. When a download needs the person's Civitai or Hugging Face key, the answer
     says how they give it, never in chat. Afterwards
-    `list_library` shows the file. When this refuses because arthouse cannot install
+    `list_library` shows the file. A large file goes on downloading in the background. When
+    this refuses because arthouse cannot install
     here, never download the file another way: tell the person and stop.
 
     Args:
@@ -3477,6 +3547,10 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
         kind: A library kind from get_guide, such as `lora` or `model`.
         name: File name to save as, ending in .safetensors. Omit to use the link's name.
         package: The model the file is for, when get_guide listed more than one.
+        use: True when the person asked for a model file to replace the one in use: it is
+            switched to once downloaded, as `use_file` does. If anything fails, the one in
+            use stays.
+        confirm: True only after the person agreed to a file this warned about.
     """
     await _ask_comfyui_folders()
     reason = _install_unavailable()
@@ -3502,7 +3576,11 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
             else pkg.operation(gen_mod.OPERATION).params.get(entry.param))
     reference = (folder / str(spec.default) if entry.insert is None and not entry.single
                  and spec is not None and spec.default else None)
-    ref = _reference_file(pkg) if entry.insert is not None else None
+    if use and (entry.insert is not None or spec is None):
+        return _fail(ValueError(f"'{kind}' is not chosen once for all renders: leave `use` "
+                                "out"))[0]
+    limit = (entry.max_mb or cfg.install_max_mb) * 2**20
+    ref = _reference_file(pkg, in_use=True) if entry.insert is not None else None
     lora_of = models_root / ref[0] / ref[1] if ref else None
     # The page first: a file its page says is for another model is not downloaded.
     page_key = link = None
@@ -3528,46 +3606,273 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
             f"the page of this file says it is for {pages.clean(str(page.get('base_model')), 60)}, "
             f"not for the model of {pkg.name}. It would not work here.")},
             ensure_ascii=False, indent=2)
-    def download() -> install_mod.Installed:
-        return install_mod.install(
-            url, folder, name=name, max_bytes=(entry.max_mb or cfg.install_max_mb) * 2**20,
-            reference=reference, lora_of=lora_of, extensions=entry.extensions(),
-            scratch=cfg.scratch_dir)
+    chosen_file = _file_to_get(link, page, entry, limit, confirm)
+    if isinstance(chosen_file, dict):
+        return json.dumps(chosen_file, ensure_ascii=False, indent=2)
+    url = chosen_file or url
 
+    def room(file: str, size: int, source: str) -> None:
+        for place in {folder, cfg.scratch_dir or folder}:
+            if (free := _free_bytes(place)) is not None and size + INSTALL_HEADROOM > free:
+                raise install_mod.InstallError(
+                    f"the disk of {place} does not have room for {file}: it is "
+                    f"{size / 2**30:.1f} GB and {free / 2**30:.1f} GB are free. Nothing was "
+                    "downloaded")
+        if (other := _other_form(entry, source)) and not confirm:
+            raise install_mod.InstallError(
+                f"{source} may not work here: {other} {_OTHER_FORM_NEXT}")
+
+    async def finish(done: install_mod.Installed, wants: Callable[[], bool]) -> dict[str, Any]:
+        return await _installed_report(pkg, kind, entry, done, url=url, repo=repo, page=page,
+                                       reference=reference, folder=folder, wants=wants)
+
+    def download(ready: Any) -> install_mod.Installed:
+        return install_mod.install(
+            url, folder, name=name, max_bytes=limit, reference=reference, lora_of=lora_of,
+            reference_url=(_download_urls(pkg).get(reference.name) if reference else None),
+            extensions=entry.extensions(), scratch=cfg.scratch_dir,
+            ready=lambda *a: (room(*a), ready(*a[:2])))
+
+    key = f"file:{entry.folder}:{_download_key(url, page) or url}"
     try:
         try:
-            done = await asyncio.to_thread(download)
+            report = await _download_job(key, use, download, finish)
         except install_mod.KeyNeeded as exc:
             asked = await _ask_key(ctx, exc.service, f"Downloading this file {exc}")
             if asked["status"] != "saved":
                 return json.dumps({"status": "refused", "error": str(exc), "key": asked},
                                   ensure_ascii=False, indent=2)
-            done = await asyncio.to_thread(download)
+            report = await _download_job(key, use, download, finish)
     except install_mod.InstallError as exc:
         return json.dumps({"status": "refused", "error": str(exc)}, ensure_ascii=False, indent=2)
     except Exception as exc:  # network errors and the like
         logger.exception("install_file failed")
         return _fail(exc)[0]
+    return json.dumps(report, ensure_ascii=False, indent=2)
+
+
+#: Seconds `install_file` waits for a download before it leaves it running: a LoRA is
+#: usually done by then, and a checkpoint of many GB would hold the chat.
+DOWNLOAD_WAIT = 45.0
+#: How long a file just put in ComfyUI's folder may take to show in its list.
+LISTED_WAIT = 30.0
+
+
+def _download_key(url: str, page: dict | None) -> str | None:
+    """One name for the links of one Civitai file: a version's own link, and the same
+    with the main file's id."""
+    try:
+        link, host = install_mod.check_url(url)
+        link = install_mod.resolve_page_link(link, host)
+    except install_mod.InstallError:
+        return None
+    version = install_mod.civitai_version_of(link, host)
+    if version is None:
+        return link
+    query = {k: v[0] for k, v in parse_qs(urlsplit(link).query).items() if k != "token"}
+    if not query:
+        main = next((f["id"] for f in (page or {}).get("files") or [] if f.get("primary")), None)
+        query = {"fileId": str(main)} if main is not None else {}
+    return f"civitai:{version}:{sorted(query.items())}"
+
+
+async def _download_job(key: str, use: bool, download: Callable[[Any], install_mod.Installed],
+                        finish: Callable[[install_mod.Installed, Callable[[], bool]], Any]
+                        ) -> dict[str, Any]:
+    """Run `download` as a job and `finish` after it. Waits for the checks that come
+    before the download, whose refusals are raised here, and then up to DOWNLOAD_WAIT:
+    the finished report, or what is running."""
+    loop = asyncio.get_running_loop()
+    begun, ended = asyncio.Event(), asyncio.Event()
+    result: dict[str, Any] = {}
+
+    def tell(event: asyncio.Event) -> None:
+        try:
+            loop.call_soon_threadsafe(event.set)
+        except RuntimeError:  # the server is closing
+            pass
+
+    def work(job: jobs.Job) -> None:
+        def ready(name: str, size: int) -> None:
+            job.title = f"file {name}"
+            job.step(f"downloading {name} ({round(size / 2**20)} MB)")
+            tell(begun)
+        def wants() -> bool:  # on the loop, as the calls that change it are
+            job.then["asked"] = True
+            return bool(job.then.get("use"))
+        try:
+            done = download(ready)
+            job.step(f"finishing {done.name}")
+            result["report"] = asyncio.run_coroutine_threadsafe(finish(done, wants), loop).result()
+            job.note(**result["report"])
+        except Exception as exc:
+            result["error"] = exc
+            if not isinstance(exc, install_mod.InstallError):
+                logger.exception("the download failed")
+            job.note(failed=str(exc) or type(exc).__name__)
+        finally:
+            tell(ended)
+
+    current = jobs.get(key)
+    if current is None or current.status != "running":
+        current = jobs.start(key, "file", work, then={"use": use})
+        waits = [asyncio.create_task(e.wait()) for e in (begun, ended)]
+        try:
+            await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+            if not ended.is_set():
+                await asyncio.wait(waits[1:], timeout=DOWNLOAD_WAIT)
+        finally:
+            for wait in waits:
+                wait.cancel()
+    elif use and not current.then.get("asked"):
+        current.then["use"] = True  # asked for while it downloads
+    if "error" in result:
+        jobs.forget(key)  # said here: not once more by check_environment
+        raise result["error"]
+    if "report" in result:
+        jobs.forget(key)
+        return result["report"]
+    return {**current.report(), "use_when_done": bool(current.then.get("use")),
+            "next": "It runs in the background and can take many "
+            "minutes. Tell the person it started and stop there: do not call it again, and "
+            "do not keep asking. When they ask, or before the next thing that needs the "
+            "file, `check_environment` shows it under `installing`, with what to do next."}
+
+
+def _free_bytes(folder: Path) -> int | None:
+    """Free bytes on the disk of `folder`; None for an object store, which has no such
+    number, and for a folder that cannot be read."""
+    models = _comfyui_models_dir()
+    if (os.environ.get("COMFY_MODELS_OBJECT_STORE") == "1" and models is not None
+            and folder.is_relative_to(models)):
+        return None
+    while not folder.exists() and folder != folder.parent:
+        folder = folder.parent
+    try:
+        return shutil.disk_usage(folder).free
+    except OSError:
+        return None
+
+
+_OTHER_FORM_NEXT = ("Nothing was downloaded. Tell the person; only if they want it anyway, "
+                    "call again with confirm=true.")
+
+
+def _file_to_get(link: str | None, page: dict | None, entry: Any, limit: int, confirm: bool
+                 ) -> str | dict[str, Any] | None:
+    """Which file of a Civitai version a link means. A version often has several (a turbo
+    one, a raw one, other precisions) and its link gives the main one, which may be the
+    one that does not suit. The link of the only one that does, or the answer that asks
+    which, or None to go on with the link as it is."""
+    version = install_mod.civitai_version_of(link, "civitai.com") if link else None
+    files = (page or {}).get("files") or []
+    if version is None or not files:
+        return None
+    parts = urlsplit(link)  # type: ignore[type-var]
+    asked = parse_qs(parts.query)
+    if asked.keys() - {"token"}:  # it says which: a fileId, or a format and a size
+        return None
+
+    def why_not(file: dict[str, Any]) -> str | None:
+        if not file["name"].lower().endswith(entry.extensions()):
+            return "not a format ComfyUI loads here"
+        if (file.get("size") or 0) > limit:
+            return "larger than this package takes"
+        return _other_form(entry, file["name"])
+
+    usable = [f for f in files if why_not(f) is None]
+    if len(files) == 1 or (confirm and not usable):
+        return None
+
+    def of(file: dict[str, Any]) -> str:
+        return f"https://{parts.hostname}{parts.path}?fileId={file['id']}"
+    if len(usable) == 1:
+        return of(usable[0])
+    listed = []
+    for file in files:
+        item = {"file": pages.clean(file["name"], 120), "link": of(file)}
+        if file.get("size"):
+            item["size_gb"] = round(file["size"] / 2**30, 1)
+        if (merged := profiles.speed_merged(file["name"])) is not None:
+            item["turbo"] = "merged in, by its name" if merged else "not merged in, by its name"
+        if (reason := why_not(file)):
+            item["does_not_suit"] = reason
+        listed.append(item)
+    if not usable:
+        return {"status": "refused", "files": listed, "error": (
+            "none of this version's files suits: each says why. Nothing was downloaded. Tell "
+            "the person; only for a file whose problem is its form, and if they want it "
+            "anyway, call again with its `link` and confirm=true.")}
+    return {"status": "choose", "files": listed, "next": (
+        "This version has several files and nothing was downloaded. Show the person the ones "
+        "that suit as numbered options, with the size, and say which you would take for "
+        "their GPU. Then call again with that file's `link`.")}
+
+
+#: After a model took the place of another one.
+_AFTER_SWAP = (
+    "It is in use now. Tell the person, and offer one short try with it. The model used "
+    "before is still on the disk: only once a try came out well, ask whether to delete it "
+    "(`remove_file`).")
+
+
+def _paths_of(folder: str, name: str) -> list[str]:
+    """`<folder>/<file>` under each name of a kind's folder (`unet` is diffusion_models)."""
+    return [f"{each}/{name.replace(chr(92), '/')}"
+            for each in (folder, *FOLDER_ALIASES.get(folder, ()))]
+
+
+def _wanted_again(models_root: Path, folder: str, name: str) -> None:
+    try:
+        for path in _paths_of(folder, name):
+            removed.forget(models_root, path)
+    except (OSError, state.Unreadable):
+        logger.warning("could not take %s/%s off the list of deleted files", folder, name,
+                       exc_info=True)
+
+
+async def _installed_report(pkg: ModelPackage, kind: str, entry: Any,
+                            done: install_mod.Installed, *, url: str, repo: str | None,
+                            page: dict | None, reference: Path | None, folder: Path,
+                            wants: Callable[[], bool]) -> dict[str, Any]:
+    """Keep where a downloaded file came from, make it the one in use when asked, and say
+    what it is."""
+    cfg = settings()
+    models_root = _comfyui_models_dir()
+    video = gen_mod.OPERATION not in pkg.operations
     if done.civitai_version is not None or repo:
-        sources.record(cfg.data_dir, entry.folder, done.name,
+        sources.record(cfg.model_state_dir, entry.folder, done.name,
                        civitai_version=done.civitai_version, hf_repo=repo, size=done.size)
     storage_mod.record_file(cfg.data_dir, kind=kind, folder=entry.folder, name=done.name,
                             url=url.strip(), models=models_root)
+    if models_root is not None:
+        _wanted_again(models_root, entry.folder, done.name)
     report: dict[str, Any] = {
         "status": "installed", "kind": kind, "folder": entry.folder, "param": entry.param,
         "file": done.name, "size_mb": round(done.size / 2**20, 1),
         "saved_in": str(folder),
     }
-    try:
-        files = await _entry_files(entry)
-    except ComfyError:
-        files = []
-    listed = library.file_installed(files, done.name)
+    deadline = time.monotonic() + (LISTED_WAIT if entry.insert is None else 0)
+    while True:
+        try:
+            files = await _entry_files(entry)
+        except ComfyError:
+            files = []
+        listed = library.file_installed(files, done.name)
+        if listed or time.monotonic() >= deadline:
+            break
+        await asyncio.sleep(2)
     report["listed"] = listed
     report.update(await asyncio.to_thread(_blocks_of, pkg, entry, folder / done.name))
     if page is not None:
         summary = pages.summary(page, _recipe_specs(pkg) if entry.insert is None else None,
                                 accepted=_accepted(pkg))
+        if entry.insert is None:
+            values, _, ask = _suggested(done.name, page, _recipe_specs(pkg))
+            if "suggested" in summary:
+                summary["suggested"] = values
+            if ask:
+                report["ask"] = ask
         report["page"] = summary
     if video:
         report["package"] = pkg.name
@@ -3585,10 +3890,26 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
                                    f"'{pages.clean(str(sibling.get('name') or ''), 60)}' "
                                    f"(modelVersionId={int(sibling['id'])}).")
     if reference is not None:
-        report["checked_against"] = (reference.name if reference.is_file() else
-                                     f"not checked: '{reference.name}' is not installed")
-    if not listed:
+        report["checked_against"] = done.checked or (
+            f"not checked: '{reference.name}' is not installed and could not be read")
+    if entry.insert is None and (other := _other_form(entry, done.name)):
+        report["other_form"] = other
+    if entry.insert is None:
+        forget_available()
+    use = wants()
+    if use and listed:
+        report.pop("page", None)  # use_file gives it, with what it kept of it
+        report.pop("ask", None)
+        report["use_file"] = json.loads(await use_file(kind, done.name, package=pkg.name))
+        report["next"] = (_AFTER_SWAP if report["use_file"].get("status") == "ok" else
+                          "Installed, but not in use: `use_file` says why. The model used "
+                          "before is still the one in use.")
+    elif not listed:
         report["next"] = "ComfyUI does not list it yet; call list_library in a moment."
+        if use:
+            report["next"] += (" It is not in use yet: then call "
+                               f'use_file(kind="{kind}", name="{done.name}", '
+                               f'package="{pkg.name}").')
     elif video and entry.insert is None:
         report["next"] = ("Installed; nothing else to do now, and do not switch to it. "
                           "Only if the person asked for it to be the checkpoint in use: "
@@ -3603,7 +3924,7 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
                           f'use_file(kind="{kind}", name="{done.name}").')
     else:
         report["next"] = f"Pass \"{done.name}\" in params.{entry.param}."
-    return json.dumps(report, ensure_ascii=False, indent=2)
+    return report
 
 
 def _custom_nodes_dir() -> Path | None:
@@ -3638,8 +3959,54 @@ def _addons() -> dict[str, dict]:
     return found
 
 
-def _missing_models(config: dict) -> list[dict[str, Any]]:
-    """The model files of a package's (or add-on's) list that are not on ComfyUI's disk.
+def _replaced_files(pkg: ModelPackage) -> set[tuple[str, str]]:
+    """(folder, file) of the package's own model files that another file, chosen with
+    `use_file` and on the disk, stands in for: they are not missing when deleted."""
+    root = _comfyui_models_dir()
+    chosen = _chosen_files(pkg) if root is not None else {}
+    found: set[tuple[str, str]] = set()
+    for param, (folder, file) in chosen.items():
+        if not _has_model_file(root, folder, file):  # type: ignore[arg-type]
+            continue
+        single = pkg.single_kind()
+        if single is not None and param == single.param:  # one file for the whole model
+            found |= {(entry.folder, own) for entry in pkg.library.values()
+                      if entry.insert is None and not entry.single
+                      for each in (entry.param, entry.pair) if each
+                      for own in _own_files(pkg, each)}
+        found |= {(folder, own) for own in _own_files(pkg, param) if own != file}
+    return found
+
+
+def _own_files(pkg: ModelPackage, param: str) -> set[str]:
+    """The files the package itself names for a param that names a model file."""
+    if gen_mod.OPERATION in pkg.operations:
+        return {files[param] for files in pkg.known_files() if param in files}
+    spec = pkg.params.get(param)
+    return {str(spec.default)} if spec is not None and spec.default else set()
+
+
+def _chosen_files(pkg: ModelPackage) -> dict[str, tuple[str, str]]:
+    """{param: (folder, file)} of the model files chosen with `use_file`, with the
+    low-noise half of a pair."""
+    chosen = choices.read(settings().model_state_dir, pkg.name)
+    found: dict[str, tuple[str, str]] = {}
+    for entry in pkg.library.values():
+        if entry.insert is not None or entry.param not in chosen:
+            continue
+        file = chosen[entry.param]
+        found[entry.param] = (entry.folder, file)
+        if entry.pair:
+            low = (profiles.read(settings().model_state_dir, pkg.name, file) or {}).get("low")
+            if isinstance(low, str):
+                found[entry.pair] = (entry.folder, low)
+    return found
+
+
+def _missing_models(config: dict, replaced: Iterable[tuple[str, str]] = ()
+                    ) -> list[dict[str, Any]]:
+    """The model files of a package's (or add-on's) list that are not on ComfyUI's disk,
+    without the ones another file stands in for (`replaced`).
 
     An entry with `sha256` is installed only if its bytes match (`install_pinned`), and
     may be a `.pt`; with `extract` it is a zip, and that file inside it is the one kept."""
@@ -3670,6 +4037,8 @@ def _missing_models(config: dict) -> list[dict[str, Any]]:
                 item["file"] = install_mod.sanitize_name(raw)
         except install_mod.InstallError as exc:
             item["cannot"] = str(exc)
+        if (folder, item["file"]) in replaced:
+            continue
         if "cannot" in item or root is None or not _has_model_file(root, folder, item["file"]):
             lacking.append(item)
     return lacking
@@ -3741,8 +4110,9 @@ def _install_work(models: list[dict[str, Any]], wanted: list[dict[str, Any]],
                 job.note(file=model["file"], failed=str(exc) or type(exc).__name__)
                 continue
             if done.civitai_version is not None:
-                sources.record(cfg.data_dir, model["folder"], done.name,
+                sources.record(cfg.model_state_dir, model["folder"], done.name,
                                civitai_version=done.civitai_version, size=done.size)
+            _wanted_again(models_root, model["folder"], done.name)
             job.note(file=done.name, folder=model["folder"])
         placed = False
         for node in wanted:
@@ -3944,7 +4314,8 @@ async def install_package(package: str, confirm: bool = False,
     if pkg.variants:  # the files of the one in use, not a second main model
         pkg, _ = await active_package(package=pkg.name)
     config = _package_config(pkg)
-    models, wanted = _missing_models(config), _missing_nodes(config)
+    models = _missing_models(config, _replaced_files(packages()[pkg.name]))
+    wanted = _missing_nodes(config)
     detectors = _addons().get(AREAS_ADDON, {})
     brings = ({m.get("url") for m in detectors.get("models", [])}
               | {n.get("url") for n in detectors.get("nodes", []) if isinstance(n, dict)})
@@ -3978,7 +4349,8 @@ def _storage_report(models_root: Path | None) -> dict[str, Any]:
             try:
                 config = (addons.get(name) if name in addons
                           else _package_config(known[name]) if name in known else None)
-                gone = [m for m in _missing_models(config or {})
+                instead = _replaced_files(known[name]) if name in known else ()
+                gone = [m for m in _missing_models(config or {}, instead)
                         if not m.get("optional") and "cannot" not in m]
             except Exception:  # one broken package does not hide the rest
                 logger.exception("could not check package %s", name)
@@ -3990,6 +4362,372 @@ def _storage_report(models_root: Path | None) -> dict[str, Any]:
                 missing["files"].append({"file": item["file"], "kind": item["kind"],
                                          "link": item["url"]})
     return storage_mod.report(root, cfg.data_dir, missing=missing)
+
+
+def _files_in_use() -> dict[tuple[str, str], str]:
+    """{(folder, file): package} of the model files renders use now: for each package the
+    ones chosen with `use_file`, else its own (each variant's, since which one runs
+    depends on what is installed)."""
+    found: dict[tuple[str, str], str] = {}
+    for pkg in packages().values():
+        chosen = _chosen_files(pkg)
+        single = pkg.single_kind()
+        root = _comfyui_models_dir()
+        if root is not None and any(not _has_model_file(root, *file)
+                                    for file in chosen.values()):
+            # What was chosen is not there: the package's own is all it can go back to.
+            for entry in pkg.library.values():
+                for param in (entry.param, entry.pair) if entry.insert is None else ():
+                    for file in _own_files(pkg, param) if param else ():
+                        found.setdefault((entry.folder, file), pkg.name)
+        for entry in pkg.library.values():
+            if entry.insert is not None:
+                continue
+            # A single-file checkpoint and the model pair: one is in use, not both.
+            if single is not None and entry.single != (single.param in chosen):
+                continue
+            for param in (entry.param, entry.pair):
+                if param is None:
+                    continue
+                files = [chosen[param][1]] if param in chosen else _own_files(pkg, param)
+                for file in files:
+                    found.setdefault((entry.folder, _plain(file)), pkg.name)
+                    found.setdefault((entry.folder, file), pkg.name)
+    return found
+
+
+def _plain(name: str) -> str:
+    return name.replace("\\", "/").casefold()
+
+
+def _fixed_files() -> dict[tuple[str | None, str], str]:
+    """{(folder, file): package} of the files packages need as they are (text encoders,
+    VAEs, a speed LoRA): the ones on their lists or named in their graphs that `use_file`
+    cannot replace. The folder is None for one a graph names, which does not say it."""
+    found: dict[tuple[str | None, str], str] = {}
+    for pkg in packages().values():
+        swappable = {_plain(file) for entry in pkg.library.values() if entry.insert is None
+                     for param in (entry.param, entry.pair) if param
+                     for file in _own_files(pkg, param)}
+        for form in [pkg, *(_with_variant(pkg, v) for v in pkg.variants)]:
+            for file in _listed_files(_package_config(form)):
+                if file[1] not in swappable:
+                    found.setdefault(file, pkg.name)
+        for name, graph in pkg.graphs.items():
+            if name.endswith(modelpkg.SINGLE):
+                continue  # its checkpoint is a stand-in: the person's own goes there
+            for node in graph.values():
+                for value in (node.get("inputs") or {}).values():
+                    if (isinstance(value, str) and _plain(value) not in swappable
+                            and value.lower().endswith((".safetensors", ".gguf", ".pt", ".pth"))):
+                        found.setdefault((None, _plain(value)), pkg.name)
+    for name, addon in _addons().items():
+        for file in _listed_files(addon):
+            found.setdefault(file, name)
+    return found
+
+
+def _needed(root: Path, folder: str, name: str, path: Path) -> str | None:
+    """Why the file cannot be deleted, or None. Compared by name and by where the files
+    are, so another folder or spelling of the same file is the same file. Reads the
+    choices strictly: raises state.Unreadable when it cannot tell what is in use."""
+    where = settings().model_state_dir
+    for file in (choices.FILE_NAME, profiles.FILE_NAME):
+        state.read(where / file)
+
+    names = {_plain(name)}
+    for place in _model_places(root, folder):
+        if path.is_relative_to(place.resolve()):
+            names.add(_plain(path.relative_to(place.resolve()).as_posix()))
+
+    def is_it(at: str | None, file: str) -> bool:
+        return ((at in (None, folder) and _plain(file) in names)
+                or _model_file(root, at or folder, file) == path)
+    for (at, file), user in _files_in_use().items():
+        if is_it(at, file):
+            return (f"'{name}' is the model {user} uses. Make another one the one in use first "
+                    "(use_file), and delete this one after a try with it.")
+    for (at, file), user in _fixed_files().items():
+        if is_it(at, file):
+            return f"'{name}' is part of {user}, which does not run without it."
+    return None
+
+
+def _listed_files(config: dict) -> list[tuple[str, str]]:
+    """(folder, file) of each model of a config.json."""
+    found = []
+    for model in config.get("models") or []:
+        if isinstance(model, dict) and isinstance(model.get("url"), str):
+            name = (model.get("extract") or model.get("filename")
+                    or unquote(urlsplit(model["url"]).path).rsplit("/", 1)[-1])
+            folder = str(model.get("category") or "")
+            if not folder and isinstance(model.get("path"), str):
+                parts = [p for p in model["path"].replace("\\", "/").split("/") if p]
+                inside = parts[parts.index("models") + 1:] if "models" in parts[:-1] else [""]
+                folder, name = inside[0], "/".join([*inside[1:], str(name)])
+            found.append((folder, _plain(str(name))))
+    return found
+
+
+def _link_of(pkg: ModelPackage, folder: str, name: str) -> str | None:
+    """Where a file can be downloaded again, or None when arthouse does not know."""
+    for form in [pkg, *(_with_variant(pkg, v) for v in pkg.variants)]:
+        if name in (urls := _download_urls(form)):
+            return urls[name]
+    cfg = settings()
+    for item in storage_mod.recorded(cfg.data_dir)[1]:
+        if (item["folder"], item["file"]) == (folder, name):
+            return item["url"]
+    version = sources.civitai_version(cfg.model_state_dir, folder, name,
+                                      models_dir=_models_dir())
+    return f"https://civitai.com/api/download/models/{version}" if version else None
+
+
+async def _busy() -> str | None:
+    """Why no model file can be deleted now, or None."""
+    if any(jobs.running(prefix) for prefix in ("file:", "package:", "addon:", "node:")):
+        return "a download or an install is still running"
+    if jobs.running(""):  # a scene or a video being improved, between two renders
+        return "arthouse is still making something"
+    try:
+        queue = (await _client()._request("GET", "/queue")).json()
+    except (ComfyError, AttributeError, ValueError) as exc:
+        if isinstance(exc.__cause__, httpx.ConnectError):
+            return None  # it is not running, so it renders nothing
+        return "ComfyUI does not say whether it is rendering"
+    if isinstance(queue, dict) and (queue.get("queue_running") or queue.get("queue_pending")):
+        return "ComfyUI is still rendering"
+    return None
+
+
+def _delete(path: Path) -> None:
+    """Delete a file ComfyUI may still be letting go of (Windows keeps an open one)."""
+    for wait in (0.5, 1, 2, None):
+        try:
+            path.unlink()
+            return
+        except PermissionError:
+            if wait is None:
+                raise
+            time.sleep(wait)
+
+
+@mcp.tool()
+async def remove_file(kind: str, name: str, package: str | None = None,
+                      confirm: bool = False) -> str:
+    """Delete a model file from ComfyUI's disk for good, to free room, such as a package's
+    own model after another one took its place, or a LoRA. Only when the person asked for
+    it or agreed to your offer. Call it first without `confirm`: it says the size, whether
+    the file can be downloaded again and who uses it. Tell the person that, and call again
+    with `confirm=true` only after they agree. A file in use, or one a package cannot run
+    without, is refused. Never delete a model file any other way.
+
+    Args:
+        kind: A library kind from get_guide, such as `model` or `lora`.
+        name: A file name exactly as `list_library` returns it.
+        package: The model the file belongs to, when get_guide listed more than one.
+        confirm: True only after the person agreed to delete this file.
+    """
+    def answer(body: dict[str, Any]) -> str:
+        return json.dumps(body, ensure_ascii=False, indent=2)
+
+    def refused(why: str) -> str:
+        return answer({"status": "refused", "error": f"{why} Nothing was deleted."})
+
+    await _ask_comfyui_folders()
+    reason = _install_unavailable()
+    if reason:
+        return _not_applicable(reason)
+    try:
+        pkg = _named(package) if package in packages() else await resolve(package)
+    except PackageError as exc:
+        return _fail(exc)[0]
+    entry = pkg.library.get(kind)
+    if entry is None:
+        kinds = ", ".join(sorted(pkg.library)) or "none"
+        return _fail(ValueError(f"unknown library kind '{kind}'. Use one of: {kinds}"))[0]
+    cfg, root = settings(), _comfyui_models_dir()
+    if root is None:  # a `connect` meanwhile
+        return _not_applicable(_install_unavailable() or "ComfyUI's folders are not known")
+    # Only a name as list_library gives it: another spelling of a path, or a link, could be
+    # a file in use under a name that does not look like it.
+    plain = not name.startswith("/") and ":" not in name and not (
+        set(name.replace("\\", "/").split("/")) & {"", ".", ".."})
+    path = _model_file(root, entry.folder, name) if plain else None
+    if path is not None and any((place / name).is_symlink()
+                                for place in _model_places(root, entry.folder)):
+        return refused(f"'{name}' is a link to a file somewhere else.")
+    if path is None or not path.name.lower().endswith(entry.extensions()):
+        return refused(f"'{name}' is not a file in ComfyUI's {entry.folder} folder; call "
+                       f"list_library('{kind}') for the names.")
+    key = (entry.folder, _plain(name))
+    try:
+        needed = _needed(root, entry.folder, name, path)
+    except state.Unreadable as exc:
+        return refused(f"what is in use cannot be told: {exc}.")
+    if needed:
+        return refused(needed)
+    if (busy := await _busy()):
+        return refused(f"{busy[0].upper()}{busy[1:]}: ask again when it is done.")
+
+    size = path.stat().st_size
+    # Packages share folders: the file may be another package's than the one named.
+    whose = _whose(entry, name) if entry.insert is None else None
+    link = _link_of(whose[0] if whose else pkg, entry.folder, name)
+    body: dict[str, Any] = {"file": name, "path": str(path), "size_gb": round(size / 2**30, 1)}
+    body["to_get_it_back"] = link or ("no link is known: it cannot be downloaded again unless "
+                                      "the person has it elsewhere")
+    if (users := _elements_with(entry, name)):
+        body["elements_with_it"] = users
+    in_config = (cfg.comfyui_config is not None
+                 and {_plain(p) for p in _paths_of(entry.folder, name)} & {
+                     f"{at}/{file}" for at, file in _listed_files(_config_of(cfg.comfyui_config))})
+    instead = _in_place_of(*whose) if whose else None
+    if in_config and instead is None:
+        body["comes_back"] = ("This machine's config lists the file: the next start downloads "
+                              "it again, unless the person takes it off the config.")
+    elif in_config:
+        body["comes_back"] = f"no, while {instead} is there"
+    if os.environ.get("COMFY_MODELS_OBJECT_STORE") == "1":
+        body["other_machines"] = ("The models folder is shared: a pod running now with the same "
+                                  "volume loses the file too, and arthouse cannot see whether "
+                                  "there is one.")
+    if not confirm:
+        return answer({"status": "not deleted", **body, "next": "Tell the person the file, its "
+                       "size, whether it can be had again and the rest of this in plain words. "
+                       "Only after they agree, call again with confirm=true."})
+
+    # First the list the next start reads: deleted without it, the file would come back.
+    # Where the file is, which is where that list's reader would put it.
+    recorded = (path.relative_to(root.resolve()).as_posix()
+                if path.is_relative_to(root.resolve()) else _paths_of(entry.folder, name)[0])
+
+    def forget_record() -> None:
+        if instead is not None:
+            _wanted_again(root, entry.folder, name)
+    if cfg.comfyui_config is not None and instead is not None:
+        try:
+            await asyncio.to_thread(removed.record, root, recorded, instead)
+        except (OSError, state.Unreadable) as exc:
+            return refused(f"the list of deleted files could not be written ({exc}).")
+    try:
+        # ComfyUI may still hold it in memory.
+        await _client()._request("POST", "/free",
+                                 json={"unload_models": True, "free_memory": True})
+    except (ComfyError, AttributeError):
+        pass
+    # Looked at once more: a render or a choice may have come in while this waited. From
+    # the last look to the mark in _deleting nothing else runs, and use_file reads it.
+    busy = await _busy()
+    try:
+        needed = _needed(root, entry.folder, name, path)
+    except state.Unreadable as exc:
+        needed = f"what is in use cannot be told: {exc}."
+    if busy or needed:
+        forget_record()
+        return refused(needed or f"{busy[0].upper()}{busy[1:]}: ask again when it is done.")
+    _deleting.add(key)
+    try:
+        await asyncio.to_thread(_delete, path)
+    except OSError as exc:
+        forget_record()
+        return refused(f"'{name}' could not be deleted ({exc.strerror or exc}). If ComfyUI "
+                       "still has it open, restart ComfyUI and ask again.")
+    finally:
+        _deleting.discard(key)
+    _deleted.add(key)
+    storage_mod.forget_file(cfg.data_dir, folder=entry.folder, name=name)
+    forget_available()
+    if (copy := _model_file(root, entry.folder, name)) is not None:
+        body["other_copy"] = f"{copy} is another copy, still there: ask before deleting it too"
+    return answer({"status": "deleted", **{k: body[k] for k in (
+        "file", "size_gb", "to_get_it_back", "comes_back", "elements_with_it", "other_copy") if k in body}})
+
+
+#: (folder, file) of what `remove_file` is deleting now, and of what it deleted since
+#: arthouse started.
+_deleting: set[tuple[str, str]] = set()
+_deleted: set[tuple[str, str]] = set()
+
+
+def _gone(folder: str, name: str) -> bool:
+    """Whether `remove_file` deleted the file, though ComfyUI may still list it (its list
+    is a moment old, and a pod's local copy of the models follows later)."""
+    key = (folder, _plain(name))
+    if key in _deleting:
+        return True
+    root = _comfyui_models_dir()
+    return key in _deleted and root is not None and not _has_model_file(root, folder, name)
+
+
+def _config_of(path: Path) -> dict:
+    try:
+        config = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return config if isinstance(config, dict) else {}
+
+
+def _whose(entry: Any, name: str) -> tuple[ModelPackage, str] | None:
+    """(package, param) a model file is or was the model of: a package's own, one the
+    config names for it, or one that had taken the place of such a file. None for a file
+    that is nobody's."""
+    cfg, root = settings(), _comfyui_models_dir()
+    mine = {_plain(path) for path in _paths_of(entry.folder, name)}
+    earlier = {_plain(old) for old, new in
+               (removed.read(root) if root is not None else {}).items() if _plain(new) in mine}
+    named = roles.read(cfg.comfyui_config) if cfg.comfyui_config is not None else {}
+    for wanted in (mine, earlier):
+        for pkg in packages().values():
+            for each in pkg.library.values():
+                if each.insert is not None:
+                    continue
+                for param in (each.param, each.pair):
+                    files = _own_files(pkg, param) if param else set()
+                    role = named.get(pkg.name, {}).get(param) if param else None
+                    if {_plain(path) for f in [*files, *([role] if role else [])]
+                            for path in _paths_of(each.folder, f)} & wanted:
+                        return pkg, param
+    return None
+
+
+def _in_place_of(pkg: ModelPackage, param: str) -> str | None:
+    """The file that runs where `param`'s own would, as `<folder>/<file>` in the models
+    folder, when it is there: the one chosen, or the single file chosen for the whole
+    model, or the package's own."""
+    root = _comfyui_models_dir()
+    chosen = _chosen_files(pkg)
+    single = pkg.single_kind()
+    if single is not None and single.param in chosen:
+        candidates = [chosen[single.param]]
+    elif param in chosen:
+        candidates = [chosen[param]]
+    else:
+        folder = next(e.folder for e in pkg.library.values() if param in (e.param, e.pair))
+        candidates = [(folder, file) for file in sorted(_own_files(pkg, param))]
+    for folder, file in candidates if root is not None else []:
+        for place in _model_places(root, folder):
+            # Outside the models folder the next start could not look for it.
+            if (place / file).is_file() and place.is_relative_to(root):
+                return (place / file).relative_to(root).as_posix()
+    return None
+
+
+def _elements_with(entry: Any, name: str) -> list[str]:
+    """The elements whose own model file or LoRA this is, for any package: they share
+    ComfyUI's folders."""
+    from arthouse import elements as elements_mod
+    try:
+        everyone = elements_mod.entries(settings().data_dir)
+    except (OSError, elements_mod.ElementError):
+        return []
+
+    def has(e: Any) -> bool:
+        files = (e.models.values() if entry.insert is None else
+                 [lo.name for lo in [*e.loras, *(x for v in e.variants.values()
+                                                 for x in v.loras)]])
+        return any(_plain(file) == _plain(name) for file in files)
+    return [e.name for e in everyone if has(e)]
 
 
 @mcp.tool()
@@ -4033,7 +4771,7 @@ async def install_node(url: str, ref: str | None = None, subdir: str | None = No
 def _chosen(pkg: ModelPackage) -> dict[str, str]:
     """Files chosen with `use_file` for params the active package still has."""
     op = pkg.operation(gen_mod.OPERATION)
-    return {k: v for k, v in choices.read(settings().data_dir, pkg.name).items()
+    return {k: v for k, v in choices.read(settings().model_state_dir, pkg.name).items()
             if k in op.params}
 
 
@@ -4058,11 +4796,48 @@ def _break_limits(recipe: dict[str, ParamSpec], merged: dict[str, Any]) -> set[s
     return bad
 
 
+async def _cannot_go_back(pkg: ModelPackage) -> str | None:
+    """Why `use_file` cannot return to the package's own files: one of them is not on
+    ComfyUI. None when all are, or ComfyUI does not say."""
+    chosen, root = _chosen_files(pkg), _comfyui_models_dir()
+    if not chosen or (root is not None and _shares_disk() and any(
+            not _has_model_file(root, *file) for file in chosen.values())):
+        return None  # nothing better to stay with
+    kind, entry = next((k, e) for k, e in pkg.library.items()
+                       if e.insert is None and not e.single)
+    if gen_mod.OPERATION in pkg.operations:
+        sets = [{files[entry.param]} for files in pkg.known_files() if entry.param in files]
+    else:
+        sets = [{file for param in (entry.param, entry.pair) if param
+                 for file in _own_files(pkg, param)}]
+    try:
+        files = await _entry_files(entry)
+    except ComfyError:
+        return None
+    lacking = [sorted(f for f in each if _gone(entry.folder, f)
+                      or not library.file_installed(files, f)) for each in sets]
+    if not lacking or not all(lacking):
+        return None
+    lost = lacking[0]
+    urls = _download_urls(pkg)
+    text = (f"the package's own model ({', '.join(lost)}) is not installed any more, so the "
+            "one in use stays.")
+    links = [urls[file] for file in lost if file in urls]
+    if len(links) == len(lost):
+        whole = len(lost) == 1 and entry.pair is None
+        calls = " and ".join(f'install_file(url="{link}", kind="{kind}", package="{pkg.name}"'
+                             + (", use=true)" if whole else ")") for link in links)
+        text += (f" To go back to it, after the person agrees to download it again: {calls}"
+                 + ("." if whole else
+                    f', then use_file(kind="{kind}", package="{pkg.name}") with no name.'))
+    return text
+
+
 async def _use_recipe_file(pkg: ModelPackage, kind: str, entry: Any, name: str | None,
                            params: dict[str, Any] | None) -> str:
     """`use_file` for a package of workflows: the file, its low-noise half and the
     values of the recipe it needs, kept as that file's profile."""
-    data_dir = settings().data_dir
+    data_dir = settings().model_state_dir
     workflow_names = ", ".join(f"{pkg.name}.{n}" for n in pkg.workflows())
     # One file kind is in use at a time: a single-file checkpoint, or the model pair.
     single = pkg.single_kind()
@@ -4070,6 +4845,8 @@ async def _use_recipe_file(pkg: ModelPackage, kind: str, entry: Any, name: str |
     if name is None:
         if params:
             return _refuse(["name the file `params` are for"])[0]
+        if (reason := await _cannot_go_back(pkg)):
+            return _refuse([reason])[0]
         # Back to the package's own files: with a single-file kind, every file kind
         # goes back, or the other one would stay chosen and keep its form.
         for each in [entry] + (other_kinds if single is not None else []):
@@ -4123,16 +4900,11 @@ async def _use_recipe_file(pkg: ModelPackage, kind: str, entry: Any, name: str |
         elif not isinstance(low, str) or not library.file_installed(files, low):
             problems.append(f"low: '{low}' is not in ComfyUI's {entry.folder} folder")
         profile["low"] = low
-    excerpt = None
+    excerpt = ask = None
     if prior:
         profile.update(params=dict(prior["params"]), source=prior.get("source", "given"))
     elif name != pkg.params[entry.param].default:
-        if page is not None:
-            excerpt = pages.summary(page, recipe)
-            profile["params"] = dict(excerpt.pop("suggested", {}))
-        # The name fills what the page leaves out: a page that gives the sampler of a
-        # "dev" file still needs the speed LoRA its name asks for.
-        profile["params"] = {**profiles.suggest(name, recipe), **profile["params"]}
+        profile["params"], excerpt, ask = _suggested(name, page, recipe)
     unknown = sorted(set(params) - set(recipe))
     if unknown:
         problems.append(f"params has no value named {', '.join(unknown)}. The values: "
@@ -4170,6 +4942,9 @@ async def _use_recipe_file(pkg: ModelPackage, kind: str, entry: Any, name: str |
                             f"{cap.param} is not {cap.value}. " + (cap.help or ""))
     if problems:
         return _refuse(problems)[0]
+    if (lost := next((f for f in (name, profile.get("low")) if f and _gone(entry.folder, f)),
+                     None)):
+        return _refuse([f"'{lost}' was deleted meanwhile"])[0]
     profiles.write(data_dir, pkg.name, name, profile)
     choices.write(data_dir, pkg.name, entry.param, name)
     for other in other_kinds if single is not None else []:
@@ -4189,7 +4964,11 @@ async def _use_recipe_file(pkg: ModelPackage, kind: str, entry: Any, name: str |
         report["cost"] = cost
     if excerpt:
         report["page"] = excerpt
-    if not profile["params"]:
+    if ask and "speed_lora" not in params:
+        report["ask"] = ask
+    if (other := _other_form(entry, name)):
+        report["other_form"] = f"This file may not work here: {other}"
+    if not profile["params"] and not ask:
         report["note"] = (
             "This file runs with the package's own recipe. If its page gives other steps "
             "or shift, or says the speed LoRA is already included (then speed_lora is 0), "
@@ -4205,7 +4984,7 @@ def _image_profile(pkg: ModelPackage, name: str, params: dict[str, Any] | None,
     """The values kept with an image model file: the ones given, added to what was
     kept before. (profile or None when nothing is given, problems). What its page
     suggests is only reported: page text alone never changes how renders run."""
-    prior = profiles.read(settings().data_dir, pkg.name, name)
+    prior = profiles.read(settings().model_state_dir, pkg.name, name)
     if not params:
         return None, []
     problems: list[str] = []
@@ -4343,7 +5122,7 @@ def _profile_values(pkg: ModelPackage, file: str | None = None) -> dict[str, Any
     if file is None or gen_mod.OPERATION not in pkg.operations:
         return {}
     params = pkg.operation(gen_mod.OPERATION).params
-    found = (profiles.read(settings().data_dir, pkg.name, file) or {}).get("params") or {}
+    found = (profiles.read(settings().model_state_dir, pkg.name, file) or {}).get("params") or {}
     return {k: v for k, v in found.items() if k in params}
 
 
@@ -4427,7 +5206,7 @@ def keep_recipe(pkg: ModelPackage, file: str, params: dict[str, Any]) -> dict[st
         raise ValueError("; ".join(problems))
     if profile is None:
         return {}
-    profiles.write(settings().data_dir, pkg.name, file, profile)
+    profiles.write(settings().model_state_dir, pkg.name, file, profile)
     return profile["params"]
 
 
@@ -4439,7 +5218,7 @@ def has_recipe(pkg: ModelPackage, file: str) -> bool:
         return True
     if param and _chosen(pkg).get(param) == file:
         return True  # the file every render uses, with the package's values or its own
-    return profiles.read(settings().data_dir, pkg.name, file) is not None
+    return profiles.read(settings().model_state_dir, pkg.name, file) is not None
 
 
 async def model_fits(pkg: ModelPackage, file: str) -> str | None:
@@ -4479,6 +5258,14 @@ async def use_file(kind: str, name: str | None = None, package: str | None = Non
             the values its page or its name suggest are kept.
     """
     try:
+        return await _use_file(kind, name, package, params)
+    except state.Unreadable as exc:
+        return _fail(exc)[0]
+
+
+async def _use_file(kind: str, name: str | None, package: str | None,
+                    params: dict[str, Any] | None) -> str:
+    try:
         pkg = _named(package) if package in packages() else await resolve(package)
     except PackageError as exc:
         return _fail(exc)[0]
@@ -4495,8 +5282,10 @@ async def use_file(kind: str, name: str | None = None, package: str | None = Non
     if entry.insert is not None or spec is None:
         return _fail(ValueError(f"'{kind}' is not chosen once for all renders; pass it in "
                                 f"params.{entry.param} on each render"))[0]
-    data_dir = settings().data_dir
+    data_dir = settings().model_state_dir
     if name is None:
+        if (reason := await _cannot_go_back(pkg)):
+            return _refuse([reason])[0]
         choices.write(data_dir, pkg.name, entry.param, None)
         active, _ = await active_package(package=pkg.name)
         return json.dumps({"status": "ok", "param": entry.param,
@@ -4517,6 +5306,8 @@ async def use_file(kind: str, name: str | None = None, package: str | None = Non
     profile, problems = _image_profile(pkg, name, params, recipe, page)
     if problems:
         return _refuse(problems)[0]
+    if _gone(entry.folder, name):
+        return _refuse([f"'{name}' was deleted meanwhile"])[0]
     choices.write(data_dir, pkg.name, entry.param, name)
     report = {"status": "ok", "param": entry.param, "in_use": name, "default": spec.default,
               "note": "every render now uses this file unless params say otherwise"}

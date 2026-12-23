@@ -123,6 +123,14 @@ def record_file(data_dir: Path, *, kind: str, folder: str, name: str, url: str,
     _update(data_dir, change)
 
 
+def forget_file(data_dir: Path, *, folder: str, name: str) -> None:
+    """The person had `folder/name` deleted: it is not offered again as lost."""
+    def change(data: dict) -> None:
+        if isinstance(data.get("files"), dict):
+            data["files"].pop(f"{folder}/{name}", None)
+    _update(data_dir, change)
+
+
 def replaced(data_dir: Path, models: Path) -> bool:
     """True when `models` is not the folder the list was made for (a new or emptied one),
     for `OFFER_FOR` after that was first seen. Then the folder is taken as the list's

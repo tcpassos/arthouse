@@ -37,7 +37,8 @@ def test_the_workflows_and_their_inputs():
     assert list(pkg.workflows()) == ["image_to_video", "text_to_video", "first_last",
                                      "image_at", "loop", "extend"]
     assert list(workflow_mod.inputs_of(pkg, "text_to_video")) == [
-        "prompt", "seed", "model", "megapixels", "aspect", "seconds"]
+        "prompt", "seed", "model", "megapixels", "steps", "sampler", "speed_lora", "aspect",
+        "seconds"]
     assert "megapixels" not in workflow_mod.inputs_of(pkg, "extend")
     assert workflow_mod.inputs_of(pkg, "extend")["video"].fps == 24
     assert pkg.timeline.fps == 24 and pkg.timeline.audio and pkg.timeline.max_seconds == 15
@@ -130,7 +131,9 @@ def test_first_last_puts_the_end_image_on_the_last_frame_kept():
 def test_first_last_similar_lets_go_of_the_end_image_between_two_steps():
     graph = _build("first_last", end="similar")
     share = graph["43"]["inputs"]["value"]
-    assert share * 8 == 4.5   # the first 5 of 8 steps; on a step, both conditionings run
+    assert 4 < share * 8 < 5   # the first 5 of 8 steps
+    # on a step, both conditionings would run: never, whatever the steps
+    assert all(abs(share * n - round(share * n)) > 1e-3 for n in range(4, 41))
     with_end, without = graph["44"]["inputs"], graph["45"]["inputs"]
     assert with_end == {"conditioning": ["42", 0], "start": 0.0, "end": ["43", 0]}
     assert without == {"conditioning": ["15", 0], "start": ["43", 0], "end": 1.0}
@@ -237,3 +240,18 @@ def _check_the_frame_is_inside(expression, shortest, longest):
 def test_image_at_takes_a_position_inside_the_clip(package):
     spec = workflow_mod.inputs_of(load_package(DIR.parent / package), "image_at")["position"]
     assert (spec.default, spec.min, spec.max) == (0.5, 0.1, 0.9)
+
+
+@pytest.mark.parametrize("name", ALL)
+def test_a_checkpoint_with_its_own_turbo_runs_without_the_lora(name):
+    graph = _build(name, speed_lora=0, steps=10, sampler="lcm")
+    assert "5" not in graph
+    assert graph["6"]["inputs"]["model"] == graph["8"]["inputs"]["model"]
+    assert graph["8"]["inputs"]["steps"] == 10 and graph["8"]["inputs"]["scheduler"] == "simple"
+    assert graph["7"]["inputs"]["sampler_name"] == "lcm"
+
+
+def test_many_steps_want_the_turbo_off():
+    cap = _pkg().params["steps"].cap
+    assert (cap.max, cap.param, cap.value) == (12, "speed_lora", 0)
+    assert _build("text_to_video", steps=30, speed_lora=0)["8"]["inputs"]["steps"] == 30

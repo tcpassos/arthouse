@@ -122,6 +122,22 @@ def origin_of(raw: str) -> str | None:
     return next(iter(found.values())) if len(found) == 1 else None
 
 
+#: What Civitai calls the files of a version that are models to load.
+_MODEL_TYPES = ("Model", "UNet", "Diffusion Model")
+
+
+def _model_files(version: dict) -> list[dict[str, Any]]:
+    """The model files of a Civitai version: {id, name, size, primary}."""
+    found = []
+    for f in version.get("files") or []:
+        if (isinstance(f, dict) and isinstance(f.get("id"), int) and isinstance(f.get("name"), str)
+                and (f.get("type") in _MODEL_TYPES or f.get("primary"))):
+            size = f.get("sizeKB")
+            found.append({"id": f["id"], "name": f["name"], "primary": bool(f.get("primary")),
+                          "size": int(size * 1024) if isinstance(size, (int, float)) else None})
+    return found
+
+
 def _civitai_record(version: dict, model: dict | None) -> dict[str, Any]:
     model = model or {}
     siblings = []
@@ -146,6 +162,7 @@ def _civitai_record(version: dict, model: dict | None) -> dict[str, Any]:
         "text": "\n".join(filter(None, (_text(version.get("description")),
                                         _text(model.get("description")))))[:TEXT_MAX],
         "siblings": siblings,
+        "files": _model_files(version),
         # Always present, so a record kept before it was read is told apart (see read).
         "origin": origin_of(version.get("description")) or origin_of(model.get("description")),
     }
@@ -266,10 +283,10 @@ def read(data_dir: Path, key: str, *,
 def _read_one(data_dir: Path, key: str, *,
               transport: httpx.BaseTransport | None = None) -> dict | None:
     found = kept(data_dir, key)
-    # A Civitai page kept before arthouse looked for its origin or kept its tags is read
-    # once more.
+    # A Civitai page kept before arthouse looked for its origin or kept its tags and its
+    # files is read once more.
     if found is not None and (found.get("source") != "civitai"
-                              or ("origin" in found and "tags" in found)):
+                              or all(k in found for k in ("origin", "tags", "files"))):
         return found
     with _lock:
         if time.monotonic() - _missing.get(key, -MISSING_FOR) < MISSING_FOR:
@@ -301,7 +318,7 @@ def _read_one(data_dir: Path, key: str, *,
             _reading.pop(key).set()
     if record is None and found is not None and not failed:
         # The page is gone: keep what was read, and do not ask again.
-        record = {**found, "origin": None}
+        record = {"tags": [], "files": [], **found, "origin": None}
         keep(data_dir, key, record)
     return record if record is not None else found
 
@@ -365,11 +382,17 @@ _VALUE = {
 }
 #: Sentences that say a checkpoint needs no speed LoRA of its own.
 _MERGED = re.compile(
-    r"(baked[\s-]*in|built[\s-]*in|already\s+(included|merged|integrated|in\s+the\s+model)"
+    r"(already\s+(included|merged|integrated|in\s+the\s+model)"
     r"|(merged|integrated|included)\s+(into|in)\s+the\s+(model|checkpoint)"
     r"|(no|without|don'?t|do\s+not)\s+(need\s+(for\s+)?|use\s+|add\s+)?(any\s+|an?\s+|extra\s+|other\s+)*"
     r"(speed|lightx2v|lightning|distill\w*|accelerat\w*|turbo)(-?up)?[\s-]*loras?)",
     re.IGNORECASE)
+#: "Baked in" and the like, which say so only beside a word for the speed-up: "loads with
+#: the built-in loader" does not.
+_BAKED = re.compile(r"(baked[\s-]*in|built[\s-]*in|(?<!not )\bintegrated\s+([\w-]+\s+){0,3}(?=turbo|distill))",
+                    re.IGNORECASE)
+_SPEED_UP = re.compile(r"turbo|distill|\bdmd|speed|light(x2v|ning)|accelerat|\bloras?\b",
+                       re.IGNORECASE)
 
 #: Sentences that say a checkpoint is not distilled and wants the speed (distilled) LoRA.
 _NEEDS_LORA = re.compile(
@@ -462,8 +485,7 @@ def extract(text: str, specs: dict[str, Any], *, prefer: list[str] | None = None
 
 def _extract(sentences: list[str], specs: dict[str, Any]
              ) -> tuple[dict[str, Any], list[str], list[str]]:
-    found: dict[str, Any] = {}
-    used: list[str] = []
+    found, used = _pair(sentences[:400], specs)
     dropped: list[str] = []
     for sentence in sentences[:400]:
         took = False
@@ -500,15 +522,46 @@ def _extract(sentences: list[str], specs: dict[str, Any]
                 found[key], took = name, True
         if "speed_lora" in specs and "speed_lora" not in found:
             # "No need for the distilled LoRA" says merged, though it names the LoRA.
-            if _MERGED.search(sentence):
+            if _MERGED.search(sentence) or (_BAKED.search(sentence)
+                                            and _SPEED_UP.search(sentence)):
                 found["speed_lora"], took = 0.0, True
             elif (specs["speed_lora"].default == 0 and _NEEDS_LORA.search(sentence)
                   and not _NEGATED.search(sentence)):
                 # Only where the LoRA is off by default (ltx25): a dev file wants it on.
                 found["speed_lora"], took = 1.0, True
-        if took:
+        if took and sentence not in used:
             used.append(sentence)
     return found, used, dropped
+
+
+#: "Sampler: euler": one value a line, each on its own.
+_LABEL = re.compile(r"^\W*(sampler|scheduler)s?\s*[:=]", re.IGNORECASE)
+
+
+def _pair(sentences: list[str], specs: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """The sampler of the sentence that reads most like a recipe (it names a sampler, a
+    scheduler and the steps), with its scheduler: the two go together, and one of each
+    from two sentences is a mix nobody recommends. Nothing when no sentence has all three,
+    or the page lists its values one a line."""
+    if "sampler" not in specs or any(_LABEL.match(s) for s in sentences):
+        return {}, []
+    for sentence in sentences:
+        if _NOT_A_RECIPE.search(sentence) or not any(
+                re.search(p, sentence, re.IGNORECASE) for p in _VALUE["steps"]):
+            continue
+        sampler = _choice(sentence, SAMPLERS, specs["sampler"].allowed or list(SAMPLERS.values()))
+        spec = specs.get("scheduler")
+        any_scheduler = _choice(sentence, SCHEDULERS, None)
+        if sampler is None or any_scheduler is None:
+            continue
+        found = {"sampler": sampler}
+        if spec is not None:
+            scheduler = _choice(sentence, SCHEDULERS, spec.allowed or list(SCHEDULERS.values()))
+            if scheduler is None:
+                continue
+            found["scheduler"] = scheduler
+        return found, [sentence]
+    return {}, []
 
 
 def fits(record: dict, accepted: dict[str, list[str]]) -> str:

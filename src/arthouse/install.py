@@ -41,6 +41,7 @@ import time
 import uuid
 import zipfile
 import zlib
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -107,6 +108,8 @@ class Installed:
     size: int
     #: The Civitai model version this file is, when the link was a Civitai one.
     civitai_version: int | None = None
+    #: The name of the package's file its weights were compared with, if any.
+    checked: str | None = None
 
 
 def check_url(url: str) -> tuple[str, str]:
@@ -555,6 +558,8 @@ def install(url: str, folder: Path, *, name: str | None, max_bytes: int,
             reference: Path | None = None, lora_of: Path | None = None,
             extensions: tuple[str, ...] = (EXTENSION,),
             scratch: Path | None = None,
+            reference_url: str | None = None,
+            ready: Callable[[str, int, str], None] | None = None,
             transport: httpx.BaseTransport | None = None) -> Installed:
     """Download `url` into `folder`. Blocking; run it in a thread.
 
@@ -563,7 +568,12 @@ def install(url: str, folder: Path, *, name: str | None, max_bytes: int,
     `lora_of` (the package's model file), the download is a LoRA that must change that
     model's layers. `extensions` are the formats the kind takes. With `scratch` (see
     PluginSettings.scratch_dir), the pieces are written there and the whole file is
-    copied into `folder` at the end."""
+    copied into `folder` at the end.
+
+    When `reference` is not on the disk (a package's own model that was deleted), its
+    header is read from `reference_url`, where the package gets it. `ready(name, size,
+    source)`, with the name the host gives the file as `source`, is called once every check
+    before the download has passed; what it raises stops it."""
     url, host = check_url(url)
     url = resolve_page_link(url, host)
     if name is not None:
@@ -593,6 +603,8 @@ def install(url: str, folder: Path, *, name: str | None, max_bytes: int,
             raise InstallError(f"'{name}' already exists in {folder.name}; nothing was replaced")
         family = (reference_header(reference)
                   if reference is not None and reference.is_file() else None)
+        if family is None and reference is not None and reference_url:
+            family = _header_at(client, reference_url)
         model = (reference_header(lora_of)
                  if lora_of is not None and lora_of.is_file() else None)
         # Read the header first: a file of the wrong kind costs a second, not a download.
@@ -601,6 +613,8 @@ def install(url: str, folder: Path, *, name: str | None, max_bytes: int,
             check_same_family(ahead, family, reference.name)
         if ahead is not None and model is not None:
             check_lora_fits(ahead, model, lora_of.name)
+        if ready is not None:
+            ready(name, probe.size, probe.filename or urlsplit(url).path.rsplit("/", 1)[-1])
         folder.mkdir(parents=True, exist_ok=True)
         work = scratch if scratch is not None else folder
         work.mkdir(parents=True, exist_ok=True)
@@ -620,7 +634,17 @@ def install(url: str, folder: Path, *, name: str | None, max_bytes: int,
         finally:
             part.unlink(missing_ok=True)
     return Installed(name=name, path=dest, size=probe.size,
-                     civitai_version=civitai_version_of(url, host))
+                     civitai_version=civitai_version_of(url, host),
+                     checked=reference.name if family is not None and reference else None)
+
+
+def _header_at(client: httpx.Client, url: str) -> dict | None:
+    """The header of a file at one of the hosts, or None when it cannot be read there."""
+    try:
+        url, host = check_url(url)
+        return _peek_header(client, _probe(client, url, host))
+    except (InstallError, httpx.HTTPError):
+        return None
 
 
 def _sha256_of(path: Path) -> str:
