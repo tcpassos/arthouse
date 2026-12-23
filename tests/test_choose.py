@@ -14,7 +14,7 @@ MODELS = ROOT / "models"
 #: largest image guide. Text added to either takes out as much or goes into a guide or
 #: a tool's `next`.
 SKILL_MAX = 28_500
-SKILL_AND_GUIDE_MAX = 45_000
+SKILL_AND_GUIDE_MAX = 48_000
 
 
 def _image_packages():

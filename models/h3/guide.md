@@ -67,10 +67,17 @@ when it is not a normal move.
   opens it. Outside it: who speaks, how, and (S1), (S2) for each speaker, the same all along.
 - The first time, say what the voice is like, so it stays the same: age, pitch, pace,
   accent: `The old man with a slow, raspy voice (S1) says: <d>[English] Sit down.</d>`
-- A voice off screen, singing, people speaking together, a line that crosses a cut or is
-  cut off at the end: read [speech](references/speech.md) first.
 
 ## Licence
 The model's licence does not cover use, nor the videos made, in the European Union,
 the United Kingdom, South Korea or the United States. Say this once, before the first h3 clip of a conversation; for more,
 point them to https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE.
+
+## Before the next call: does the request need one more part?
+
+This part is not in this text. When the request matches, your next call is the one below,
+before `run_workflow` or `plan_scene`.
+
+- A voice off screen, a narrator, a thought heard aloud, singing or humming, several people
+  speaking or singing together, a line that crosses a cut or is cut off at the end:
+  [speech](references/speech.md).

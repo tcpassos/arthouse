@@ -53,11 +53,18 @@ follows. With `extend`, write what happens next, not what already happened.
   large, and they can come out misspelt.
 
 There is no negative prompt: say what you want.
-One continuous take per clip, unless the person asks for cuts: then read
-[cuts](references/cuts.md) first.
+One continuous take per clip, unless the person asks for cuts.
 
 ## Fast movement
 For fast body action (running, dancing, fighting) in `run_workflow`, set
 `motion_lora` 0.4: less smearing. Not in scenes or still or talking shots. If `mvmt_ltx_25_500.safetensors` is not in `loras`, install
 it with `install_package` (0.42 GB, Civitai); without a Civitai token tell the person
 and go on without it. Its author asks for credit.
+
+## Before the next call: does the request need one more part?
+
+This part is not in this text. When the request matches, your next call is the one below,
+before `run_workflow` or `plan_scene`.
+
+- More than one shot in the same clip: a cut, a dissolve, a montage, "first this, then a close-up
+  of that", the camera going back and forth between people: [cuts](references/cuts.md).
