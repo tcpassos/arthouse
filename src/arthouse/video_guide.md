@@ -9,7 +9,8 @@
    the prompt alone; use it when the person asks for a video without a picture, or
    when no image model is installed.
 2. **One prompt per clip.** Say what happens in the next few seconds: what moves,
-   how, and what the camera does. Do not describe what the image already shows.
+   how, and what the camera does. Do not describe what the image already shows, unless
+   it comes inside the clip and not at its start: then describe the scene too.
    Write it in English whatever language the user writes in, and so the `beats`,
    block prompts, `start_plan` and `style` of a scene: the models read English. Keep
    names and @Name mentions as they are.
@@ -26,7 +27,8 @@
 4. **Show the clip before going on.** When the result's `next` says to call
    `play_video`, call it: the chat shows the video with a player. Otherwise give the
    user the link or the path. Add one line on what the contact sheet shows, and wait
-   for their word before continuing.
+   for their word before continuing. An image placed inside the clip can fall between
+   the sheet's frames: not seeing it there does not mean that it is missing.
 5. **To make it longer**, run the workflow that continues a video, with a prompt for
    what happens next. Always pass the id of the newest result, never an older one:
    each result is the whole video so far.

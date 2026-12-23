@@ -1,5 +1,5 @@
 # MiniMax H3 model package: video with stereo sound (speech, effects, music) from an
-# image or a prompt, up to 15 seconds a call, between two images, in a loop or continued.
+# image or a prompt, up to 15 seconds a call, between two images, through an image at a moment inside the clip, in a loop or continued.
 #
 # The graphs are Comfy-Org's "MiniMax H3 Image to Video" template (workflow_templates,
 # video_minimax_h3_i2v.json) exported to API form, with its turbo LoRA always on
@@ -34,7 +34,7 @@
 # came out in the words asked. Not rendered with these graphs: 1 MP.
 name: h3
 title: MiniMax H3
-description: Video with stereo sound (speech, music, effects) from an image or a prompt, up to 15 seconds a call, between two images, in a loop or continued. Clean on-screen text. Its licence excludes the EU, the UK, South Korea and the US.
+description: Video with stereo sound (speech, music, effects) from an image or a prompt, up to 15 seconds a call, between two images, through an image at a moment inside the clip, in a loop or continued. Clean on-screen text. Its licence excludes the EU, the UK, South Korea and the US.
 status: tested
 
 # From a blind comparison of 5 s drafts beside wan22 and ltx25 (21/12/2026: an anime
@@ -108,6 +108,7 @@ timeline:
   fps: 24
   ops: {image: image_to_video, image_end: first_last, loop: loop, continue: extend,
         text: text_to_video}
+  image_at: image_at
   carries: last_frames
   size_param: megapixels
   size_default: 0.4
@@ -194,6 +195,32 @@ operations:
         sets:
           similar:
             slots: {"43.value": 0.5625}
+    output: {node: "20", type: video}
+  # The image as a MiniMaxH3AddGuide at one frame inside the clip and none at its ends.
+  # The text encoder does not see it, so the prompt has to describe the scene.
+  # Measured on an A40 (23/12/2026, 5 s at 0.4 MP, a square painted and a wide anime
+  # picture; two seeds at 0.5, one at 0.1 and at 0.9; 85 to 168 s): the image is at the
+  # frame asked or one after it, SSIM 0.94 to 0.97 there, with no jump around it.
+  image_at:
+    workflow: image_at.json
+    description: >-
+      A clip with sound that passes through an image at a moment inside it, not at its
+      start: what comes before and after is made from the prompt.
+    slots: {positive: "15.prompt", seed: "9.noise_seed"}
+    params:
+      image: {slot: "30.image", type: image, required: true}
+      position:
+        slot: "40.value"
+        default: 0.5
+        min: 0.1
+        max: 0.9
+        help: "Where in the clip the image appears, as a share of its length: 0.5 is the middle; 2 s into a 5 s clip is 0.4. Work it out again if `seconds` was changed."
+      seconds:
+        slot: "13.value"
+        default: 5
+        min: 5
+        max: 15
+        help: Length of the clip, 5 to 15 seconds. 24 frames a second.
     output: {node: "20", type: video}
   # first_last with the same image at both ends; the last frame (the image again) is
   # left out and the sound cut to the same length. Both ends take the image already cut

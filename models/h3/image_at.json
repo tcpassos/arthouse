@@ -1,0 +1,410 @@
+{
+  "1": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "minimax_h3_fl2va_pruned_w6a8.safetensors",
+      "weight_dtype": "default"
+    },
+    "_meta": {
+      "title": "model"
+    }
+  },
+  "2": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+      "type": "minimax",
+      "device": "default"
+    },
+    "_meta": {
+      "title": "text encoder"
+    }
+  },
+  "3": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "minimax_h3_video_vae_int8_convrot.safetensors"
+    },
+    "_meta": {
+      "title": "video vae"
+    }
+  },
+  "4": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "minimax_h3_audio_vae_fp32.safetensors"
+    },
+    "_meta": {
+      "title": "audio vae"
+    }
+  },
+  "5": {
+    "class_type": "LoraLoaderModelOnly",
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "lora_name": "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
+      "strength_model": 1.0
+    },
+    "_meta": {
+      "title": "turbo"
+    }
+  },
+  "6": {
+    "class_type": "BasicGuider",
+    "inputs": {
+      "model": [
+        "5",
+        0
+      ],
+      "conditioning": [
+        "42",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "guider"
+    }
+  },
+  "7": {
+    "class_type": "KSamplerSelect",
+    "inputs": {
+      "sampler_name": "res_multistep"
+    },
+    "_meta": {
+      "title": "sampler"
+    }
+  },
+  "8": {
+    "class_type": "BasicScheduler",
+    "inputs": {
+      "model": [
+        "5",
+        0
+      ],
+      "scheduler": "simple",
+      "steps": 8,
+      "denoise": 1.0
+    },
+    "_meta": {
+      "title": "steps"
+    }
+  },
+  "9": {
+    "class_type": "RandomNoise",
+    "inputs": {
+      "noise_seed": 42
+    },
+    "_meta": {
+      "title": "seed"
+    }
+  },
+  "10": {
+    "class_type": "SamplerCustomAdvanced",
+    "inputs": {
+      "noise": [
+        "9",
+        0
+      ],
+      "guider": [
+        "6",
+        0
+      ],
+      "sampler": [
+        "7",
+        0
+      ],
+      "sigmas": [
+        "8",
+        0
+      ],
+      "latent_image": [
+        "15",
+        1
+      ]
+    },
+    "_meta": {
+      "title": "sample"
+    }
+  },
+  "11": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "10",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "decode picture"
+    }
+  },
+  "12": {
+    "class_type": "VAEDecodeAudio",
+    "inputs": {
+      "samples": [
+        "10",
+        0
+      ],
+      "vae": [
+        "4",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "decode sound"
+    }
+  },
+  "13": {
+    "class_type": "PrimitiveInt",
+    "inputs": {
+      "value": 5
+    },
+    "_meta": {
+      "title": "seconds"
+    }
+  },
+  "14": {
+    "class_type": "ComfyMathExpression",
+    "inputs": {
+      "expression": "a * 24 + 1",
+      "values.a": [
+        "13",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "frames"
+    }
+  },
+  "15": {
+    "class_type": "MiniMaxH3ImageToVideo",
+    "inputs": {
+      "clip": [
+        "2",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ],
+      "prompt": "",
+      "width": [
+        "33",
+        1
+      ],
+      "height": [
+        "34",
+        1
+      ],
+      "length": [
+        "14",
+        1
+      ]
+    },
+    "_meta": {
+      "title": "prompt"
+    }
+  },
+  "16": {
+    "class_type": "ImageFromBatch",
+    "inputs": {
+      "image": [
+        "11",
+        0
+      ],
+      "batch_index": 0,
+      "length": [
+        "14",
+        1
+      ]
+    },
+    "_meta": {
+      "title": "the frames asked for"
+    }
+  },
+  "17": {
+    "class_type": "ComfyMathExpression",
+    "inputs": {
+      "expression": "(a * 24 + 1) / 24",
+      "values.a": [
+        "13",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "clip seconds"
+    }
+  },
+  "18": {
+    "class_type": "TrimAudioDuration",
+    "inputs": {
+      "audio": [
+        "12",
+        0
+      ],
+      "start_index": 0.0,
+      "duration": [
+        "17",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "the sound asked for"
+    }
+  },
+  "19": {
+    "class_type": "CreateVideo",
+    "inputs": {
+      "images": [
+        "16",
+        0
+      ],
+      "audio": [
+        "18",
+        0
+      ],
+      "fps": 24
+    },
+    "_meta": {
+      "title": "video"
+    }
+  },
+  "20": {
+    "class_type": "SaveVideo",
+    "inputs": {
+      "video": [
+        "19",
+        0
+      ],
+      "filename_prefix": "video/arthouse",
+      "format": "mp4",
+      "codec": "h264"
+    },
+    "_meta": {
+      "title": "Save Video"
+    }
+  },
+  "30": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "example.png"
+    },
+    "_meta": {
+      "title": "image"
+    }
+  },
+  "31": {
+    "class_type": "ResizeImageMaskNode",
+    "inputs": {
+      "resize_type": "scale total pixels",
+      "scale_method": "lanczos",
+      "input": [
+        "30",
+        0
+      ],
+      "resize_type.megapixels": 0.4
+    },
+    "_meta": {
+      "title": "picture size"
+    }
+  },
+  "32": {
+    "class_type": "GetImageSize",
+    "inputs": {
+      "image": [
+        "31",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "size"
+    }
+  },
+  "33": {
+    "class_type": "ComfyMathExpression",
+    "inputs": {
+      "expression": "a // 32 * 32",
+      "values.a": [
+        "32",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "width"
+    }
+  },
+  "34": {
+    "class_type": "ComfyMathExpression",
+    "inputs": {
+      "expression": "a // 32 * 32",
+      "values.a": [
+        "32",
+        1
+      ]
+    },
+    "_meta": {
+      "title": "height"
+    }
+  },
+  "40": {
+    "inputs": {
+      "value": 0.5
+    },
+    "class_type": "PrimitiveFloat",
+    "_meta": {
+      "title": "position (share of the clip)"
+    }
+  },
+  "41": {
+    "inputs": {
+      "expression": "round(a * b * 24)",
+      "values.a": [
+        "40",
+        0
+      ],
+      "values.b": [
+        "13",
+        0
+      ]
+    },
+    "class_type": "ComfyMathExpression",
+    "_meta": {
+      "title": "frame of the image"
+    }
+  },
+  "42": {
+    "class_type": "MiniMaxH3AddGuide",
+    "inputs": {
+      "positive": [
+        "15",
+        0
+      ],
+      "latent": [
+        "15",
+        1
+      ],
+      "vae": [
+        "3",
+        0
+      ],
+      "image": [
+        "31",
+        0
+      ],
+      "frame_idx": [
+        "41",
+        1
+      ]
+    },
+    "_meta": {
+      "title": "image"
+    }
+  }
+}

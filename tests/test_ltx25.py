@@ -1,4 +1,4 @@
-"""The ltx25 package: its five workflows, the distilled LoRA for a dev checkpoint,
+"""The ltx25 package: its workflows, the distilled LoRA for a dev checkpoint,
 and other checkpoints (GGUF, dev) chosen with use_file."""
 import json
 
@@ -38,8 +38,8 @@ def _feeds(graph, node, key):
 
 def test_the_workflows_and_their_inputs():
     pkg = _pkg()
-    assert list(pkg.workflows()) == ["image_to_video", "text_to_video", "first_last", "loop",
-                                     "extend"]
+    assert list(pkg.workflows()) == ["image_to_video", "text_to_video", "first_last",
+                                     "image_at", "loop", "extend"]
     assert list(workflow_mod.inputs_of(pkg, "text_to_video")) == [
         "prompt", "seed", "model", "megapixels", "speed_lora", "motion_lora", "aspect",
         "seconds"]
@@ -49,14 +49,15 @@ def test_the_workflows_and_their_inputs():
     assert len(pkg.guide) < 4096
 
 
-@pytest.mark.parametrize("name", ["image_to_video", "text_to_video", "first_last", "loop"])
+@pytest.mark.parametrize("name", ["image_to_video", "text_to_video", "first_last", "image_at",
+                                  "loop"])
 def test_megapixels_reaches_the_picture_size(name):
     graph = _build(name, megapixels=0.5)
     assert graph["351"]["inputs"]["resize_type.megapixels"] == 0.5
 
 
-@pytest.mark.parametrize("name", ["image_to_video", "text_to_video", "first_last", "loop",
-                                  "extend"])
+@pytest.mark.parametrize("name", ["image_to_video", "text_to_video", "first_last", "image_at",
+                                  "loop", "extend"])
 def test_the_distilled_lora_is_out_of_the_graph_until_asked_for(name):
     off = _build(name)
     assert "420" not in off and "470" not in off
@@ -228,8 +229,8 @@ async def test_choosing_a_dev_file_turns_the_distilled_lora_on_even_when_its_pag
     assert workflow_mod.inputs_of(pkg, name)["speed_lora"].default == 1.0
 
 
-@pytest.mark.parametrize("name", ["image_to_video", "text_to_video", "first_last", "loop",
-                                  "extend"])
+@pytest.mark.parametrize("name", ["image_to_video", "text_to_video", "first_last", "image_at",
+                                  "loop", "extend"])
 def test_the_motion_lora_is_on_the_first_pass_only(name):
     graph = _build(name, motion_lora=0.4)
     assert graph["470"]["inputs"] == {"model": ["384", 0], "strength_model": 0.4,
@@ -276,3 +277,26 @@ def test_missing_ltx_files_point_to_the_terms_page(monkeypatch):
     remedy = server._package_remedy(_pkg())
     assert "https://huggingface.co/Lightricks/LTX-2.5" in remedy and "HF_TOKEN" in remedy
     assert "huggingface.co" not in server._package_remedy(load_package(PROJECT_ROOT / "models" / "wan22"))
+
+
+def test_image_at_guides_one_frame_inside_the_clip_in_both_passes():
+    graph = _build("image_at", position=0.4, seconds=7)
+    guides = {k: n["inputs"] for k, n in graph.items() if n["class_type"] == "LTXVAddGuide"}
+    assert set(guides) == {"424", "427"}
+    assert all(g["image"] == ["350", 0] and g["frame_idx"] == ["431", 1] for g in guides.values())
+    assert (guides["424"]["strength"], guides["427"]["strength"]) == (0.7, 1.0)
+    # each pass reads its own guide, cropped off after it
+    assert _feeds(graph, "388", "positive") == ["424", 0]
+    assert _feeds(graph, "377", "video_latent") == ["424", 2]
+    assert _feeds(graph, "426", "positive") == ["424", 0]
+    assert _feeds(graph, "391", "positive") == ["427", 0]
+    assert _feeds(graph, "340", "video_latent") == ["427", 2]
+    assert _feeds(graph, "429", "positive") == ["427", 0]
+    assert _feeds(graph, "374", "samples") == ["429", 2]
+    where = graph["431"]["inputs"]
+    for seconds in (2, 10):
+        for position in (0.1, 0.5, 0.9):
+            frame = eval(where["expression"], {}, {"a": position, "b": seconds, "c": 24})
+            assert 0 < frame < seconds * 24
+            assert abs(frame / 24 - position * seconds) <= 0.5 / 24 + 1e-9
+    assert [graph[where[f"values.{x}"][0]]["inputs"]["value"] for x in "abc"] == [0.4, 7, 24]

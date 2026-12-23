@@ -13,7 +13,7 @@ told from still frames.
 
 ## Which way
 - **One clip** (up to the length its guide gives), also from a start image to an end
-  image or a loop: one `run_workflow` ("The loop" in the package's guide), also with
+  image, through an image at a moment inside it, or a loop: one `run_workflow` ("The loop" in the package's guide), also with
   someone from the elements. Cuts, or someone who comes back later: a scene.
 - **Longer than one clip** ("10 s of her reading"): a scene, when `get_guide` says
   the package makes scenes ("A scene of several clips" in its guide). Otherwise one

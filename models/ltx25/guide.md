@@ -7,26 +7,25 @@
   Prefer an image first when the look matters: the person sees it before the clip.
 - `ltx25.first_last`: from `image` to `end_image`, two different pictures of the
   same scene. `end` similar ends near the image (its pose and framing), not on it.
-- `ltx25.loop`: starts and ends on the same image, to play over and over. The
-  picture closes; nothing guides the sound across the seam, so it may jump. A
-  steady sound (wind) was seen to loop without one: ask for a steady sound (rain,
+- `ltx25.image_at`: `image` appears at a moment inside the clip, not at its start
+  (`position` 0.5 is the middle; 2 s of 5 s is 0.4). The model makes the rest.
+- `ltx25.loop`: starts and ends on the same image, to play over and over. Nothing
+  guides the sound across the seam, so it may jump: ask for a steady sound (rain,
   a room, a hum) or "silence" rather than speech or music.
 - `ltx25.extend`: continues a video (24 fps, one made here) from its last frames
   and returns the whole video, `add_seconds` longer (up to 30 s and 1664 px in;
-  a silent video gets sound only where it grows). Run it again for more. The
-  picture continues smoothly, but the new sound does not follow the old one: it
-  can come in louder or different, with a short pause where they meet. Warn the
-  person when the sound matters (speech that has to go on, music).
+  a silent video gets sound only where it grows). Run it again for more. The new
+  sound does not follow the old one: it can come in louder or different, after a
+  short pause. Warn the person when the sound matters (speech, music).
 
-Each makes up to 10 seconds, picture and sound together. Show the person each clip
-before going on. A result that comes back "running" is collected with
-`get_generation`, which is the usual case here. On a 48 GB card, with the
+Each makes up to 10 seconds, picture and sound together. Show each clip before
+going on. A result that comes back "running" is collected with
+`get_generation`, the usual case here. On a 48 GB card, with the
 package's own model, 5 seconds take 2 to 3 minutes and 10 seconds 3.5 to 5, the
 model's loading included; a LoRA adds about half a minute, a GGUF or dev file more.
 
-The clip keeps the first image's proportions; `megapixels` sets its size (0.9 by
-default, about 1280x720). `extend` keeps the video's size. `video.interpolate`
-keeps the sound.
+The clip keeps the image's proportions; `megapixels` sets its size (0.9 by default,
+about 1280x720); `extend` keeps the video's. `video.interpolate` keeps the sound.
 
 ## Scenes
 In a scene each block keeps its own sound, crossfaded into the next: keep each line of
@@ -34,20 +33,20 @@ speech inside one block. No "smoother" here: the clips are 24 fps already.
 
 ## The prompt
 One paragraph in plain English, in the order things happen, as a shot list would
-say it. With an image, it already shows what things look like: write what moves,
+say it. With a start image, it already shows what things look like: write what moves,
 what the camera does and what is heard. With `text_to_video`, describe the scene
 too. With `first_last`, say how the first picture becomes the second. With
+`image_at`, describe the scene, what leads to the image, then what follows. With
 `extend`, write what happens next, not what already happened.
 
 - What moves and how: "she lifts the cup and blows on it, then looks up".
 - The camera, when it matters: "push in", "handheld, following him".
 - Speech, in quotes, with who says it and how: `the man says quietly, "We should
   go."` Keep a line short: a few words a second.
-- Sounds and music: "rain on the window", "a crowd murmurs", "soft piano".
-- Say "no music" or "silence" when the person wants none: the model adds sound
-  whether asked or not.
+- Sounds and music: "rain on the window", "soft piano".
+- Say "no music" or "silence" when the person wants none: it always adds sound.
 
-There is no negative prompt: say what you want, not what to avoid.
+There is no negative prompt: say what you want.
 
 ## LoRAs
 A LoRA made for LTX 2.5 (its page names "LTXV 2.5") goes on with `loras`;

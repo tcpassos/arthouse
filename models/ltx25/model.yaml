@@ -30,7 +30,7 @@
 # the official int8. The values below are the template's.
 name: ltx25
 title: LTX 2.5
-description: Video with sound (speech, music, effects) from an image or a prompt, up to 10 seconds a call, between two images, in a loop or continued.
+description: Video with sound (speech, music, effects) from an image or a prompt, up to 10 seconds a call, between two images, through an image at a moment inside the clip, in a loop or continued.
 status: tested
 
 # From the blind comparison noted in models/h3/model.yaml.
@@ -144,6 +144,7 @@ timeline:
   fps: 24
   ops: {image: image_to_video, image_end: first_last, loop: loop, continue: extend,
         text: text_to_video}
+  image_at: image_at
   carries: last_frames
   size_param: megapixels
   size_default: 0.9
@@ -232,6 +233,34 @@ operations:
         sets:
           similar:
             slots: {"425.strength": 0.52, "428.strength": 0.52}
+    output: {node: "75", type: video}
+  # The image as a guide (LTXVAddGuide, strength 0.7 then 1.0, as in first_last) at one
+  # frame inside the clip and none at its ends: the model makes what comes before and
+  # after. A single image goes at any frame.
+  # Measured on an A40 (23/12/2026, 5 s at 0.9 MP, a square painted and a wide anime
+  # picture; two seeds at 0.5, one at 0.1 and at 0.9; 129 to 193 s): the image is at the
+  # frame asked or one before it (three before for the anime one at 0.9, whose drawing
+  # changes every 3 frames), SSIM 0.92 to 0.98 there, with no jump around it.
+  image_at:
+    workflow: image_at.json
+    description: >-
+      A clip with sound that passes through an image at a moment inside it, not at its
+      start: what comes before and after is made from the prompt.
+    slots: {positive: "364.text", seed: ["339.noise_seed", "338.noise_seed"]}
+    params:
+      image: {slot: "395.image", type: image, required: true}
+      position:
+        slot: "430.value"
+        default: 0.5
+        min: 0.1
+        max: 0.9
+        help: "Where in the clip the image appears, as a share of its length: 0.5 is the middle; 2 s into a 5 s clip is 0.4. Work it out again if `seconds` was changed."
+      seconds:
+        slot: "362.value"
+        default: 5
+        min: 2
+        max: 10
+        help: Length of the clip. 24 frames a second.
     output: {node: "75", type: video}
   # first_last with the same image at both ends; the last frame (the image again) is
   # left out and the sound cut to the same length. Nothing guides the sound; on the

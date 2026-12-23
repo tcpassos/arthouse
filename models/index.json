@@ -235,11 +235,12 @@
     {
       "name": "h3",
       "title": "MiniMax H3",
-      "description": "Video with stereo sound (speech, music, effects) from an image or a prompt, up to 15 seconds a call, between two images, in a loop or continued. Clean on-screen text. Its licence excludes the EU, the UK, South Korea and the US.",
+      "description": "Video with stereo sound (speech, music, effects) from an image or a prompt, up to 15 seconds a call, between two images, through an image at a moment inside the clip, in a loop or continued. Clean on-screen text. Its licence excludes the EU, the UK, South Korea and the US.",
       "status": "tested",
       "operations": [
         "extend",
         "first_last",
+        "image_at",
         "image_to_video",
         "loop",
         "text_to_video"
@@ -696,11 +697,12 @@
     {
       "name": "ltx25",
       "title": "LTX 2.5",
-      "description": "Video with sound (speech, music, effects) from an image or a prompt, up to 10 seconds a call, between two images, in a loop or continued.",
+      "description": "Video with sound (speech, music, effects) from an image or a prompt, up to 10 seconds a call, between two images, through an image at a moment inside the clip, in a loop or continued.",
       "status": "tested",
       "operations": [
         "extend",
         "first_last",
+        "image_at",
         "image_to_video",
         "loop",
         "text_to_video"
