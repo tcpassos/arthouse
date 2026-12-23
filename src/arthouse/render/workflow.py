@@ -12,8 +12,9 @@ import asyncio
 import json
 import logging
 import math
+import secrets
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +36,7 @@ from arthouse.render.generate import (
     load_generation,
     new_generation_id,
     random_seed,
+    replace_file,
     save_generation,
 )
 
@@ -540,8 +542,13 @@ _NO_FILE = (
 
 async def finish(client: ComfyClient, gen: Generation, generations_dir: Path, images_dir: Path,
                  *, timeout: float, poll: float = 1.0,
-                 op: Operation | None = None) -> Generation:
+                 op: Operation | None = None,
+                 tag: Callable[[Generation, dict, bytes], Awaitable[None]] | None = None,
+                 ) -> Generation:
     """Wait up to `timeout` seconds for a running workflow and collect its file.
+
+    `tag` is called with a video's generation, the file ComfyUI named and its bytes, once
+    the video is saved: to write into it what it was made with.
 
     Returns the generation still "running" when the time runs out: call again to keep
     waiting. A workflow ComfyUI no longer knows is marked as failed."""
@@ -563,7 +570,14 @@ async def finish(client: ComfyClient, gen: Generation, generations_dir: Path, im
     data = await client.download(refs[0])
     images_dir.mkdir(parents=True, exist_ok=True)
     target = images_dir / f"{gen.id}{Path(refs[0]['filename']).suffix.lower()}"
-    target.write_bytes(data)
+    # In one step: two calls may collect the same run, and one may be reading the file.
+    part = target.with_name(f".{target.name}.{secrets.token_hex(4)}.part")
+    try:
+        part.write_bytes(data)
+        if not replace_file(part, target) and not target.exists():
+            raise OSError(f"could not write {target}")
+    finally:
+        part.unlink(missing_ok=True)
     gen.images.append(str(target))
     if target.suffix in VIDEO_TYPES:
         try:
@@ -576,6 +590,11 @@ async def finish(client: ComfyClient, gen: Generation, generations_dir: Path, im
             sheet_file = images_dir / f"{gen.id}_sheet.jpg"
             sheet_file.write_bytes(sheet)
             gen.sheet = str(sheet_file)
+        if tag is not None:
+            try:
+                await tag(gen, refs[0], data)
+            except Exception:     # the video is saved: its metadata must not undo that
+                logger.exception("could not add the metadata to %s", target.name)
     else:
         try:
             with Image.open(target) as im:

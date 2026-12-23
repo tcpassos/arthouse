@@ -30,7 +30,7 @@ from arthouse import elements as elements_mod
 from arthouse import server as srv
 from arthouse.modelpkg import ModelPackage
 from arthouse.render import generate as gen_mod
-from arthouse.render import library
+from arthouse.render import library, videotag
 from arthouse.render import workflow as workflow_mod
 from arthouse.render.client import ComfyError
 from arthouse.render.generate import Generation, RenderInputError
@@ -756,6 +756,7 @@ def take_upload(name: str, data: bytes) -> dict[str, Any]:
             # One codec the workflows read, and no larger than a workflow makes.
             montage.cut(tmp, path, longest=VIDEO_UPLOAD_LONGEST)
             info, sheet = video.read(path)
+            made = videotag.parse(videotag.read(tmp))
         except (montage.MontageError, video.VideoError) as exc:
             path.unlink(missing_ok=True)
             raise images.UploadRefused(str(exc)) from exc
@@ -766,7 +767,9 @@ def take_upload(name: str, data: bytes) -> dict[str, Any]:
         gen = Generation(id=gen_id, model="", operation=srv.IMPORT, status="done", prompt_id="",
                          prompt="", seed=0, size=f"{info.width}x{info.height}", width=info.width,
                          height=info.height, images=[str(path)], fps=info.fps,
-                         duration_seconds=info.duration_seconds, sheet=str(sheet_file))
+                         duration_seconds=info.duration_seconds, sheet=str(sheet_file),
+                         made_with=made)
+        srv.tag_video(gen)
         gen_mod.save_generation(cfg.generations_dir, gen)
     else:
         if len(data) > imports.MAX_BYTES:
@@ -2072,8 +2075,10 @@ async def _start_workflow(pkg: ModelPackage, name: str, inputs: dict[str, Any]) 
     lacking = workflow_mod.missing(pkg, name, info, values)
     if lacking:
         raise _Lacking(" ".join(srv._lacking_lines(pkg, f"{pkg.name}.{name}", lacking)))
-    return await workflow_mod.start(client, pkg, name, cfg.generations_dir,
-                                    values=values, media=media, notes=notes)
+    gen = await workflow_mod.start(client, pkg, name, cfg.generations_dir,
+                                   values=values, media=media, notes=notes)
+    await srv._look_up_run(gen)
+    return gen
 
 
 def _ratio(text: str) -> float | None:
@@ -2175,7 +2180,9 @@ def _take_of(scene_id: str, bid: str, gen: Generation, sig: str | None) -> scene
         montage.cut(path, clip_path, first_frame=first)
     else:
         clip_path = path
-    clip = _register(clip_path, operation=CLIP, model=gen.model, source=gen, prompt=gen.prompt)
+    # Cut from a continuation, it shows only what this block's run made.
+    clip = _register(clip_path, operation=CLIP, model=gen.model, source=gen, prompt=gen.prompt,
+                     made_with=videotag.own(gen) if first else None)
     with scenes.lock():
         scene = scenes.load(cfg.data_dir, scene_id)
         pl = _plans(scene)
@@ -2187,9 +2194,11 @@ def _take_of(scene_id: str, bid: str, gen: Generation, sig: str | None) -> scene
 
 
 def _register(path: Path, *, operation: str, model: str, source: Generation | None = None,
-              prompt: str = "", gen_id: str | None = None) -> Generation:
+              prompt: str = "", gen_id: str | None = None,
+              made_with: dict[str, Any] | None = None) -> Generation:
     """Keep a file arthouse cut or joined as a finished generation. With `gen_id`, the
-    one registered before under it is given back."""
+    one registered before under it is given back. A video gets, in its file, what
+    `source` was made with, or `made_with` when it was joined from several."""
     cfg = _cfg()
     if gen_id is not None:
         known = _gen(gen_id)
@@ -2209,7 +2218,10 @@ def _register(path: Path, *, operation: str, model: str, source: Generation | No
     gen = Generation(id=gen_id, model=model, operation=operation, status="done", prompt_id="",
                      prompt=prompt, seed=source.seed if source else 0,
                      size=f"{extra['width']}x{extra['height']}", images=[str(path)],
-                     source_id=source.id if source else None, finished_at=time.time(), **extra)
+                     source_id=source.id if source else None, finished_at=time.time(),
+                     made_with=made_with, **extra)
+    if path.suffix.lower() in workflow_mod.VIDEO_TYPES:
+        srv.tag_video(gen)
     gen_mod.save_generation(cfg.generations_dir, gen)
     return gen
 
@@ -2313,6 +2325,7 @@ JOIN_WAIT = 30.0
 def _join(scene_id: str) -> None:
     cfg = _cfg()
     parts: list[montage.Part] = []
+    made: list[dict[str, Any] | None] = []
     key: str | None = None
     try:
         with scenes.lock():
@@ -2345,12 +2358,14 @@ def _join(scene_id: str) -> None:
                 source = _gen(b.media)
                 if source is None:
                     raise SceneError(f"the video of block {i + 1} is gone")
+                made.append(srv.made_with(source))
                 parts.append(montage.Part(Path(source.images[0]), start=b.cut_in, end=b.cut_out,
                                           drop_end=drop, toward=toward, cut_after=cut_after))
             else:
                 take = scenes.current_take(scene, b.id, p["sig"])
                 if take is None:
                     raise SceneError(f"block {i + 1} has no video")
+                made.append(srv.made_with(_gen(take.clip_id) or _gen(take.generation_id)))
                 parts.append(_take_part(take, tl.fps, drop=drop, toward=toward,
                                         cut_after=cut_after))
         size = _scene_size(parts, [b.kind == "gen" for b in scene.blocks])
@@ -2358,7 +2373,8 @@ def _join(scene_id: str) -> None:
         out = cfg.images_dir / f"{gen_id}.mp4"
         # A silent model's scene stays silent, whatever sound a dropped video has.
         montage.join(parts, out, fps=tl.fps, size=size, sound=tl.audio)
-        result = _register(out, operation=SCENE, model=scene.model, prompt=scene.title)
+        result = _register(out, operation=SCENE, model=scene.model, prompt=scene.title,
+                           made_with=videotag.merge(made))
         # Its scene, so how it looks can be found again (finishing.look_of).
         result.params[finishing.SCENE_PARAM] = scene.id
         gen_mod.save_generation(cfg.generations_dir, result)

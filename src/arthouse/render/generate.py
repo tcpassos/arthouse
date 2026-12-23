@@ -63,6 +63,9 @@ class Generation(BaseModel):
     #: Text written into the image's `parameters` chunk: the settings, and the Civitai
     #: resources the render used. None when the render's sampler is not known.
     parameters: str | None = None
+    #: For a video: what it was made with, its own run and the videos it was made from
+    #: together (see `videotag`). None when nothing of that is known.
+    made_with: dict[str, Any] | None = None
     #: The files ComfyUI saved, as /history named them ({filename, subfolder, type}),
     #: one for each of `images`.
     outputs: list[dict[str, str]] = Field(default_factory=list)
@@ -319,12 +322,14 @@ async def start_graph(client: ComfyClient, generations_dir: Path, graph: dict, *
 REPLACE_TRIES = 3
 
 
-def rewrite_output(output_dirs: Sequence[Path], ref: dict, data: bytes) -> bool:
+def rewrite_output(output_dirs: Sequence[Path], ref: dict, data: bytes, *,
+                   original: bytes | None = None) -> bool:
     """Put `data` in place of the file ComfyUI saved for `ref`, in one step.
 
     Only a file ComfyUI reported as an output, inside one of `output_dirs`, and only
     when the file there is that image: the same PNG as `data` apart from its
-    `parameters` text. A folder that only looks like ComfyUI's (Docker, WSL, another
+    `parameters` text, or, with `original` (a video as ComfyUI gave it), the very same
+    bytes. A folder that only looks like ComfyUI's (Docker, WSL, another
     ComfyUI) holds another file or none, and is left alone. A failure is logged and the
     file stays as it was. True when the file was rewritten."""
     if ref.get("type", "output") != "output" or not ref.get("filename"):
@@ -338,7 +343,8 @@ def rewrite_output(output_dirs: Sequence[Path], ref: dict, data: bytes) -> bool:
             current = target.read_bytes()
         except OSError:
             continue
-        if not pnginfo.same_image(current, data):
+        same = pnginfo.same_image(current, data) if original is None else current == original
+        if not same:
             continue
         return current == data or _replace(target, data)
     return False
@@ -350,18 +356,26 @@ def _replace(target: Path, data: bytes) -> bool:
     part = target.with_name(f".{target.name}.{secrets.token_hex(4)}.part")
     try:
         part.write_bytes(data)
-        for attempt in range(REPLACE_TRIES):
-            try:
-                os.replace(part, target)
-                return True
-            except PermissionError:
-                if attempt == REPLACE_TRIES - 1:
-                    raise
-                time.sleep(0.2)
+        return replace_file(part, target)
     except OSError as exc:
         logger.warning("could not add the metadata to %s: %s", target.name, exc)
     finally:
         part.unlink(missing_ok=True)
+    return False
+
+
+def replace_file(part: Path, target: Path) -> bool:
+    """Move `part` over `target`, trying again for a moment while another program holds
+    it. A failure is logged; False then."""
+    for attempt in range(REPLACE_TRIES):
+        try:
+            os.replace(part, target)
+            return True
+        except OSError as exc:
+            if not isinstance(exc, PermissionError) or attempt == REPLACE_TRIES - 1:
+                logger.warning("could not replace %s: %s", target.name, exc)
+                return False
+            time.sleep(0.2)
     return False
 
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import concurrent.futures
 import functools
 import importlib.metadata
 import io
@@ -69,7 +70,7 @@ from arthouse.render import areas as areas_mod
 from arthouse.render import control as control_mod
 from arthouse.render import edit as edit_mod
 from arthouse.render import generate as gen_mod
-from arthouse.render import library, pnginfo, progress, readtext, runinfo
+from arthouse.render import library, pnginfo, progress, readtext, runinfo, videotag
 from arthouse.render import workflow as workflow_mod
 from arthouse.render.client import (ComfyClient, ComfyError, ComfyExecutionFailed, ComfyLost,
                                     ComfyRejected, ComfyTimeout, ComfyUnauthorized,
@@ -779,7 +780,7 @@ async def _finish_workflow_noting(client: ComfyClient, gen: Generation, *args: A
                                   **kwargs: Any) -> Generation:
     """workflow_mod.finish, keeping a job ComfyUI went silent on as "running"."""
     try:
-        return await workflow_mod.finish(client, gen, *args, **kwargs)
+        return await workflow_mod.finish(client, gen, *args, tag=_tag_run, **kwargs)
     except ComfyUnreachable:
         return _note_silence(gen)
 
@@ -2135,6 +2136,7 @@ async def run_workflow(workflow: str | None = None,
         except BaseException:
             asking.record(cfg.data_dir, request, -verdict.seconds)
             raise
+        await _look_up_run(gen)
         if request.key.startswith("chain:new:"):
             # A new video without a message id: the chain is named by its first video.
             new, request = request, asking.Request(f"chain:{gen.id}")
@@ -3318,14 +3320,14 @@ def _output_dirs() -> tuple[Path, ...]:
     return (beside,) if beside is not None and beside.is_dir() else ()
 
 
-def _civitai_lookup(pkg: ModelPackage):
+def _civitai_lookup(*pkgs: ModelPackage):
     """(folder, file) -> the Civitai model version that file is, or None.
 
     A file `install_file` downloaded from Civitai is known from its link; a file the
     package's own config installs is known when the package names its version."""
     cfg = settings()
-    declared = {(entry.folder, name): version for entry in pkg.library.values()
-                for name, version in entry.civitai_versions.items()}
+    declared = {(entry.folder, name): version for pkg in pkgs
+                for entry in pkg.library.values() for name, version in entry.civitai_versions.items()}
     models_dir = _comfyui_models_dir() if _shares_disk() else None
 
     def lookup(folder: str, name: str) -> int | None:
@@ -3447,6 +3449,126 @@ def _retag(gen_id: str, pkg: ModelPackage) -> None:
                 gen_mod.save_generation(cfg.generations_dir, gen)
         except Exception:     # a thread of its own: nothing else would report it
             logger.exception("could not add the metadata to %s", gen_id)
+
+
+#: Lookups by hash of videos' files, by (folder, file). Apart from `_identifying`: a
+#: scene's blocks are made on another thread's event loop, and these can be waited for
+#: from any.
+_video_lookups: dict[tuple[str, str], concurrent.futures.Future] = {}
+_video_lookup_lock = threading.Lock()
+#: How many of those files are read at once.
+_video_lookup_slots = threading.Semaphore(2)
+
+
+def _in_daemon(work: Callable[..., Any], *args: Any, **kwargs: Any) -> concurrent.futures.Future:
+    """Run `work` on a thread that does not hold back the end of the process."""
+    future: concurrent.futures.Future = concurrent.futures.Future()
+
+    def run() -> None:
+        with _video_lookup_slots:
+            try:
+                future.set_result(work(*args, **kwargs))
+            except Exception as exc:     # kept in the future: nobody else would see it
+                logger.exception("a lookup on Civitai failed")
+                future.set_exception(exc)
+
+    threading.Thread(target=run, daemon=True, name="civitai-hash").start()
+    return future
+
+
+def _start_run_lookups(gen: gen_mod.Generation, *, again: bool) -> list[concurrent.futures.Future]:
+    """Start asking Civitai, by hash, about the files of a video's run that have no
+    answer, as `_identify_files` does for an image. Gives those lookups. One that ended
+    with no answer (Civitai was out of reach) is tried again only with `again`."""
+    root = _comfyui_models_dir()
+    made = videotag.own(gen)
+    if made is None or root is None or not _shares_disk():
+        return []
+    cfg = settings()
+    lookup = _civitai_lookup(*packages().values())
+    running = []
+    for entry in made["files"]:
+        key = (entry["folder"], entry["name"])
+        with _video_lookup_lock:
+            future = _video_lookups.get(key)
+            if future is None or (again and future.done()):
+                if lookup(*key) is not None or sources.is_known(cfg.data_dir, *key,
+                                                                models_dir=root):
+                    continue
+                path = _model_file(root, *key)
+                if path is None:
+                    logger.info("%s/%s is in none of ComfyUI's folders; not looked up on "
+                                "Civitai", *key)
+                    continue
+                future = _in_daemon(sources.identify, cfg.data_dir, root, *key, path=path)
+                _video_lookups[key] = future
+        running.append(future)
+    return running
+
+
+async def _look_up_run(gen: gen_mod.Generation) -> None:
+    """Start the lookups of a video that was just sent, beside its render."""
+    try:
+        await asyncio.to_thread(_start_run_lookups, gen, again=True)
+    except Exception:     # the video is being made: only its metadata is at stake
+        logger.exception("could not look up the files of %s", gen.id)
+
+
+def made_with(gen: gen_mod.Generation | None) -> dict[str, Any] | None:
+    """What a video was made with (see `videotag`): as it was recorded, else from its own
+    run and the videos it was made from."""
+    if gen is None or gen.made_with is not None:
+        return gen.made_with if gen is not None else None
+    sources_of: list[str] = []
+    pkg = packages().get(gen.model)
+    if gen.workflow and pkg is not None and gen.workflow in pkg.workflows():
+        sources_of = [gen.params[key] for key, spec in
+                      workflow_mod.inputs_of(pkg, gen.workflow).items()
+                      if spec.type == "video" and isinstance(gen.params.get(key), str)]
+    elif not gen.prompt_id and gen.source_id:     # cut from another video
+        sources_of = [gen.source_id]
+    cfg = settings()
+    return videotag.merge([*(made_with(gen_mod.load_generation(cfg.generations_dir, gen_id))
+                             for gen_id in sources_of if gen_id != gen.id),
+                           videotag.own(gen)])
+
+
+def tag_video(gen: gen_mod.Generation) -> bool:
+    """Write into `gen`'s video what it was made with, and note both on `gen` (the caller
+    saves it). True when the file was changed. Blocking: it copies the file. A failure is
+    logged: the video itself is done."""
+    try:
+        return _tag_video(gen)
+    except Exception:
+        logger.exception("could not add the metadata to %s", gen.id)
+        return False
+
+
+def _tag_video(gen: gen_mod.Generation) -> bool:
+    gen.made_with = made_with(gen)
+    text = videotag.text(gen.made_with, width=gen.width, height=gen.height,
+                         lookup=_civitai_lookup(*packages().values()))
+    path = Path(gen.images[0])
+    if text is None:
+        return False
+    if videotag.read(path) == text:
+        gen.parameters = text
+        return False
+    if not videotag.embed(path, text):
+        return False
+    gen.parameters = text
+    return True
+
+
+async def _tag_run(gen: gen_mod.Generation, ref: dict, data: bytes) -> None:
+    """Tag a video ComfyUI just made (`data`, the file it calls `ref`): arthouse's copy,
+    and ComfyUI's own file where it is within reach."""
+    def work() -> None:
+        concurrent.futures.wait(_start_run_lookups(gen, again=False), timeout=IDENTIFY_GRACE)
+        if tag_video(gen):
+            gen_mod.rewrite_output(_output_dirs(), ref, Path(gen.images[0]).read_bytes(),
+                                   original=data)
+    await asyncio.to_thread(work)
 
 
 def _tagging(pkg: ModelPackage | None) -> dict[str, Any]:

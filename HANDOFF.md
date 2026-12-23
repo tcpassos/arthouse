@@ -1375,6 +1375,13 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     `RUNPOD_VOLUME_ID`, que o Runpod só põe com um Network volume. Imagens:
     `comfyui-cloud-chat:0.21.0` e `arthouse-chat:0.21.0`; a imagem sem chat não mudou.
     Resultado: `release/0.21.0/teste-rc1/resultado.md`, nos arquivos do projeto.
+81. **Metadados do Civitai nos vídeos** (23/12/2026). O Civitai lê `parameters` de mp4 e webm
+    desde 25/09/2026, só com a tag no formato `mdta` (`use_metadata_tags`) e só com `Steps:`
+    no texto. `render/videotag.py` grava o texto copiando os fluxos, sem recodificar;
+    `Generation.made_with` guarda com que o vídeo foi feito e segue nos cortes, na cena e no
+    upscale. Os arquivos ficam por nome, não por versão, para uma versão descoberta depois
+    entrar na cena montada mais tarde. Conferido com o leitor do Civitai rodando local, com
+    os grafos do Wan, do LTX e do H3; **falta subir um vídeo de verdade**.
 
 ## 6. O que falta
 

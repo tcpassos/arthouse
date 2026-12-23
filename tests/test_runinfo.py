@@ -24,7 +24,7 @@ def test_a_render_records_its_model_its_loras_and_its_sampler():
                                    swap={"style/ink.safetensors": "arthouse-40/ink.safetensors"})
     run = runinfo.read_run(graph, {"style/ink.safetensors": "arthouse-40/ink.safetensors"})
     files = run["files"]
-    assert {"kind": "lora", "name": "style/ink.safetensors", "strength": 0.8} in files
+    assert {"kind": "lora", "folder": "loras", "name": "style/ink.safetensors", "strength": 0.8} in files
     assert not any(f["name"] == "off.safetensors" for f in files)
     assert [f["kind"] for f in files].count("model") == 1
     assert len(run["samplers"]) == 1 and run["samplers"][0]["seed"] == 42
@@ -74,7 +74,7 @@ def test_a_render_made_before_runs_were_recorded_is_rebuilt_from_its_params():
               params={"model": "anima-turbo-v1.2b.safetensors", "loras": [{"name": "ink.safetensors", "strength": 0.7}]})
     run = runinfo.run_of(old, lambda name: PKG)
     assert run["samplers"] == [{"steps": 8, "cfg": 1.0, "sampler_name": "euler", "seed": 7, "denoise": 0.6}]
-    assert {"kind": "lora", "name": "ink.safetensors", "strength": 0.7} in run["files"]
+    assert {"kind": "lora", "folder": "loras", "name": "ink.safetensors", "strength": 0.7} in run["files"]
     assert runinfo.run_of(old, lambda name: None)["files"] == []
 
 
