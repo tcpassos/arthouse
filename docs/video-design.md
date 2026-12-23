@@ -101,8 +101,8 @@ Um endereço de repositório só é dito quando está declarado em `custom_nodes
 
 ### 1.5 Skill e guia
 
-- `skills/generate-video/SKILL.md` (teto de 4,5 KB, colada no prompt de sistema do pod) diz só o que vem antes de escolher um pacote: qual caminho, ler o guia, arquivos que faltam. O resto está em `src/arthouse/video_guide.md` (teto de 10 KB), que o `get_guide` põe no guia de cada pacote que faz vídeo, sem nome de modelo: começar de uma imagem; um prompt por clipe; mostrar um clipe antes de continuar; para continuar, passar sempre o id mais recente; `running` quer dizer `get_generation`; numa recusa, enviar o que `send` traz; mudar um valor da receita por vez, e só depois de a pessoa comentar o vídeo.
-- `models/wan22/guide.md`, teto de 4 KB: como escrever movimento, tempos, e a tabela de ajuste da seção 4.5. Só pode ser escrito depois do pod.
+- `skills/generate-video/SKILL.md` (teto de 4,5 KB, colada no prompt de sistema do pod) diz só o que vem antes de escolher um pacote: qual caminho, ler o guia, arquivos que faltam. O resto está em `src/arthouse/guides/video/` (texto principal com teto de 10 KB, e partes em `references/`), que o `get_guide` põe no guia de cada pacote que faz vídeo, sem nome de modelo: começar de uma imagem; um prompt por clipe; mostrar um clipe antes de continuar; para continuar, passar sempre o id mais recente; `running` quer dizer `get_generation`; numa recusa, enviar o que `send` traz; mudar um valor da receita por vez, e só depois de a pessoa comentar o vídeo.
+- `models/wan22/guide.md`: como escrever movimento, tempos, e a tabela de ajuste da seção 4.5. Só pode ser escrito depois do pod.
 
 ## 2. Catálogo curado do Wan 2.2
 

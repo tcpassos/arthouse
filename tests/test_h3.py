@@ -42,7 +42,7 @@ def test_the_workflows_and_their_inputs():
     assert "megapixels" not in workflow_mod.inputs_of(pkg, "extend")
     assert workflow_mod.inputs_of(pkg, "extend")["video"].fps == 24
     assert pkg.timeline.fps == 24 and pkg.timeline.audio and pkg.timeline.max_seconds == 15
-    assert pkg.timeline.ops.loop == "loop" and len(pkg.guide) < 4096
+    assert pkg.timeline.ops.loop == "loop"
 
 
 @pytest.mark.parametrize("name", ["image_to_video", "text_to_video", "first_last", "image_at",
@@ -202,7 +202,7 @@ def test_the_prompt_is_in_the_models_own_fields():
     A scene's style goes in the description, not after the music."""
     from arthouse import scenes
     pkg = _pkg()
-    order = [pkg.guide.index(f) for f in ("integrated_multimodal_description: [Shot 1]",
+    order = [pkg.guide.text.index(f) for f in ("integrated_multimodal_description: [Shot 1]",
                                           "overall_soundscape: Rain", "non_diegetic_music: N/A")]
     assert order == sorted(order)
     before = pkg.timeline.words_before

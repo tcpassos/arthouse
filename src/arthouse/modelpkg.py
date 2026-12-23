@@ -1,6 +1,7 @@
 """Model packages — one folder per model under `models/`.
 
-A package is data: `model.yaml`, the workflow file(s) it names, and `guide.md`.
+A package is data: `model.yaml`, the workflow file(s) it names, and `guide.md`, with
+its parts in `references/` when it has any (see arthouse.guide_parts).
 The YAML declares how the model's ComfyUI workflow takes its inputs (slots), which
 values the caller may tune (params) and which sizes are allowed. The guide tells the
 agent how to write a prompt for this model; it is the only place that knowledge lives. Nothing here is Anima-specific;
@@ -24,11 +25,10 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, model_validator
 
 from arthouse.render import control as control_mod
+from arthouse import guide_parts
 from arthouse.render import library as library_mod
 from arthouse.render import slots
 
-#: The prompting guide every package ships, next to model.yaml.
-GUIDE_FILE = "guide.md"
 
 #: Slots every `generate` operation must declare.
 REQUIRED_SLOTS = ("positive", "seed", "width", "height")
@@ -437,6 +437,10 @@ class LibraryEntry(BaseModel):
     block_maps: list[BlockMap] = Field(default_factory=list)
     #: For a model that comes in two forms only a file's name tells apart.
     forms: Forms | None = None
+    #: The part of the guide (`references/<guide>.md`) about files of this kind. It goes
+    #: out with the result of `install_file` and `use_file`, and of `list_library` for a
+    #: LoRA kind, so the chat has it without asking.
+    guide: str | None = None
 
     @model_validator(mode="after")
     def _folder_is_one_segment(self) -> LibraryEntry:
@@ -794,6 +798,10 @@ class ModelPackage(BaseModel):
     #: Each applies to the workflows where its slot is found. The params of `generate`
     #: stay under that operation.
     params: dict[str, ParamSpec] = Field(default_factory=dict)
+    #: For a model that reads a prompt in named fields (h3): the fields its `prompt` must
+    #: have. `run_workflow` refuses one without them, before it costs a render, and sends
+    #: the chat back to the guide. What a person writes in the scene editor is not checked.
+    prompt_fields: list[Annotated[str, Field(min_length=1)]] = Field(default_factory=list)
     requirements: Requirements | None = None
     #: The base models this package's files are made for, as their pages name them.
     base_models: BaseModels = Field(default_factory=BaseModels)
@@ -843,7 +851,7 @@ class ModelPackage(BaseModel):
     variant: str | None = Field(default=None, exclude=True)
     #: "single" on a copy whose workflows are their single-file forms (`single_form`).
     form: str = Field(default="pair", exclude=True)
-    guide: str = Field(default="", exclude=True)
+    guide: guide_parts.Guide = Field(default_factory=guide_parts.Guide, exclude=True)
     graphs: dict[str, dict] = Field(default_factory=dict, exclude=True)
     ui_workflows: dict[str, dict] = Field(default_factory=dict, exclude=True)
 
@@ -1353,10 +1361,13 @@ def load_package(root: Path) -> ModelPackage:
     except ValueError as exc:
         raise PackageError(f"{manifest}: {exc}") from None
     pkg.root = root
-    guide_path = root / GUIDE_FILE
-    pkg.guide = guide_path.read_text(encoding="utf-8").strip() if guide_path.is_file() else ""
-    if not pkg.guide:
-        raise PackageError(f"{pkg.name}: {GUIDE_FILE} is missing or empty in {root}")
+    try:
+        pkg.guide = guide_parts.load(root, sent=[e.guide for e in pkg.library.values() if e.guide])
+    except guide_parts.GuideError as exc:
+        raise PackageError(f"{pkg.name}: {exc}") from None
+    if pkg.prompt_fields and not any("positive" in op.slots for op in pkg.workflows().values()):
+        raise PackageError(f"{pkg.name}: prompt_fields is for a package with a workflow that "
+                           "takes a `prompt`")
     if pkg.requirements and pkg.requirements.comfyforge_config:
         what = f"comfyforge config for {pkg.name}"
         _check_custom_nodes(pkg, _read_json(root / pkg.requirements.comfyforge_config, what), what)

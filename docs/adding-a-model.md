@@ -17,6 +17,7 @@ models/<name>/
   model.yaml       what the model is, where values enter the workflow, what it can do
   generate.json    the workflow, exported from ComfyUI with "Export (API)"
   guide.md         how to write a prompt for this model
+  references/      parts of the guide, read only when needed (optional)
   comfyforge.json  the model files and custom nodes a machine must install
 ```
 
@@ -24,6 +25,37 @@ models/<name>/
 reads it through `get_guide` before it writes a prompt, so write it for that reader:
 the format that works, worked examples, and what each capability does well and badly
 with this model (see "Write down what was measured" below).
+
+### Parts of the guide
+
+Everything in `guide.md` is in the chat's context from the first prompt on, and a local
+model has little of it. What only some requests need goes in a file of its own,
+`references/<part>.md`, linked from the guide where the need shows:
+
+```markdown
+- [speech](references/speech.md): a voice off screen, two people talking, a line that
+  crosses a cut.
+```
+
+The chat gets that link as the call that returns the part,
+`get_guide(package="mymodel", topic="speech")`. Say after the link which requests need it,
+in the words a person would use: this is all the chat has to decide by.
+
+- **Stays in `guide.md`:** the prompt's form, and anything whose absence gives a broken
+  result or a refusal. A weak model sometimes skips a part.
+- **Goes in a part:** what makes a result better in some requests. If it is skipped, the
+  result is weaker and still valid.
+- **About LoRAs or other checkpoints:** name the part in `model.yaml` instead of linking
+  it, `guide: <part>` under that kind of `library`. arthouse sends it with the result of
+  `install_file` and `use_file`, and of `list_library` for LoRAs.
+- For a package that makes video, `src/arthouse/guides/video` is a guide of the same shape
+  that every such package shares. When both have a part of one name, the chat gets the
+  shared one first, then the package's, which holds where they differ.
+
+A link to no file, and a file nothing names, stop the package from loading.
+
+When the model reads its prompt in named fields, list them in `prompt_fields`:
+`run_workflow` then refuses a prompt without them, before it costs a render.
 
 ## The smallest package
 

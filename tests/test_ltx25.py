@@ -46,7 +46,6 @@ def test_the_workflows_and_their_inputs():
     # extend keeps the video's size: megapixels is not one of its inputs
     assert "megapixels" not in workflow_mod.inputs_of(pkg, "extend")
     assert workflow_mod.inputs_of(pkg, "extend")["video"].fps == 24
-    assert len(pkg.guide) < 4096
 
 
 @pytest.mark.parametrize("name", ["image_to_video", "text_to_video", "first_last", "image_at",

@@ -18,16 +18,16 @@ no added tags and no rewriting.
 
 ## 1. Read the model guide
 
-Call `get_guide` once per conversation, before writing any prompt. It returns the
-prompt format for the image model and the sizes and params `render` accepts.
+Call `get_guide` before writing any prompt, and again when its text is gone from the
+chat. It gives the model's prompt format, and the sizes and params of `render`. When it
+names a part for what the user asks, read that too.
 
 When more than one image model is installed, `get_guide` returns the list of them
-instead, with the order to choose by: follow it. Call `get_guide` again with `package`
+instead, with the order to choose by. Call `get_guide` again with `package`
 set to it, and pass the same `package` to `render` and to every other arthouse tool for
-that image. Say which model you used. Each model has its own
-guide: when a later request suits another model, read that model's guide first.
-Everything about tags, prompt structure and negative prompts comes from that guide,
-never from memory of other models.
+that image. Say which model you used. When a
+later request suits another model, read its guide first. Everything about tags, prompt
+structure and negative prompts comes from it, never from memory.
 
 ## 2. Decide whether to ask
 
@@ -208,8 +208,8 @@ you actually see before you decide it matches.
   put it in the reply as a markdown image (`![](image_url)`); else give the image path.
   An image shown on a page is not also put in the reply. Add in one line what you
   would try next if they want a variation.
-- **Something is off:** fix it before showing, at most two extra renders. Use the
-  guide's troubleshooting table, change one thing, and pass the same `seed` so the
+- **Something is off:** fix it before showing, at most two extra renders. Read
+  what the guide says of images gone wrong, change one thing, and pass the same `seed` so the
   composition holds. After two tries, show the best one and say plainly what is still
   wrong.
 
