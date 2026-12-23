@@ -1,4 +1,4 @@
-"""The h3 package (MiniMax H3): its five workflows, the clip cut to the seconds asked
+"""The h3 package (MiniMax H3): its workflows, the clip cut to the seconds asked
 for, the files it installs, and extend's guide by the video's last frames and sound."""
 import json
 import re
@@ -34,8 +34,8 @@ def _graph(name):
 
 def test_the_workflows_and_their_inputs():
     pkg = _pkg()
-    assert list(pkg.workflows()) == ["image_to_video", "text_to_video", "first_last", "loop",
-                                     "extend"]
+    assert list(pkg.workflows()) == ["image_to_video", "text_to_video", "first_last",
+                                     "image_at", "loop", "extend"]
     assert list(workflow_mod.inputs_of(pkg, "text_to_video")) == [
         "prompt", "seed", "model", "megapixels", "aspect", "seconds"]
     assert "megapixels" not in workflow_mod.inputs_of(pkg, "extend")
@@ -44,13 +44,14 @@ def test_the_workflows_and_their_inputs():
     assert pkg.timeline.ops.loop == "loop" and len(pkg.guide) < 4096
 
 
-@pytest.mark.parametrize("name", ["image_to_video", "text_to_video", "first_last", "loop"])
+@pytest.mark.parametrize("name", ["image_to_video", "text_to_video", "first_last", "image_at",
+                                  "loop"])
 def test_megapixels_reaches_the_picture_size(name):
     graph = _build(name, megapixels=1.0)
     assert graph["31"]["inputs"]["resize_type.megapixels"] == 1.0
 
 
-ALL = ["image_to_video", "text_to_video", "first_last", "loop", "extend"]
+ALL = ["image_to_video", "text_to_video", "first_last", "image_at", "loop", "extend"]
 
 
 @pytest.mark.parametrize("name", ALL)
@@ -78,7 +79,7 @@ def _frames(expr, a):
     return eval(expr, {}, {"a": a})  # noqa: S307 - the package's own fixed expressions
 
 
-@pytest.mark.parametrize("name", ["image_to_video", "text_to_video", "first_last"])
+@pytest.mark.parametrize("name", ["image_to_video", "text_to_video", "first_last", "image_at"])
 def test_the_clip_is_cut_to_the_seconds_asked_for(name):
     graph = _graph(name)
     frames = graph["14"]["inputs"]["expression"]
@@ -209,3 +210,30 @@ def test_a_scene_block_with_one_picture_at_both_ends_is_the_loop():
         {"id": "b", "kind": "gen", "start": "i1", "end": "i2", "prompt": "x", "seconds": 5,
          "joined": False}]})
     assert [p["op"] for p in scenes.plans(scene, _pkg())] == ["loop", "first_last"]
+
+
+def test_image_at_guides_one_frame_inside_the_clip_and_no_other():
+    graph = _build("image_at", position=0.4, seconds=7)
+    assert "first_frame" not in graph["15"]["inputs"] and "last_frame" not in graph["15"]["inputs"]
+    guides = [n for n in graph.values() if n["class_type"] == "MiniMaxH3AddGuide"]
+    assert len(guides) == 1 and guides[0]["inputs"]["image"] == ["31", 0]
+    assert guides[0]["inputs"]["frame_idx"] == ["41", 1]
+    assert graph["6"]["inputs"]["conditioning"] == ["42", 0]
+    where = graph["41"]["inputs"]
+    assert where["values.a"] == ["40", 0] and where["values.b"] == ["13", 0]
+    assert graph["40"]["inputs"]["value"] == 0.4 and graph["13"]["inputs"]["value"] == 7
+    _check_the_frame_is_inside(where["expression"], 5, 15)
+
+
+def _check_the_frame_is_inside(expression, shortest, longest):
+    for seconds in (shortest, longest):
+        for position in (0.1, 0.5, 0.9):
+            frame = eval(expression, {}, {"a": position, "b": seconds})
+            assert 0 < frame < seconds * 24
+            assert abs(frame / 24 - position * seconds) <= 0.5 / 24 + 1e-9
+
+
+@pytest.mark.parametrize("package", ["h3", "ltx25"])
+def test_image_at_takes_a_position_inside_the_clip(package):
+    spec = workflow_mod.inputs_of(load_package(DIR.parent / package), "image_at")["position"]
+    assert (spec.default, spec.min, spec.max) == (0.5, 0.1, 0.9)

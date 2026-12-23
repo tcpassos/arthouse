@@ -673,10 +673,11 @@ class Timeline(BaseModel):
     size_param: str | None = None
     size_default: int | float | None = None
     size_allowed: list[int | float] = Field(default_factory=list)
-    #: Whether the clips have sound, and whether one generation takes several images
-    #: at frames along it (the whole of a continuous shot in one pass; not used yet).
+    #: Whether the clips have sound.
     audio: bool = False
-    multi_keyframe: bool = False
+    #: The workflow that shows an image at a moment inside the clip, not at its start.
+    #: Run with `run_workflow`: no block of a scene uses it.
+    image_at: str | None = None
     #: The pace (the operations' `motion` value) a new scene gets when none is given.
     motion_default: str | None = None
     #: The longest block an operation makes in a scene, where it is less than what

@@ -173,8 +173,8 @@ is a light image that talks to such a pod and to an LLM you choose.
 | `anima` | Anima | Generate anime-style images from Danbooru tags, with LoRAs | tested | 8 GB |
 | `krea2` | Krea 2 | Generate photos, illustrations and designs from a plain description, with text in the image and style LoRAs | tested | 16 GB (8 GB with `krea2_turbo_nvfp4.safetensors`, measured on an RTX 3070) |
 | `wan22` | Wan 2.2 | Video from an image, in clips of up to 5 seconds that can be continued clip by clip | tested | 8 GB, with 32 GB of RAM (5 s at 480 on an RTX 3070: under 5 min in the fast rhythm, about 17 in the natural one) |
-| `ltx25` | LTX 2.5 | Video with sound (speech, music, effects) from an image or a prompt, up to 10 seconds a call; between two images, in a loop, or continued | tested | 8 GB, with 32 GB of RAM (5 s in about 2 min on an RTX 3070; it uses up to 24 GB when it can) |
-| `h3` | MiniMax H3 | Video with stereo sound (speech, music, effects) from an image or a prompt, 5 to 15 seconds a call; between two images, in a loop, or continued. Its licence excludes the EU, the UK, South Korea and the US: read it first (in `model.yaml`) | tested | 8 GB, with 32 GB of RAM (5 s at the draft size in under 4 min on an RTX 3070) |
+| `ltx25` | LTX 2.5 | Video with sound (speech, music, effects) from an image or a prompt, up to 10 seconds a call; between two images, through an image at a moment inside the clip, in a loop, or continued | tested | 8 GB, with 32 GB of RAM (5 s in about 2 min on an RTX 3070; it uses up to 24 GB when it can) |
+| `h3` | MiniMax H3 | Video with stereo sound (speech, music, effects) from an image or a prompt, 5 to 15 seconds a call; between two images, through an image at a moment inside the clip, in a loop, or continued. Its licence excludes the EU, the UK, South Korea and the US: read it first (in `model.yaml`) | tested | 8 GB, with 32 GB of RAM (5 s at the draft size in under 4 min on an RTX 3070) |
 
 ### Extras
 
@@ -230,6 +230,7 @@ package gains an operation, a control or a param, update the table.
 | Text to video | — | ✓ | ✓ | |
 | Image to video | ✓ | ✓ | ✓ | |
 | Between two images | ✓ | ✓ | ✓ | |
+| Through an image at a moment inside the clip | — | ✓ | ✓ | |
 | Loop | ✓ | ✓ | ✓ | |
 | Extend | ✓ | ✓ | ✓ | |
 | Extend without drift (SVI) | ✓ | — | — | |
@@ -518,7 +519,7 @@ package is used. With more than one, `get_guide` lists them, and the agent passe
 `package` to `get_guide`, `render` and the other tools, choosing by what the user asked
 for. An image package says what it is good at, weak at and which characters it knows by
 name (`choose` in `model.yaml`); a video package's line gives its facts (sound, longest
-call, a loop or a clip between two images, how long a draft takes). `get_guide` adds the
+call, a loop, a clip between two images or through one, how long a draft takes). `get_guide` adds the
 order to choose by, so the rule lives in the server and not in the skills. With no
 package installed, `check_environment` lists the files each package needs. Naming a
 `package` also works before a ComfyUI exists, to read what a machine needs. A package

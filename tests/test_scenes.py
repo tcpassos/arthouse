@@ -129,6 +129,7 @@ def test_every_package_with_a_timeline_names_its_own_workflows():
         for name in (ops.image, ops.image_end, ops.loop, ops.continue_, ops.text,
                      ops.continue_fallback):
             assert name is None or name in pkg.workflows(), (pkg.name, name)
+        assert pkg.timeline.image_at in {None, *pkg.workflows()}, pkg.name
         md = pkg.timeline.motion_default
         assert md is None or md in scenes.motions(pkg), (pkg.name, md)
 

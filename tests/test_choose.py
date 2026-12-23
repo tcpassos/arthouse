@@ -85,6 +85,7 @@ async def test_two_video_models_get_their_facts_and_the_order_to_choose_by(monke
     monkeypatch.setattr(srv, "_workflow_states", _no_states)
     text = "\n".join(await srv._video_lines())
     assert "Choose the video model by the first of these that decides:" in text
+    assert "one through an image longer than its longest call" in text
     lines = text.splitlines()
     for name, pkg in srv.packages().items():
         if not pkg.workflows():  # an image model: not in the video part
@@ -97,6 +98,7 @@ async def test_two_video_models_get_their_facts_and_the_order_to_choose_by(monke
         assert ("Sound: always" if tl.audio else "Sound: none.") in line
         assert f"Up to {srv._number(tl.max_seconds)} s a call" in line
         assert ("Also from a prompt alone." in line) == bool(tl.ops.text)
+        assert ("No image at a moment inside the clip here." in line) == (tl.image_at is None)
         if tl.draft_minutes is not None:
             assert f"about {srv._number(tl.draft_minutes)} min" in line
 
@@ -119,13 +121,14 @@ async def test_a_video_model_that_cannot_run_is_not_one_to_choose(monkeypatch):
 @pytest.mark.asyncio
 async def test_what_is_not_ready_is_not_offered(monkeypatch):
     async def states():
-        return {f"{n}.{w}": (["missing"] if w in ("text_to_video", "loop") else [])
+        return {f"{n}.{w}": (["missing"] if w in ("text_to_video", "loop", "image_at") else [])
                 for n, p in srv.packages().items() for w in p.workflows()}
     monkeypatch.setattr(srv, "_workflow_states", states)
     monkeypatch.setattr(srv, "_lacks_package_files", lambda pkg, missing: False)
     text = "\n".join(await srv._video_lines())
     ltx = next(x for x in text.splitlines() if x.startswith("- `ltx25`"))
     assert "Also from a prompt alone." not in ltx and "No loop here." in ltx
+    assert "No image at a moment inside the clip here." in ltx
 
 
 def test_the_video_skill_stays_small():

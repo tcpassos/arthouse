@@ -7,9 +7,11 @@
   Prefer an image first when the look matters: the person sees it before the clip.
 - `h3.first_last`: from `image` to `end_image`, two pictures of the same
   scene. `end` similar ends near the image (its framing and place, a pose of its own), not on it.
+- `h3.image_at`: `image` appears at a moment inside the clip, not at its start
+  (`position` 0.5 is the middle; 2 s of 5 s is 0.4). The model makes the rest.
 - `h3.loop`: starts and ends on the same image, to play over and over. Describe a
-  movement that comes back to where it began. Nothing guides the sound across the
-  seam: ask for a steady one (rain, a hum) or "silence", not speech or music.
+  movement that comes back to where it began, with a steady sound (rain, a hum) or
+  "silence", not speech or music: nothing guides it across the seam.
 - `h3.extend`: continues a video (24 fps, one made here) from its last 22 frames and
   their sound, and returns the whole video, `add_seconds` longer (up to 30 s and
   1344 px in). Run it again for more. Faces lose detail first over many runs.
@@ -31,10 +33,12 @@ least 5 seconds (4 when it continues the one before).
 
 ## The prompt
 One paragraph in plain English, scene first, then what happens in order, with the
-sound in the same paragraph. With an image, it already shows what things look like:
+sound in the same paragraph. With an image at the start, it already shows what things look like:
 write what moves, what the camera does and what is heard. With `text_to_video`,
 describe the scene too. With `first_last`, say how the first picture becomes the
-second. With `extend`, write what happens next, not what already happened.
+second. With `image_at`, describe the scene, what leads to the image, then what
+follows. With `extend`, write what happens next, not what already
+happened.
 
 - What moves and how: "she lifts the cup and blows on it, then looks up".
 - The camera, when it matters: "slow push-in", "static camera", "low-angle".
@@ -46,7 +50,7 @@ second. With `extend`, write what happens next, not what already happened.
 - Text on screen, in quotes, comes out legible: `a neon sign reads "OPEN LATE"`.
 - Say "no music" or "silence" when the person wants none.
 
-There is no negative prompt: say what you want, not what to avoid.
+There is no negative prompt: say what you want.
 
 ## LoRAs
 A LoRA made for MiniMax H3 (fl2va, the "pruned" file when there are two) goes on with

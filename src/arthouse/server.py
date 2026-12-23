@@ -1018,8 +1018,9 @@ VIDEO_CHOICE = [
      "at none, none can continue it: say so, and go on from its last frame as a new "
      "clip."),
     ("3. What the request needs, leaving out each model whose line says it cannot do it: "
-     "sound, speech or music; no picture to start from; a loop; a clip shorter than its "
-     "shortest, or a loop or a clip between two images longer than its longest call; a "
+     "sound, speech or music; no picture to start from; an image at a moment inside "
+     "the clip, not at its start; a loop; a clip shorter than its shortest, or a loop, "
+     "a clip between two images or one through an image longer than its longest call; a "
      "LoRA made for another model. One left: use it. A longer shot alone is not one of "
      "these: a scene joins several calls. A model that always makes sound is not ruled "
      "out by a silent request: its prompt then says \"silence\"."),
@@ -1050,6 +1051,8 @@ def _video_facts(pkg: ModelPackage, ready: list[str]) -> str:
         facts.append("No loop here.")
     if tl.ops.image_end not in can:
         facts.append("No clip between two images here.")
+    if tl.image_at not in can:
+        facts.append("No image at a moment inside the clip here.")
     if tl.draft_minutes is not None and tl.ops.image in can:
         facts.append(f"A draft clip of {_number(tl.max_seconds)} s from an image: about "
                      f"{_number(tl.draft_minutes)} min.")
