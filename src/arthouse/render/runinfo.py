@@ -18,9 +18,9 @@ if TYPE_CHECKING:  # generate records a run with `read_run`
     from arthouse.modelpkg import ModelPackage
     from arthouse.render.generate import Generation
 
-#: The inputs that name a model file, by what the file is.
-_FILE_INPUTS = {"unet_name": "model", "ckpt_name": "model", "lora_name": "lora",
-                "control_net_name": "control"}
+#: The inputs that name a model file: what the file is, and ComfyUI's folder for it.
+_FILE_INPUTS = {"unet_name": ("model", "diffusion_models"), "ckpt_name": ("model", "checkpoints"),
+                "lora_name": ("lora", "loras"), "control_net_name": ("control", "controlnet")}
 #: The inputs of a LoRA loader that hold its weight, first found first.
 _LORA_WEIGHTS = ("strength_model", "strength")
 _SAMPLER_INPUTS = ("steps", "cfg", "sampler_name", "scheduler", "denoise", "start_at_step",
@@ -105,11 +105,12 @@ def read_run(graph: dict, swap: Mapping[str, str] | None = None) -> dict[str, An
         inputs = node.get("inputs") if isinstance(node, dict) else None
         if not isinstance(inputs, dict):
             continue
-        for key, kind in _FILE_INPUTS.items():
+        for key, (kind, folder) in _FILE_INPUTS.items():
             name = _value(graph, inputs.get(key))
             if not isinstance(name, str) or not name:
                 continue
-            entry: dict[str, Any] = {"kind": kind, "name": originals.get(name, name)}
+            entry: dict[str, Any] = {"kind": kind, "folder": folder,
+                                     "name": originals.get(name, name)}
             if kind == "lora":
                 weight = next((w for w in (_scalar(_value(graph, inputs.get(k))) for k in _LORA_WEIGHTS)
                                if isinstance(w, (int, float))), None)
@@ -161,8 +162,9 @@ def run_of(gen: Generation, package: Callable[[str], ModelPackage | None]) -> di
     files: list[dict[str, Any]] = []
     pkg = package(gen.model) if gen.model else None
     if pkg is not None:
-        for _, item, is_lora in pnginfo.files(pkg, gen.params or {}):
-            entry: dict[str, Any] = {"kind": "lora" if is_lora else "model", "name": item["name"]}
+        for folder, item, is_lora in pnginfo.files(pkg, gen.params or {}):
+            entry: dict[str, Any] = {"kind": "lora" if is_lora else "model", "folder": folder,
+                                     "name": item["name"]}
             if is_lora and isinstance(item.get("strength"), (int, float)):
                 entry["strength"] = item["strength"]
             files.append(entry)

@@ -326,7 +326,7 @@ All through environment variables.
 | `ARTHOUSE_SIGNING_KEY` | empty | Secret the image URLs are signed with. Unset, the token signs them. Set it to the old token to change the token without breaking the links already handed out |
 | `ARTHOUSE_COMFYUI_MODELS_DIR` | empty | ComfyUI's `models` folder, when arthouse runs on the same disk (e.g. `/workspace/models`). Turns on `install_file`, `install_package` and `install_node`, and lets arthouse identify the files there on Civitai by their hash. Unset, and with ComfyUI at a local address, arthouse asks that ComfyUI where its folders are (`/internal/folder_paths`) and uses them when the files it lists are on this disk; otherwise installing is not available |
 | `ARTHOUSE_PAGES` | empty | `on` or `off` forces arthouse's pages (comparison, gallery, player, canvas, scene editor) for every client of this process; `on` also trusts that they appear, so results leave out the way in words. Empty: pages when the client says it shows them (MCP Apps); until a page of that kind has run on the connection, each result also says what to do in words if no page appears |
-| `ARTHOUSE_COMFYUI_OUTPUT_DIR` | empty | ComfyUI's `output` folder, when arthouse runs on the same disk (e.g. `/workspace/output`). The image ComfyUI saved there gets the same Civitai metadata as arthouse's copy. Unset, and with ComfyUI at a local address, arthouse uses the folder ComfyUI's command line names, or `output` beside its `models`. Either way a file there is only rewritten when it is the same image arthouse received |
+| `ARTHOUSE_COMFYUI_OUTPUT_DIR` | empty | ComfyUI's `output` folder, when arthouse runs on the same disk (e.g. `/workspace/output`). The image ComfyUI saved there gets the same Civitai metadata as arthouse's copy, and so does a video. Unset, and with ComfyUI at a local address, arthouse uses the folder ComfyUI's command line names, or `output` beside its `models`. Either way a file there is only rewritten when it is the same file arthouse received |
 | `ARTHOUSE_SCRATCH_DIR` | empty | A folder on a local disk for downloads into an object store (a Runpod Global volume): each file is put together there and copied over in one pass, so it needs room for the largest file. Unset, a download is written beside its destination. The chat image sets it when its models are on a Global volume |
 | `ARTHOUSE_INSTALL_MAX_MB` | `8192` | Largest file `install_file` downloads, where the package sets no limit of its own for the kind |
 | `ARTHOUSE_COMFYUI_RESTART` | empty | Command that restarts ComfyUI, run after a custom node is installed and ComfyUI is idle. Unset, arthouse asks ComfyUI-Manager when ComfyUI has it, and otherwise tells the person to restart ComfyUI |
@@ -577,7 +577,14 @@ library:
 
 Upload such an image to Civitai and it shows the model and the LoRAs as linked
 resources. The graph stays in the image, so it still opens in ComfyUI. An image with no
-known file is left as ComfyUI saved it.
+known file still carries its prompt and settings.
+
+A video gets the same text, in the mp4's `parameters` tag, without being encoded again.
+A video made from others (continued, cut, joined into a scene, made larger or smoother)
+names what those were made with: the prompts, models and LoRAs of all of them, and the
+settings of the first. The upscaler and the interpolation model are not named. An
+uploaded video keeps the text it came with. Civitai checks the prompt on upload, as it
+does for an image, so one refused prompt of a scene holds back the whole video.
 
 ## Tags: the mcp-danbooru server
 

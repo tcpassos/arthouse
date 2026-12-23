@@ -75,9 +75,14 @@ def model_name(pkg: ModelPackage, params: dict[str, Any]) -> str | None:
     which would end the field, becomes a space."""
     for _, item, is_lora in files(pkg, params):
         if not is_lora:
-            stem = PurePath(item["name"].replace("\\", "/")).stem
-            return " ".join(stem.replace(",", " ").split()) or None
+            return file_title(item["name"])
     return None
+
+
+def file_title(name: str) -> str | None:
+    """A model file's name as a `Model` field takes it (see `model_name`)."""
+    stem = PurePath(name.replace("\\", "/")).stem
+    return " ".join(stem.replace(",", " ").split()) or None
 
 
 def parameters_text(pkg: ModelPackage, sampler: dict[str, Any] | None, *, prompt: str,
@@ -86,16 +91,27 @@ def parameters_text(pkg: ModelPackage, sampler: dict[str, Any] | None, *, prompt
     """The `parameters` text for one render, or None when its sampler is not known."""
     if not sampler or not {"steps", "cfg", "sampler_name"} <= sampler.keys():
         return None
+    return compose(prompt, negative_prompt, sampler, seed=seed, width=width, height=height,
+                   model=model_name(pkg, params), resources=resources(pkg, params, lookup))
+
+
+def compose(prompt: str, negative_prompt: str | None, sampler: dict[str, Any], *,
+            seed: int | None, width: int, height: int, model: str | None,
+            resources: list[dict]) -> str:
+    """The text itself, for an image or a video. `sampler` has steps and a sampler name;
+    its scheduler and cfg, and `seed`, are left out when they are not known."""
     details = [f"Steps: {sampler['steps']}", f"Sampler: {sampler['sampler_name']}"]
     if sampler.get("scheduler"):
         details.append(f"Schedule type: {sampler['scheduler']}")
-    details += [f"CFG scale: {sampler['cfg']}", f"Seed: {seed}", f"Size: {width}x{height}"]
-    model = model_name(pkg, params)
+    if sampler.get("cfg") is not None:
+        details.append(f"CFG scale: {sampler['cfg']}")
+    if seed is not None:
+        details.append(f"Seed: {seed}")
+    details.append(f"Size: {width}x{height}")
     if model:
         details.append(f"Model: {model}")
-    used = resources(pkg, params, lookup)
-    if used:
-        details.append("Civitai resources: " + json.dumps(used, separators=(",", ":")))
+    if resources:
+        details.append("Civitai resources: " + json.dumps(resources, separators=(",", ":")))
     lines = [prompt.strip()]
     if negative_prompt and negative_prompt.strip():
         lines.append(f"Negative prompt: {negative_prompt.strip()}")
