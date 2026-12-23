@@ -573,6 +573,9 @@ class Requirements(BaseModel):
     comfyforge plugin, through models/index.json), so it never has to guess sizes."""
     model_config = ConfigDict(extra="forbid")
     min_vram_gb: int = Field(gt=0)
+    #: System RAM it was measured to need at `min_vram_gb`, where ComfyUI keeps in RAM
+    #: what the card has no room for. Leave it out when RAM is not what limits it.
+    min_ram_gb: int | None = Field(gt=0, default=None)
     container_disk_gb: int = Field(gt=0)
     volume_gb: int = Field(gt=0)
     #: A comfyforge config, next to model.yaml, listing the custom nodes and model
@@ -584,6 +587,7 @@ class RequirementsOverride(BaseModel):
     """The requirements a variant changes. What it leaves out is the package's."""
     model_config = ConfigDict(extra="forbid")
     min_vram_gb: int | None = Field(gt=0, default=None)
+    min_ram_gb: int | None = Field(gt=0, default=None)
     container_disk_gb: int | None = Field(gt=0, default=None)
     volume_gb: int | None = Field(gt=0, default=None)
     comfyforge_config: str | None = None

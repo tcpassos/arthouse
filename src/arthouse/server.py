@@ -2490,7 +2490,7 @@ def _describe_variant(report: dict[str, Any], pkg: ModelPackage, source: str | N
         report["variants"] = list(pkg.variants)
     if pkg.requirements is not None:
         # What a machine needs to run this model, for whoever provisions one.
-        needs = pkg.requirements.model_dump(exclude={"comfyforge_config"})
+        needs = pkg.requirements.model_dump(exclude={"comfyforge_config"}, exclude_none=True)
         if pkg.requirements.comfyforge_config:
             needs["comfyforge_config"] = str(pkg.root / pkg.requirements.comfyforge_config)
         report["requirements"] = needs

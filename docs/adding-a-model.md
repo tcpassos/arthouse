@@ -43,6 +43,7 @@ choose:                       # how the chat picks it among several (a video mod
 
 requirements:                 # what a machine needs; read by whoever provisions one
   min_vram_gb: 16
+  # min_ram_gb: 32            # system RAM, when a card that small keeps part of the model there
   container_disk_gb: 30
   volume_gb: 40
   comfyforge_config: comfyforge.json

@@ -56,6 +56,7 @@ base_models:
 # 10. The other operations, 15 seconds and 1 MP are measured on a 48 GB card only.
 requirements:
   min_vram_gb: 8
+  min_ram_gb: 32
   container_disk_gb: 20
   volume_gb: 60
   comfyforge_config: comfyforge.json
