@@ -5053,7 +5053,8 @@ def play_video(generation_id: str, ctx: Context | None = None) -> CallToolResult
     config = mcp_media.video_config(
         url, title=_workflow_title(gen), subtitle=f"seed {gen.seed}, {gen.id}", chips=chips,
         fps=gen.fps or None, width=shape[0], height=shape[1],
-        audio=video.has_audio(Path(gen.images[0])), filename=Path(gen.images[0]).name,
+        audio=video.has_audio(Path(gen.images[0])), download=images.download_url(url),
+        filename=Path(gen.images[0]).name,
         details=_read_details(gen))
     text, meta = mcp_media.tool_result(
         config, status="playing", generation_id=gen.id,
@@ -5311,6 +5312,7 @@ def _media_image(gen: Generation, label: str | None, full: str | None = None) ->
     return mcp_media.compare_image(
         url, label, thumb=thumb, full=full, meta=f"{size[0]} × {size[1]}" if size else None,
         width=size[0] if size else None, height=size[1] if size else None,
+        download=images.download_url(url) if url else None,
         filename=Path(gen.images[0]).name, details=_read_details(gen))
 
 
