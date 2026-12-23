@@ -78,7 +78,7 @@ the player and the comparison from [mcp-media](https://github.com/tcpassos/mcp-m
 
 ## Status
 
-Version 0.22.0, still young. Images (Anima, Krea 2), video (Wan 2.2, LTX 2.5 and
+Version 0.23.0, still young. Images (Anima, Krea 2), video (Wan 2.2, LTX 2.5 and
 MiniMax H3 with sound), video finishing and views of a place (`angles`) render against a real ComfyUI on
 Runpod pods, and a local LLM in the chat image has driven them from plain requests,
 including installing a missing model package from the chat. Scenes of several clips
@@ -240,7 +240,7 @@ package gains an operation, a control or a param, update the table.
 | Negative prompt (off by default: needs `nag` or a checkpoint that is not distilled) | ✓ | — | — | |
 | LoRAs | ✓ | ✓ | ✓ | |
 | Another version of the model, GGUF included (`use_file`) | ✓ | ✓ | ✓ | |
-| A checkpoint that is not distilled (`speed_lora` set for it) | ✓ | ✓ | — | |
+| A checkpoint that is not distilled (`speed_lora` set for it) | ✓ | ✓ | ✓ (not rendered yet) | |
 | Single-file checkpoint | ✓ | — | — | |
 | Interpolate frames | | | | ✓ |
 | Upscale | | | | ✓ |
@@ -266,7 +266,7 @@ fill the image gaps.
 |---|---|
 | `get_guide` | Start here: the model's prompt guide, sizes and params |
 | `render` | Render one image; returns the file path, the seed and a preview. `@Name` in the prompt brings a character kept in the elements (its words, picture, LoRAs and model file), and a new character can be offered for keeping. With `control`, the new image follows an earlier one (its outlines, its pose, its character or its style, for a package that declares `controls`) |
-| `run_workflow` | Run one of the workflows `get_guide` lists (a clip from an image, continuing a clip, cutting, joining, smoothing, enlarging, or another view of a place from its picture), with the inputs in one object; an image or a video goes in by its `generation_id`. A video comes back as a file, with a contact sheet to look at |
+| `run_workflow` | Run one of the workflows `get_guide` lists (a clip from an image, continuing a clip, cutting, joining, smoothing, enlarging, or another view of a place from its picture), with the inputs in one object; an image or a video goes in by its `generation_id`. A video comes back as a file, with a contact sheet to look at. It runs as asked, with no confirmation; after a draft, the result carries the package's larger size and about how long it takes, for the assistant to offer |
 | `plan_scene` | Lay out a video of several clips as blocks on a track and open the scene editor in the chat, where the user reorders, cuts, retimes, swaps pictures and generates. Blocks name the elements in them; their start pictures are drawn from those |
 | `get_scene` | Read a scene as it is now, including what the user changed in the editor |
 | `scene_update` | Change a scene or act on it (blocks, pace, quality, joining) |
@@ -560,7 +560,7 @@ Video workflows do not renumber LoRAs.
 ComfyUI writes the graph into every PNG, and Civitai reads the prompt and the settings
 from it. The graph only has file names, so arthouse adds a `parameters` text chunk that
 names the Civitai model version of each file it knows. It learns the version in three
-ways, and keeps the first two in `sources.json` in the data directory:
+ways, and keeps the first two in `sources.json` in the data directory (or `ARTHOUSE_MODEL_STATE_DIR`):
 
 - from the link, for a file `install_file` downloaded from Civitai;
 - from the file's SHA-256, for a file that was already on the disk. arthouse reads the file
