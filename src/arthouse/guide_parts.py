@@ -1,9 +1,10 @@
 """A guide and its parts: a text the chat always gets, and texts it gets when needed.
 
 A guide is a folder's `guide.md`; each part is a file in the `references` folder beside
-it. The author links a part where the need shows, with an ordinary Markdown link:
+it. The author links a part from the list that closes the guide, the request first, with
+an ordinary Markdown link:
 
-    [speech](references/speech.md): a voice off screen, two people talking.
+    - A voice off screen, two people talking: [speech](references/speech.md).
 
 The chat cannot open files, so the link goes out as the call that returns the part
 (`shown`). A package's guide has this shape, and so does the text every package that
