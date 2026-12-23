@@ -10,6 +10,9 @@ The signing key is derived from the HTTP token, so a URL never reveals the token
 a new token invalidates every URL handed out before. Without a token (a server bound
 to loopback), the route needs no signature, the same trust as the MCP endpoint.
 
+With `download=1` the browser saves the file instead of showing it. A chat program asked
+to download a link may only open it (Open WebUI does), so the pages give it that address.
+
 The same path takes a picture of the user's the other way: `POST /images/<file>?key=`
 with the picture as the body, from the page `ask_for_image` opens. That key is not a
 signature: it is made for one picture, lives a few minutes and is kept in memory (see
@@ -100,6 +103,11 @@ def url_for(image_path: str, public_url: str, key: bytes) -> str | None:
         return None
     url = f"{public_url.rstrip('/')}{PREFIX}{quote(name)}"
     return f"{url}?sig={sign(name, key)}" if key else url
+
+
+def download_url(url: str) -> str:
+    """The same file as `url` (one of `url_for`), for the browser to save rather than show."""
+    return f"{url}{'&' if '?' in url else '?'}download=1"
 
 
 class UploadRefused(ValueError):
@@ -228,8 +236,8 @@ class ImageRoute:
         match = _NAME.fullmatch(name)
         if not match:
             return 404, text, b"not found"
+        query = parse_qs(scope.get("query_string", b"").decode("latin-1"))
         if self.key:
-            query = parse_qs(scope.get("query_string", b"").decode("latin-1"))
             given = (query.get("sig") or [""])[0]
             if not any(hmac.compare_digest(given.encode(), good.encode())
                        for good in (sign(name, self.key), _sign_v1(name, self.key))):
@@ -243,6 +251,8 @@ class ImageRoute:
                    (b"cache-control", b"private, max-age=86400"),
                    (b"x-content-type-options", b"nosniff"),
                    (b"accept-ranges", b"bytes")]
+        if query.get("download") == ["1"]:  # `_NAME` leaves nothing in it to escape
+            headers.append((b"content-disposition", f'attachment; filename="{name}"'.encode()))
         asked = next((value.decode("latin-1") for name, value in scope.get("headers") or []
                       if name.lower() == b"range"), None)
         if asked is None:

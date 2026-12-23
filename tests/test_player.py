@@ -41,6 +41,7 @@ async def test_a_finished_video_plays_with_its_numbers(comfy, monkeypatch, tmp_p
     assert not result.is_error
     config = result.meta["mcp-media"]
     assert config["src"] == f"https://pod.test/{out['generation_id']}.mp4?sig=s"
+    assert config["download"] == config["src"] + "&download=1"
     assert config["title"] == "clips, image to video"  # a package with no title goes by its name
     assert config["subtitle"] == f"seed {out['seed']}, {out['generation_id']}"
     assert config["chips"] == ["2.1 s", "160 × 96", "16 fps"]

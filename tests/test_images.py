@@ -47,6 +47,22 @@ async def test_signed_url_serves_the_image(tmp_path, saved):
 
 
 @pytest.mark.asyncio
+async def test_a_download_url_is_saved_not_shown(tmp_path, saved):
+    url = images.url_for(str(saved), "http://test", KEY)
+    async with _client(tmp_path) as client:
+        shown = await client.get(url)
+        kept = await client.get(images.download_url(url))
+        part = await client.get(images.download_url(url), headers={"range": "bytes=0-3"})
+        unsigned = await client.get(f"/images/{saved.name}?download=1")
+    assert "content-disposition" not in shown.headers
+    assert kept.status_code == 200 and kept.content == shown.content
+    assert kept.headers["content-disposition"] == f'attachment; filename="{saved.name}"'
+    assert part.status_code == 206 and "attachment" in part.headers["content-disposition"]
+    assert unsigned.status_code == 403
+    assert images.download_url("http://test/images/a.png") == "http://test/images/a.png?download=1"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("path, params, status", [
     ("/images/20261201-120000-ab12.png", {}, 403),
     ("/images/20261201-120000-ab12.png", {"sig": "0" * 32}, 403),

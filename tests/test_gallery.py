@@ -28,7 +28,7 @@ async def test_one_image_goes_whole_in_the_result(comfy):  # noqa: F811
     config = result.meta["mcp-media"]
     assert config["kind"] == "gallery" and len(config["items"]) == 1
     item = config["items"][0]
-    assert "src" not in item and "resource" not in item
+    assert "src" not in item and "resource" not in item and "download" not in item
     assert item["thumb"].startswith("data:image/webp;base64,") and item["width"] == 96
     assert item["full"].startswith("data:image/webp;base64,")
     with Image.open(io.BytesIO(base64.b64decode(item["full"].split(",", 1)[1]))) as whole:
@@ -45,6 +45,7 @@ async def test_a_grid_by_link_carries_thumbnails(comfy, public, monkeypatch):  #
     config = result.meta["mcp-media"]
     assert config["title"] == "Hoje" and len(config["items"]) == 5
     assert all(item["src"].startswith("https://pod.test/") and item["thumb"] for item in config["items"])
+    assert all(item["download"] == item["src"] + "&download=1" for item in config["items"])
     told = json.loads(result.content[0].text)
     assert "pod.test" not in result.content[0].text and "call compare_images with those" in told["next"]
 
