@@ -193,6 +193,7 @@ library:
   lora:
     folder: loras
     param: loras
+    guide: loras
     insert:
       class_type: LoraLoaderModelOnly
       name_input: lora_name

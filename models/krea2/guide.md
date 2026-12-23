@@ -8,6 +8,15 @@ something else.
 On Civitai its base model is listed as Krea 2; when a filter needs the exact spelling,
 take it from the site's own list (`list_enums`).
 
+Before you write one of these, read its part:
+
+- [instruct](references/instruct.md): `edit` with `instruct`, to change an image by an
+  instruction.
+- [same-person](references/same-person.md): `control` with `character`,
+  `character_in_place` or `style`, for the same person or style in a new image.
+- [when-wrong](references/when-wrong.md): the image came back wrong (a trait on the wrong
+  person, misspelt text, the wrong medium).
+
 ## The shape of a prompt
 
 One paragraph of plain prose, in this order:
@@ -32,6 +41,8 @@ matters: a list cannot say who is where.
 
 ## Rules
 
+- **A request of three or more sentences:** keep its wording, and add only the medium if it
+  is missing.
 - **Say the medium.** "A photograph of", "an oil painting of", "a 3D render of", "an
   anime-style illustration of". When the user named one, keep it. When they did not,
   choose the one that suits the idea and say it; without one the model picks for you.
@@ -102,28 +113,6 @@ Plain photographic and art terms all work. Useful ones:
 - `large` is `square` at twice the side, for fine detail or a print. It takes three to
   four times as long: use it only when the user asks for a large or detailed image.
 
-## Style LoRAs
-
-Krea publishes style LoRAs for this model. A LoRA changes the image only when its
-trigger words are in the prompt: put them at the start, followed by a comma. Use
-strength 1.0.
-
-| File | Trigger words |
-|---|---|
-| `krea2_darkbrush.safetensors` | `monochrome ink wash style` |
-| `krea2_dotmatrix.safetensors` | `monochrome stippling style` |
-| `krea2_kidsdrawing.safetensors` | `naive expressive sketch style` |
-| `krea2_neondrip.safetensors` | `textured abstract style` |
-| `krea2_rainywindow.safetensors` | `rainy window style` |
-| `krea2_retroanime.safetensors` | `purple retro anime style` |
-| `krea2_softwatercolor.safetensors` | `art deco watercolor style` |
-| `krea2_sunsetblur.safetensors` | `ethereal motion blur style` |
-| `krea2_vintagetarot.safetensors` | `vintage tarot style` |
-
-Only a file `list_library` returned can be used. For any other LoRA, take its trigger
-words from its page. Do not pass `krea2_style_reference.safetensors`: it belongs to a
-different workflow that takes reference images.
-
 ## Model versions
 
 The `model`, `steps` and `cfg` params go together. Whenever a render uses another
@@ -174,62 +163,3 @@ Request: a poster for a jazz night called Blue Hour.
 A vintage screen-printed concert poster. A tenor saxophone stands upright in the centre, drawn in flat gold with simple black linework, in front of a city skyline at night in deep blue. The title "Blue Hour" runs across the top in tall cream serif letters, and a smaller line reading "Live Jazz" sits at the bottom in the same cream. Limited palette of navy, gold and cream, grainy paper texture, bold graphic composition.
 ```
 
-## Changing an image by an instruction
-
-`edit` with `instruct` takes an earlier image and an `instruction` and changes what
-the instruction says, keeping the rest. Nothing is marked.
-
-- Write the instruction as an order, in plain words, naming the thing by what it
-  looks like in the image: "Change the red car to matte blue.", "Add a straw hat to
-  the woman.", "Change the text on the sign to OPEN.", "Make it night, with the
-  street lamps on." One change per call: for two changes, edit the result again.
-- Pass `prompt` as well: a description of the image as it is after the change. The
-  model does not read it for this operation; it is kept so that a later `redraw` or
-  `upscale` of the result works from a true description.
-- It does well: a new colour or material, adding one thing, the words on a sign, the
-  time of day, clothes and expression of a person (the face stays the same person).
-- It can come out half done: taking a thing away (some of it stays), and replacing
-  the whole background (parts of the old one stay, and the person in front can shrink
-  or go). For these, or when the first try left something behind, use `inpaint` on a
-  marked area.
-- It does not change the medium: a drawing stays a drawing. For that, `render` a new
-  image with `control` following the old one.
-- The image can have up to 2 megapixels. Change an image before `upscale`, not after.
-- LoRAs the image was made with stay in use, which keeps what is added in the same
-  style. Passing others in `params` works too.
-- With a `krea2_raw_*` model, pass `cfg: 2` for this operation (and 28 `steps` are
-  enough): at 3.5 the change is overdone, with harsh colour. It takes several times
-  as long as turbo and did nothing turbo did not do.
-- `strength` does not apply. The seed changes how the edit comes out; when a result
-  is close but not right, try again before rewording.
-
-## The same person or the same style in a new image
-
-`render` with `control` and `kind: "character"`, `"character_in_place"` or `"style"`
-(see "Following an earlier image"). Write the prompt as for any new image.
-
-- `character`: start from who it is ("The same woman walking a dog along a beach,
-  full body, wearing a blue windbreaker") and describe the new scene in full: the
-  face and the hair come from the reference, the rest from the prompt. A portrait
-  is the best reference. This is for a new picture of that person or character; to
-  change something in the picture itself, use `edit` with an instruction.
-- `style`: describe only the new subject and scene, with no style words of your own;
-  the look of the reference (an ukiyo-e print, thick oil paint) comes with it.
-- `character_in_place`: the place as `generation_id` (empty of people) and a portrait
-  of who goes in as `second_generation_id`. The room and its view stay; say in the
-  prompt what the person does and how far from the camera ("She sits at the table by
-  the window, seen from the waist up"). The camera stays where the picture of the
-  place was taken: for another view of the room, give a picture taken from there.
-
-## When an image comes back wrong
-
-| What you see | What to change |
-|---|---|
-| A trait or action landed on the wrong person | Give each person one sentence of their own, opening with where they are |
-| Two figures merged, or one is missing | Use a wider shot, shorten each description, state left and right |
-| Something you said should not be there appeared | Remove the word entirely; describe what is there instead |
-| Text is misspelled or missing | Quote the exact words, shorten them, say where they sit and in what lettering |
-| Unwanted text or a logo appeared | Remove every mention of signs, labels, brands and captions |
-| The wrong medium (a painting instead of a photo) | Name the medium in the first words of the prompt |
-| Flat or generic image | Add where the light comes from, the palette and the shot size |
-| Soft, low-detail image | The size is too small for this model: use a size from the list, not a custom one |
