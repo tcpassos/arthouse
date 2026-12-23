@@ -14,7 +14,7 @@ MODELS = srv.PROJECT_ROOT / "models"
 
 #: Bytes `get_guide` gives with a package before any part is asked for. It stays in the
 #: chat's context for good; what only some requests need goes in a part.
-DELIVERED_MAX = {"video": 18_500, "image": 22_000}
+DELIVERED_MAX = {"video": 18_500, "image": 26_000}
 
 
 def _folder(root, guide: str, **parts: str):

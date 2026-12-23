@@ -8,20 +8,6 @@ guide is the format that works; follow it exactly unless the user asks for somet
 
 The same format covers every rating, including explicit scenes between adult characters.
 
-Before you write one of these, read its part:
-
-- [mecha](references/mecha.md): a mecha, a monster, a vehicle or another named subject that
-  is not a person.
-- [styles](references/styles.md): a period (90s anime), or art that is not anime (oil
-  painting, abstract).
-- [explicit](references/explicit.md): an explicit scene.
-- [instruct](references/instruct.md): `edit` with `instruct`, to change an image by an
-  instruction.
-- [same-character](references/same-character.md): `control` with `character` or `style`, for
-  the same character or style in a new image.
-- [when-wrong](references/when-wrong.md): the image came back wrong (two panels, a trait on
-  the wrong person, a pose that did not come).
-
 ## The shape of a prompt
 
 Three blocks, separated by a blank line.
@@ -172,6 +158,31 @@ than from memory:
 No result means there is no data for that character. Use only traits you
 are certain of, and tell the user when you are not sure.
 
+## Mecha, creatures and objects
+
+A named non-human subject (a mecha, a monster, a vehicle, a familiar) is treated like
+a character in block 2 and unlike one in block 1:
+
+- **Block 1:** add its name tag and its series, but **no count tag** for it. A boy
+  facing a giant robot is `1boy`, not `1boy, 1other`.
+- **Block 2:** give it its own sentence block, named once, with where it is, what it
+  looks like and what it is doing, exactly as for a person.
+- Say the scale outright when it matters ("towers over the boy", "fills the upper half
+  of the image"). Relative size is the thing these scenes most often get wrong.
+
+A near-identical prompt was rendered once and came out as written, with a boy and a
+giant mecha:
+
+```
+safe, 1boy, ikari shinji, eva 01, neon genesis evangelion, looking up
+
+In the foreground at the bottom center, seen from behind, Ikari Shinji, a boy with short brown hair, wearing a white short-sleeved shirt and black pants, stands on a metal catwalk with his arms at his sides and his head tilted back, looking up.
+
+Behind the catwalk and facing him, EVA 01, a giant purple humanoid mecha with green accents and a single horn on its forehead, towers over the boy, its huge head and shoulders filling the upper half of the image.
+
+hangar, railing, industrial pipe, ceiling light, backlighting, wide shot, from below, anime coloring
+```
+
 ## Pose and interaction tags
 
 - Plain postures need no weight: `sitting`, `standing`, `lying`, `kneeling`.
@@ -218,6 +229,22 @@ These are the forms the model knows. Film terms such as "rim lighting",
   more text, use another image model when there is one.
 - Anima does not do photographs or realism: say so, and offer another image model when
   there is one.
+
+## The same character or style in a new image
+
+`render` with `control` and `kind: "character"` or `kind: "style"` (see "Following an
+earlier image"). Write the prompt as for any new image.
+
+- `character`: keep the character's block in the prompt (hair, eyes, what marks
+  them) and write the new pose, clothes and place. At the default strength the
+  clothes are the prompt's. If the character is not recognisable, raise `strength`
+  to 1.5: the reference's outfit then comes along too. The reference works best as
+  an anime picture of one character; a photo of a person gives little more than the
+  hair colour.
+- `style`: a strongly marked style carries over (pixel art whole; monochrome ink in
+  the line and the background). A reference drawn in the model's usual look changes
+  almost nothing: say that instead of trying again. For a style the model knows by
+  name, an artist tag or style words in the prompt do more.
 
 ## Negative prompt
 
@@ -290,3 +317,29 @@ A near-identical prompt was rendered and gave the scene as written. Note what it
 her look and her action in the same sentence; each sentence opens with left or right;
 and who holds the umbrella is stated outright.
 
+## When an image comes back wrong
+
+| What you see | What to change |
+|---|---|
+| The image is split into two panels, like a comic | A character is described twice. Name and describe each one exactly once |
+| A trait or action landed on the wrong character | It was in block 1, or the character is described in two places. Put it in its owner's sentence only |
+| Two figures merged, or one is missing | Shot is too tight. Use `wide shot`, shorten each segment, state left and right |
+| The action is not happening | Name it in the sentence, and make the block-1 pose tag that action, weighted, replacing a generic one (`sitting` becomes `(eating:2)`). That is one change |
+| Characters look at the viewer when they should not | Name what each one looks at in their sentence |
+| A camera or other object appeared | Remove the literal word (camera, frame, lens) from the sentences |
+| Wrong mood or flat light | Replace mood words with one or two light tags from the list |
+| Stiff, posed figures | Describe an action with the hands instead of a posture |
+
+Change one thing at a time and keep the seed, so you can tell what the change did.
+
+## Before the next call: does the request need one more part?
+
+These parts are not in this text. When the request matches a line, your next call is the one
+on that line, before `render` or `edit`.
+
+- Change something in a picture that exists (a colour, clothes, an object, an expression,
+  the background): [instruct](references/instruct.md), before `edit` with `instruct`. Its
+  instruction has a form of its own, that opens with the rating (`safe`) and the count.
+- A period (90s anime, 1985), or art that is not anime (oil painting, watercolour, collage,
+  abstract, engraving): [styles](references/styles.md).
+- An explicit scene: [explicit](references/explicit.md).

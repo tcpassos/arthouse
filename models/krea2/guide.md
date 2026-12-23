@@ -8,15 +8,6 @@ something else.
 On Civitai its base model is listed as Krea 2; when a filter needs the exact spelling,
 take it from the site's own list (`list_enums`).
 
-Before you write one of these, read its part:
-
-- [instruct](references/instruct.md): `edit` with `instruct`, to change an image by an
-  instruction.
-- [same-person](references/same-person.md): `control` with `character`,
-  `character_in_place` or `style`, for the same person or style in a new image.
-- [when-wrong](references/when-wrong.md): the image came back wrong (a trait on the wrong
-  person, misspelt text, the wrong medium).
-
 ## The shape of a prompt
 
 One paragraph of plain prose, in this order:
@@ -104,6 +95,24 @@ Plain photographic and art terms all work. Useful ones:
 - Look: film grain, high contrast, muted palette, flat shading, visible brushstrokes,
   cel shading, paper texture, stippled shading, ligne claire.
 
+## The same person or style in a new image
+
+`render` with `control` and `kind: "character"`, `"character_in_place"` or `"style"`
+(see "Following an earlier image"). Write the prompt as for any new image.
+
+- `character`: start from who it is ("The same woman walking a dog along a beach,
+  full body, wearing a blue windbreaker") and describe the new scene in full: the
+  face and the hair come from the reference, the rest from the prompt. A portrait
+  is the best reference. This is for a new picture of that person or character; to
+  change something in the picture itself, use `edit` with an instruction.
+- `style`: describe only the new subject and scene, with no style words of your own;
+  the look of the reference (an ukiyo-e print, thick oil paint) comes with it.
+- `character_in_place`: the place as `generation_id` (empty of people) and a portrait
+  of who goes in as `second_generation_id`. The room and its view stay; say in the
+  prompt what the person does and how far from the camera ("She sits at the table by
+  the window, seen from the waist up"). The camera stays where the picture of the
+  place was taken: for another view of the room, give a picture taken from there.
+
 ## Choosing a size
 
 - Products, close-ups, symmetric compositions, when unsure: `square`.
@@ -163,3 +172,23 @@ Request: a poster for a jazz night called Blue Hour.
 A vintage screen-printed concert poster. A tenor saxophone stands upright in the centre, drawn in flat gold with simple black linework, in front of a city skyline at night in deep blue. The title "Blue Hour" runs across the top in tall cream serif letters, and a smaller line reading "Live Jazz" sits at the bottom in the same cream. Limited palette of navy, gold and cream, grainy paper texture, bold graphic composition.
 ```
 
+## When an image comes back wrong
+
+| What you see | What to change |
+|---|---|
+| A trait or action landed on the wrong person | Give each person one sentence of their own, opening with where they are |
+| Two figures merged, or one is missing | Use a wider shot, shorten each description, state left and right |
+| Something you said should not be there appeared | Remove the word entirely; describe what is there instead |
+| Text is misspelled or missing | Quote the exact words, shorten them, say where they sit and in what lettering |
+| Unwanted text or a logo appeared | Remove every mention of signs, labels, brands and captions |
+| The wrong medium (a painting instead of a photo) | Name the medium in the first words of the prompt |
+| Flat or generic image | Add where the light comes from, the palette and the shot size |
+| Soft, low-detail image | The size is too small for this model: use a size from the list, not a custom one |
+
+## Before the next call: does the request need one more part?
+
+This part is not in this text. When the request matches, your next call is the one below.
+
+- Change something in a picture that exists (a colour, clothes, an object, an expression,
+  words on a sign, the time of day, the background): [instruct](references/instruct.md),
+  before `edit` with `instruct`.
