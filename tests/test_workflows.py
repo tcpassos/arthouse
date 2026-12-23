@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from arthouse.modelpkg import PackageError, load_package
+from arthouse.render import workflow as workflow_mod
 from arthouse.render.generate import Generation
 
 I2V = {
@@ -519,3 +520,26 @@ def test_wan22_natural_motion_sent_again_and_what_it_offers(tmp_path):
     assert "steps" not in first and "high_steps" not in first and first["cfg"] == 1.0
     again, _ = _check(pkg, "image_to_video", {**first, "prompt": "go"}, [image])
     assert again == first
+
+
+@pytest.mark.parametrize("name", ["h3", "ltx25", "wan22"])
+def test_the_larger_size_a_package_offers_is_one_its_workflows_take(name):
+    pkg = load_package(Path(__file__).parents[1] / "models" / name)
+    key, larger = pkg.draft.size_param, pkg.draft.larger
+    assert larger > pkg.timeline.size_default and pkg.draft.larger_times
+    specs = [inputs[key] for inputs in (workflow_mod.inputs_of(pkg, w) for w in pkg.workflows())
+             if key in inputs]
+    assert specs
+    for spec in specs:
+        assert larger in spec.allowed if spec.allowed else larger <= spec.max
+
+
+def test_a_larger_size_is_priced_from_the_draft_s_own_size_only():
+    from arthouse import scene_server, server
+    pkg = load_package(Path(__file__).parents[1] / "models" / "h3")
+    assert server.larger_size(pkg, 0.4) == ("megapixels", 1.0, 3)
+    assert server.larger_size(pkg, 0.2) == ("megapixels", 1.0, None)
+    assert server.larger_size(pkg, 1.0) is None and server.larger_size(pkg, None) is None
+    draft, large = (scene_server._typical_seconds("h3", "image_to_video", 10, size, history=False)
+                    for size in (0.4, 1.0))
+    assert large == 3 * draft

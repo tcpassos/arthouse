@@ -9,8 +9,7 @@
 
 Leave `resolution` and `motion` out unless the person said them: the server makes a
 draft (480, natural pace) and says what it made. 720 has more detail and takes about
-2.3 times as long; it waits for the person's yes, as does more video in one request
-than a draft (10 s unless set otherwise). A result "running" is collected with `get_generation`. The same inputs
+2.3 times as long. A result "running" is collected with `get_generation`. The same inputs
 and seed return the same clip at once. `extend` and `extend_svi` keep the size and
 pace of the video they continue.
 
@@ -19,7 +18,8 @@ more frames only makes it repeat itself. For smoother motion, run
 `video.interpolate` at the end (see that guide). To make an approved
 draft sharper (upscale 1.5) or smoother (twice the frames): `improve_video`; it
 keeps the motion.
-Remake at 720 only when the person asks for 720 (the motion changes).
+Making it again at 720 changes the motion: offer it as `draft` says, and do it when
+the person asks.
 
 `extend_svi` holds on to how the first frame looks, so faces and colours keep;
 plain `extend` drifts warmer after two or three. Where clips meet a quarter second

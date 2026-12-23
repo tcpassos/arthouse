@@ -20,10 +20,13 @@ told from still frames.
   clip, then continue it.
 - **"Go on" on a clip already made**: the workflow that continues a video ("The loop", point 5).
 - **Cut or join finished videos**: `video.trim` / `video.join`.
+- **More resolution**: two ways, so say which is which. Making it again at the model's
+  larger size (a result's `draft` gives it and its time) has the most detail but is a
+  new video, with other motion. `improve_video` keeps the video as it is.
 - **Sharper or smoother**: `improve_video` with the video's id (a clip, a continued
   video, a scene's joined video) and `sharper` (a larger picture) and/or `smoother`
   (twice the frames a second), either or both. With neither it gives the options to
-  offer as a numbered list; the user's pick, in their next message, is their yes.
+  offer as a numbered list: stop there, and run the one the user picks.
   A video made from an anime picture is made larger by the anime upscaler, which
   keeps the faces as drawn; any other by SeedVR2. Pass `look` only for an uploaded
   video, or when the user says the result looks wrong.

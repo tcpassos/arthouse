@@ -143,11 +143,6 @@ class ParamSpec(BaseModel):
     #: For a param of `allowed` values: what some of them put in other slots. A
     #: workflow of a package continues a video with the value that made it.
     sets: dict[str, Preset] | None = None
-    #: The question for the person, when the client can show a form: a call that
-    #: starts a video and leaves this param out asks it first. `labels` name the
-    #: allowed values there.
-    ask: str | None = None
-    labels: dict[str, str] | None = None
 
     @model_validator(mode="after")
     def _consistent(self) -> ParamSpec:
@@ -182,13 +177,9 @@ class ParamSpec(BaseModel):
                 (self.min is not None and value < self.min)
                 or (self.max is not None and value > self.max)):
             raise ValueError(f"default {value!r} is outside 'min' and 'max'")
-        for field in ("sets", "labels"):
-            keys = getattr(self, field)
-            if keys is not None and (not self.allowed
-                                     or not set(keys) <= {str(one) for one in self.allowed}):
-                raise ValueError(f"'{field}' is for a param with 'allowed', keyed by its values")
-        if self.ask is not None and not self.allowed:
-            raise ValueError("'ask' is for a param with 'allowed'")
+        if self.sets is not None and (not self.allowed
+                                      or not set(self.sets) <= {str(one) for one in self.allowed}):
+            raise ValueError("'sets' is for a param with 'allowed', keyed by its values")
         if self.type != "video" and (self.max_seconds, self.fps, self.max_side) != (None,) * 3:
             raise ValueError("'max_seconds', 'fps' and 'max_side' are for a param of type video")
         return self
@@ -694,21 +685,19 @@ class Timeline(BaseModel):
 
 
 class Draft(BaseModel):
-    """What a draft is with this package: what runs without asking the person first.
-    A call outside it (a larger size, more than the draft's seconds in one request, a
-    finishing workflow) waits for the person's yes."""
+    """What a draft is with this package: what a call that leaves the size and pace out
+    is made with."""
     model_config = ConfigDict(extra="forbid")
-    #: The input that sets the size: a value above its default is not a draft (720
-    #: against 480).
+    #: The input that sets the size: its default is the draft's (480 against 720).
     size_param: str | None = None
-    #: The inputs that say how many seconds of video a call makes.
-    seconds_params: list[str] = Field(default_factory=lambda: ["seconds", "add_seconds"])
+    #: The larger size to offer once a draft is shown, and about how many times as long
+    #: as the draft it takes. Absent: none is offered.
+    larger: int | float | None = Field(default=None, gt=0)
+    larger_times: float | None = Field(default=None, ge=1)
     #: The value a call that leaves an input out gets, when it can run (the pace
     #: `natural`); else the input's default. Not for a call that continues a video,
     #: which keeps the video's own.
     prefer: dict[str, str] = Field(default_factory=dict)
-    #: Workflows that finish a video (make it larger or smoother): they always ask.
-    final: list[str] = Field(default_factory=list)
 
 
 class Suggestion(BaseModel):
@@ -802,7 +791,7 @@ class ModelPackage(BaseModel):
     suggestions: list[Suggestion] = Field(default_factory=list)
     #: What the scene editor may do with this model. Absent: no scenes.
     timeline: Timeline | None = None
-    #: What runs without asking the person (see `Draft`). Absent: everything does.
+    #: What a video is made with when the call does not say (see `Draft`).
     draft: Draft | None = None
     #: Other files of this model the package knows, by name. The first is the one
     #: used when nothing else decides (see `with_variant`). Absent means the params'

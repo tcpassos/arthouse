@@ -18,17 +18,13 @@
    they cut the clip's motion about in half.
 3. **Run it** with `run_workflow`: the workflow's name, and everything it takes
    inside `inputs`. Leave out size and pace unless the user said them: the server
-   makes a draft and says so in `draft`; mention the larger choice once. More than a
-   draft (720, more seconds in one request than a draft's, 10 by default, an improved
-   video) waits for the user's yes: where the chat shows forms they answer
-   there, and `not_run` means they closed it (ask in words what they want). `needs_yes` with `ask_user`: ask it and
-   stop; only when they say yes, send the same call with `user_confirmed` (their
-   words).
+   makes a draft. What the user asks for (a larger size, a longer video) runs as asked.
 4. **Show the clip before going on.** When the result's `next` says to call
    `play_video`, call it: the chat shows the video with a player. Otherwise give the
-   user the link or the path. Add one line on what the contact sheet shows, and wait
-   for their word before continuing. An image placed inside the clip can fall between
-   the sheet's frames: not seeing it there does not mean that it is missing.
+   user the link or the path. Add one line on what the contact sheet shows. An image
+   placed inside the clip can fall between the sheet's frames: not seeing it there does
+   not mean that it is missing. When the result has `draft`, offer the ways on that it
+   lists, with their time. Then wait for the user's word.
 5. **To make it longer**, run the workflow that continues a video, with a prompt for
    what happens next. Always pass the id of the newest result, never an older one:
    each result is the whole video so far.
@@ -69,8 +65,7 @@ Only when this guide has a "Scenes:" line above.
    editor lets the user pick another character's.
 3. **The editor is on screen** when the result says so: the user reorders, retimes
    and generates there. Say in one sentence what you laid out and how long it takes
-   (`estimate_seconds`). Call `render_scene` only when they ask; a result with
-   `ask_user` or a `next` saying to use the editor: tell them and stop. In the
+   (`estimate_seconds`). Call `render_scene` only when they ask. In the
    editor the user puts elements in blocks and makes each start picture from the
    block's text; a new element asked for meanwhile goes in with `elements` and the
    `scene_id`, then `show_scene` brings the editor back below the chat.

@@ -270,10 +270,10 @@ fill the image gaps.
 | `plan_scene` | Lay out a video of several clips as blocks on a track and open the scene editor in the chat, where the user reorders, cuts, retimes, swaps pictures and generates. Blocks name the elements in them; their start pictures are drawn from those |
 | `get_scene` | Read a scene as it is now, including what the user changed in the editor |
 | `scene_update` | Change a scene or act on it (blocks, pace, quality, joining) |
-| `render_scene` | Generate the blocks that have no video yet or changed, block by block, in the background; more than a draft waits for the user's yes |
+| `render_scene` | Generate the blocks that have no video yet or changed, block by block, in the background |
 | `scene_keyframe` | Make the start picture of scene blocks from the elements they name (`@Name`, `@Name:variant`): their words, picture, LoRAs and model file |
 | `show_scene` | Show the scene editor again at the end of the chat, when the chat changed the scene while the user worked in it |
-| `improve_video` | Make a finished video sharper (larger) or smoother (more frames a second) without generating it again. With no choice it returns numbered options with their size and time; it always waits for the user's yes. Anime videos are enlarged with 2x-AnimeSharpV4, others with SeedVR2 |
+| `improve_video` | Make a finished video sharper (larger) or smoother (more frames a second) without generating it again. With no choice it returns numbered options with their size and time. Anime videos are enlarged with 2x-AnimeSharpV4, others with SeedVR2 |
 | `elements` | Keep the user's characters, places, things and styles, with fixed traits, looks, pictures (and views of a place), LoRAs and a model file, to use in any scene by name |
 | `elements_studio` | Open the Elements page in the chat, where the user makes and edits elements by hand: words, looks, pictures, views of a place, portraits and tries in a scene |
 | `get_generation` | Collect a slow render, or reopen an earlier generation with its prompt and scene. `model_read` is the text the model actually read (the prompt or the instruction, and the negative only when it counted); the picture view, gallery, comparison and player show it on request |
@@ -316,7 +316,6 @@ All through environment variables.
 | `ARTHOUSE_MODELS_DIR` | `<repo>/models` | Where model packages live |
 | `ARTHOUSE_DATA_DIR` | see meaning | Where images and generation records are written. Unset (or left as an unreplaced `${...}`, as Cursor does with `${CLAUDE_PLUGIN_DATA}`): `<repo>/data` when that folder exists, otherwise the user's own folder (`%LOCALAPPDATA%\arthouse` on Windows, `~/Library/Application Support/arthouse` on macOS, `~/.local/share/arthouse` elsewhere) |
 | `ARTHOUSE_RENDER_WAIT` | `100` | Seconds one tool call waits before returning a "running" generation |
-| `ARTHOUSE_DRAFT_SECONDS` | `10` | Seconds of draft video (the package's own size) one request makes before a video waits for the person's yes; a larger size or a final version always waits. `0` never asks |
 | `ARTHOUSE_TRANSPORT` | `stdio` | `stdio`, or `http` to serve streamable HTTP for a client on another machine |
 | `ARTHOUSE_HTTP_HOST` | `127.0.0.1` | Address the HTTP server binds to. Anything but loopback requires a token |
 | `ARTHOUSE_HTTP_PORT` | `8765` | Port of the HTTP server; the endpoint is `/mcp` |

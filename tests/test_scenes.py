@@ -512,16 +512,6 @@ async def test_a_continuation_this_machine_cannot_run_falls_back(comfy, tmp_path
     assert montage.info(Path(result.images[0]))[3] == 40
 
 
-@pytest.fixture
-def drafted(comfy):
-    root = server.settings().models_dir / "clips"
-    text = (root / "model.yaml").read_text(encoding="utf-8")
-    (root / "model.yaml").write_text(text.replace("operations:", "draft: {}\noperations:", 1),
-                                     encoding="utf-8")
-    server._packages = None
-    return comfy
-
-
 def _long_scene() -> str:
     image = _image()
     return _out(scene_server.plan_scene("clips", [
@@ -531,65 +521,31 @@ def _long_scene() -> str:
 
 
 @pytest.mark.asyncio
-async def test_a_scene_longer_than_a_draft_waits_for_a_yes(drafted):
+async def test_a_long_scene_runs_when_told_to(comfy):
     sid = _long_scene()
     out = _out(await scene_server.render_scene(sid))
-    assert out["status"] == "needs_yes" and "15 s" in out["ask_user"]
-    assert "user_confirmed" in out["next"] and "send" not in out
-    assert scenes.load(server.settings().data_dir, sid).queue == []
-    out = _out(await scene_server.render_scene(sid, user_confirmed="yes, all 15 seconds"))
     assert out["generating"] is True
-    s = await _settled(sid)
-    # Agreed with room for making a block again: what is made is taken off.
-    assert s.approval["seconds"] == 7.5 and len(drafted.graphs) == 3
+    await _settled(sid)
+    assert len(comfy.graphs) == 3
 
 
 @pytest.mark.asyncio
-async def test_pressing_generate_in_the_editor_is_the_yes(drafted):
+async def test_the_size_does_not_change_while_a_scene_generates(comfy):
     sid = _long_scene()
     s = scenes.load(server.settings().data_dir, sid)
-    await scene_server.scene_edit(sid, version=s.version, render=[])
-    s = await _settled(sid)
-    # 1.5 times what was pressed, less what the editor made.
-    assert s.approval["seconds"] == 7.5 and len(drafted.graphs) == 3
-    # Making a block again later needs no new yes while it stays within a draft and
-    # what was agreed; the third goes past both.
-    for _ in range(2):
-        out = _out(await scene_server.render_scene(sid, blocks=["b"]))
-        assert out.get("status") != "needs_yes"
-        await _settled(sid)
-    out = _out(await scene_server.render_scene(sid, blocks=["b"]))
-    assert out["status"] == "needs_yes"
-
-
-@pytest.mark.asyncio
-async def test_a_yes_in_words_needs_the_question_first(drafted):
-    sid = _long_scene()
-    out = _out(await scene_server.render_scene(sid, user_confirmed="yes"))
-    assert out["status"] == "needs_yes"
-
-
-@pytest.mark.asyncio
-async def test_what_is_queued_cannot_grow_while_it_generates(drafted):
-    sid = _long_scene()
-    s = scenes.load(server.settings().data_dir, sid)
-    s.queue = ["a", "b"]
+    s.queue = ["b"]
     scenes.save(server.settings().data_dir, s)
-    blocks = [{"id": b.id, "kind": "gen", "start": b.start, "prompt": b.prompt,
-               "seconds": 5} for b in s.blocks]
-    blocks[0]["seconds"], blocks[1]["seconds"] = 5, 5
-    ok = await scene_server.scene_update(sid, version=s.version, blocks=blocks)
-    assert not ok.is_error
-    s = scenes.load(server.settings().data_dir, sid)
-    s.queue = ["a", "b", "c"]
-    for b in s.blocks:
-        b.seconds = 2
-    scenes.save(server.settings().data_dir, s)
-    grown = await scene_server.scene_update(sid, version=s.version, blocks=blocks)
-    assert grown.is_error and "needs the user's yes" in _out(grown)["error"]
-    odd = await scene_server.scene_update(sid, version=s.version,
-                                          blocks=[{"id": [1], "prompt": "a"}])
-    assert odd.is_error
+    out = await scene_server.scene_update(sid, version=s.version, size=720)
+    assert out.is_error and "is generating" in _out(out)["error"]
+
+
+def test_a_scene_saved_with_an_approval_still_opens(comfy):
+    sid = _long_scene()
+    path = scenes._path(server.settings().data_dir, sid)
+    old = json.loads(path.read_text(encoding="utf-8"))
+    old["approval"] = {"size": 480.0, "seconds": 7.5, "at": 1.0}
+    path.write_text(json.dumps(old), encoding="utf-8")
+    assert len(scenes.load(server.settings().data_dir, sid).blocks) == 3
 
 
 @pytest.mark.asyncio
@@ -707,14 +663,11 @@ async def test_a_scene_s_pieces_are_marked_and_not_extended_alone(comfy):
     assert by_id[s.result_id]["part_of"].startswith(f'the joined video of scene {sid} "Bird"')
     assert sid in listed["recent_scenes"] and "get_scene" in listed["next"]
 
-    # Continuing a piece of the scene with the scene's own continuation is refused, words
-    # said before the question too...
+    # Continuing a piece of the scene with the scene's own continuation is refused...
     graphs = len(comfy.graphs)
-    out = json.loads((await server.run_workflow("clips.smooth", {"video": clip},
-                                                user_confirmed="continue it"))[0])
-    assert out["status"] == "error" and "user_confirmed" in out["problems"][0]
     for video in (clip, s.result_id):
         out = json.loads((await server.run_workflow("clips.smooth", {"video": video}))[0])
+        assert "apart_from_scene" in out["problems"][0]
         assert out["status"] == "error" and f'get_scene(scene_id="{sid}")' in out["problems"][0]
     # ...and so is an earlier join, no longer the scene's video.
     old = gen_mod.load_generation(server.settings().generations_dir, s.result_id)
@@ -726,14 +679,10 @@ async def test_a_scene_s_pieces_are_marked_and_not_extended_alone(comfy):
     assert "earlier version" in {g["generation_id"]: g for g in listed["generations"]}[
         old.id]["part_of"]
     assert len(comfy.graphs) == graphs
-    # ...unless the person, asked, says they want a separate video.
+    # ...unless the person wants a separate video.
     out = json.loads((await server.run_workflow("clips.smooth", {"video": clip},
-                                                user_confirmed="yes, a separate one"))[0])
+                                                apart_from_scene=True))[0])
     assert out["status"] != "error", out
-    # The yes is used up: another separate video asks again.
-    out = json.loads((await server.run_workflow("clips.smooth", {"video": clip},
-                                                user_confirmed="yes, a separate one"))[0])
-    assert out["status"] == "error" and "user_confirmed" in out["problems"][0]
 
 
 @pytest.mark.asyncio
