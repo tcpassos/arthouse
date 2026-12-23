@@ -45,6 +45,7 @@ from arthouse import (
     canvas,
     choices,
     connection,
+    guide_parts,
     i18n,
     images,
     imports,
@@ -85,7 +86,9 @@ logger = logging.getLogger("arthouse.server")
 INSTRUCTIONS = """\
 Generates images with the user's own ComfyUI. Call `get_guide` first, once per
 conversation: it returns how to write a prompt for the image model and which sizes
-and params `render` accepts. Write every prompt in English, whatever language the
+and params `render` accepts. Call it again when a summary took its text away. A guide
+names the parts it leaves out, each with the call that returns it: read one when the
+request is about it, before you write the prompt. Write every prompt in English, whatever language the
 user writes in; names, tags and words meant to appear written in the picture stay as
 given. When ComfyUI has more than one image model arthouse knows,
 `get_guide` lists them instead: choose the one that suits the request (the one the
@@ -913,16 +916,21 @@ def _fail(exc: Exception) -> list[Any]:
 
 
 @mcp.tool()
-async def get_guide(package: str | None = None) -> str:
+async def get_guide(package: str | None = None, topic: str | None = None) -> str:
     """Start here. Returns how to write a prompt for the image model, plus the sizes
-    and params `render` accepts. Read it before writing any prompt; one call per
-    conversation and model is enough. When there is more than one image model to
-    choose from, it returns the list instead: call it again with `package`.
+    and params `render` accepts. Read it before writing any prompt, once per model. Read
+    it again when its text is no longer in the conversation, as after a summary. When
+    there is more than one image model to choose from, it returns the list instead: call
+    it again with `package`.
 
     Args:
         package: A model name from that list. Omit it when there is one model.
+        topic: One part of a guide, as that guide names it. Omit it for the guide itself.
     """
     try:
+        topic = (topic or "").strip().removeprefix("references/").removesuffix(".md")
+        if topic:
+            return await _guide_topic(package, topic)
         if package is None and not image_packages() and _workflows():
             return "\n".join(["# No image model here", *await _video_lines()])
         pkg, _ = await active_package(package=package)
@@ -972,8 +980,67 @@ async def get_guide(package: str | None = None) -> str:
                   "the rest in plain language."]
     if package is None:
         lines += await _video_lines()
-    lines += ["", "---", "", pkg.guide, ""]
+    lines += ["", "---", "", guide_parts.shown(pkg.guide.text, pkg.name), ""]
     return "\n".join(lines)
+
+
+def _shared_guide(pkg: ModelPackage) -> guide_parts.Guide:
+    """What every package that makes video shares; nothing for an image model or an extra."""
+    return _making_video() if pkg.workflows() and not pkg.works_on else guide_parts.Guide()
+
+
+def _part_texts(pkg: ModelPackage, topic: str) -> list[str]:
+    """What the guide of `pkg` has on `topic`: the shared text, then the package's own.
+    Either may lack it."""
+    return [guide.parts[topic] for guide in (_shared_guide(pkg), pkg.guide)
+            if topic in guide.parts]
+
+
+def _part(pkg: ModelPackage, topic: str) -> str:
+    texts = _part_texts(pkg, topic)
+    if len(texts) > 1:
+        texts.insert(1, f"---\n\nFor `{pkg.name}`. Where it differs from the text above, "
+                        "this holds:")
+    return "\n\n".join(texts)
+
+
+async def _guide_topic(package: str | None, topic: str) -> str:
+    """`get_guide` with a `topic`: that part alone."""
+    pkg = (await active_package(package=package))[0]
+    if text := _part(pkg, topic):
+        return text
+    topics = sorted({*_shared_guide(pkg).parts, *pkg.guide.parts})
+    problem = (f"the guide of `{pkg.name}` has no part '{topic}'. "
+               + (f"Its parts: {', '.join(topics)}." if topics else "It has no parts."))
+    if package is None:
+        others = [name for name, other in packages().items() if _part_texts(other, topic)]
+        if others:
+            problem += f" These have it, with `package`: {', '.join(others)}."
+    return _refuse([problem])[0]
+
+
+def _file_topics(pkg: ModelPackage, entry: Any) -> list[str]:
+    """The parts of the guide about files of one library kind: the package's own, and for
+    one that makes video the shared part `files` before it."""
+    shared = [SHARED_FILES_PART] if SHARED_FILES_PART in _shared_guide(pkg).parts else []
+    return list(dict.fromkeys([*shared, *([entry.guide] if entry.guide else [])]))
+
+
+def _notes_on_files(pkg: ModelPackage, entry: Any) -> dict[str, str]:
+    """Those parts, for the result of the tool that installs, chooses or lists the files."""
+    text = "\n\n".join(_part(pkg, topic) for topic in _file_topics(pkg, entry))
+    return {"guide": text} if text else {}
+
+
+def _file_topic_lines(pkg: ModelPackage) -> list[str]:
+    """Where the guide says which other files fit: needed before one is downloaded."""
+    kinds: dict[str, list[str]] = {}
+    for kind, entry in pkg.library.items():
+        for topic in _file_topics(pkg, entry):
+            kinds.setdefault(topic, []).append(f"`{kind}`")
+    return [f'- Before you choose or install another {" or ".join(names)} file, read '
+            f'`get_guide(package="{pkg.name}", topic="{topic}")`: which ones fit and what they '
+            "need." for topic, names in kinds.items()]
 
 
 async def _object_info(client: Any = None) -> dict[str, Any]:
@@ -1213,19 +1280,26 @@ def _example(pkg: ModelPackage, name: str) -> str:
 #: How to make a video with any package that makes clips. It ships with the server,
 #: not with the packages: a folder of packages of one's own (ARTHOUSE_MODELS_DIR) still
 #: gets it.
-VIDEO_GUIDE = Path(__file__).with_name("video_guide.md")
+VIDEO_GUIDE = Path(__file__).parent / "guides" / "video"
+#: Its part about other model files and LoRAs, sent with the tools that bring them.
+SHARED_FILES_PART = "files"
 
 
-def _making_video() -> str:
+@functools.cache
+def _read_video_guide() -> guide_parts.Guide:
+    return guide_parts.load(VIDEO_GUIDE, sent=[SHARED_FILES_PART])
+
+
+def _making_video() -> guide_parts.Guide:
     """The part of a video package's guide that every such package shares: the loop
     of clips, scenes, what comes back. It used to be in the video skill, which a chat
     pastes into every message; here it costs only the conversations that make video.
     What comes before a package is chosen stays in the skill."""
     try:
-        return VIDEO_GUIDE.read_text(encoding="utf-8").strip()
-    except OSError as exc:
-        logger.error("the shared video guide is missing: %s", exc)
-        return ""
+        return _read_video_guide()
+    except guide_parts.GuideError as exc:
+        logger.error("the shared video guide cannot be read: %s", exc)
+        return guide_parts.Guide()
 
 
 async def _video_guide(pkg: ModelPackage) -> str:
@@ -1293,10 +1367,11 @@ async def _video_guide(pkg: ModelPackage) -> str:
                     "with `params` for the values its page asks for. The result shows "
                     "the recipe it will run with.")
         lines += [""]
-    shared = "" if pkg.works_on else _making_video()
-    if shared:
-        lines += [shared, ""]
-    lines += ["---", "", pkg.guide, ""]
+    if files := _file_topic_lines(pkg):
+        lines += ["## Other files", *files, ""]
+    if shared := _shared_guide(pkg).text:
+        lines += [guide_parts.shown(shared, pkg.name), ""]
+    lines += ["---", "", guide_parts.shown(pkg.guide.text, pkg.name), ""]
     return "\n".join(lines)
 
 
@@ -1999,6 +2074,14 @@ async def run_workflow(workflow: str | None = None,
                 return _refuse([in_scene + " Only if the user asked for a separate video "
                                 "that continues this piece, call again with "
                                 "`apart_from_scene` true."])
+        lacks = [field for field in pkg.prompt_fields
+                 if "prompt" in values and f"{field}:" not in values["prompt"]]
+        if lacks:
+            return _refuse([f"the prompt is not in the form `{pkg.name}` reads: it lacks "
+                            + ", ".join(f"`{field}:`" for field in lacks)
+                            + f'. Read `get_guide(package="{pkg.name}")` again, write the '
+                            "whole prompt as it says, and send this call again. Nothing was "
+                            "run."])
         if preferred:
             notes.append("the server's draft choice: " + ", ".join(
                 f"{k} {v}" for k, v in preferred.items()))
@@ -2642,7 +2725,7 @@ def _library_lines(pkg: ModelPackage) -> list[str]:
                 f"- `{kind}`: param `{entry.param}`, a list of "
                 '{"name", "strength"}. Omit it to use none. '
                 f"Strength defaults to {entry.strength_default:g}.")
-    return lines
+    return lines + _file_topic_lines(pkg)
 
 
 #: How many names one `list_library` call returns, and how many generations one
@@ -3127,6 +3210,8 @@ async def list_library(kind: str, query: str | None = None, limit: int = 50,
         report["other_model"] = len(other)
         report["other_model_note"] = ("Left out: files made for another model, by what "
                                       "their weights or their page say.")
+    if page and entry.insert is not None:
+        report.update(_notes_on_files(pkg, entry))
     if len(page) == 1 and query:
         report["detail"] = await _detail(pkg, kind, entry, page[0], files)
     if not page:
@@ -3955,6 +4040,8 @@ async def _installed_report(pkg: ModelPackage, kind: str, entry: Any,
                           f'use_file(kind="{kind}", name="{done.name}").')
     else:
         report["next"] = f"Pass \"{done.name}\" in params.{entry.param}."
+    if "guide" not in report.get("use_file", {}):
+        report.update(_notes_on_files(pkg, entry))
     return report
 
 
@@ -5057,6 +5144,7 @@ async def _use_recipe_file(pkg: ModelPackage, kind: str, entry: Any, name: str |
             "This file runs with the package's own recipe. If its page gives other steps "
             "or shift, or says the speed LoRA is already included (then speed_lora is 0), "
             "ask the person and pass those in `params`.")
+    report.update(_notes_on_files(pkg, entry))
     report["next"] = (f"{workflow_names} now use this file and these values. Try a value in "
                       "one run_workflow call before keeping it here with `params`.")
     return json.dumps(report, ensure_ascii=False, indent=2)
@@ -5414,6 +5502,7 @@ async def _use_file(kind: str, name: str | None, package: str | None,
             if k != entry.param} if source == "file" else {}
     if also:
         report["also_applied"] = also
+    report.update(_notes_on_files(pkg, entry))
     return json.dumps(report, ensure_ascii=False, indent=2)
 
 

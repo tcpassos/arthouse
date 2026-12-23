@@ -5,6 +5,7 @@ the model, the files or the shapes do not allow it."""
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -167,11 +168,7 @@ def test_follows_are_checked_against_the_controls(tmp_path):
     bad = text.replace("place: {control: lines, strength: 1.0}",
                        "place: {control: nowhere, strength: 1.0}")
     assert bad != text
-    copy = tmp_path / "anima"
-    copy.mkdir()
-    for f in root.iterdir():
-        if f.is_file():
-            (copy / f.name).write_bytes(f.read_bytes())
+    copy = shutil.copytree(root, tmp_path / "anima")
     (copy / "model.yaml").write_text(bad, encoding="utf-8")
     with pytest.raises(modelpkg.PackageError, match="not one of its controls"):
         modelpkg.load_package(copy)

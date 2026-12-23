@@ -622,7 +622,7 @@ def test_the_wan_guide_says_the_draft_pace_is_natural(wan):
     spec = workflow.inputs_of(wan, "image_to_video")["motion"]
     assert "default natural where it can run, else fast" in workflow.describe(
         "motion", spec, wan.draft.prefer["motion"])
-    assert len(wan.guide) < 4096 and "wan22.extend` on the result" not in wan.guide
+    assert "wan22.extend` on the result" not in wan.guide.text
 
 
 @pytest.mark.parametrize("seen", [True, False])

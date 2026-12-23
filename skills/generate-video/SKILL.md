@@ -45,9 +45,8 @@ the video model goes on it as the guide's "Other files for the model" says.
    says a package or a workflow is not ready and names `install_package`, follow
    "Missing files" below.
 2. Call `get_guide` with that `package`. It gives the workflows, what each one
-   takes, how to write a prompt for that model, and how to make, show and continue
-   a clip or a scene ("The loop", "A scene of several clips", "What comes back").
-   Follow it.
+   takes, how to write its prompt, and how to make, show and continue a clip or a
+   scene. Follow it, and read the parts it names for what is asked.
 
 ## Another checkpoint in a model's place
 Only when the user asks for it.

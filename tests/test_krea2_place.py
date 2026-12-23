@@ -5,6 +5,7 @@ first, then who goes into it), measured on a pod (A40)."""
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 import httpx
@@ -34,11 +35,7 @@ def _package_copy(tmp_path: Path, name: str, old: str, new: str) -> Path:
     text = (root / "model.yaml").read_text(encoding="utf-8")
     changed = text.replace(old, new)
     assert changed != text
-    copy = tmp_path / name
-    copy.mkdir()
-    for f in root.iterdir():
-        if f.is_file():
-            (copy / f.name).write_bytes(f.read_bytes())
+    copy = shutil.copytree(root, tmp_path / name)
     (copy / "model.yaml").write_text(changed, encoding="utf-8")
     return copy
 

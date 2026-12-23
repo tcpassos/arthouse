@@ -65,6 +65,10 @@ requirements:
   volume_gb: 60
   comfyforge_config: comfyforge.json
 
+# MiniMax's own prompt form (its prompt guide, in guide.md): a prompt without these
+# fields is refused before it costs a render.
+prompt_fields: [integrated_multimodal_description, overall_soundscape, non_diegetic_music]
+
 params:
   model: {slot: "1.unet_name", default: minimax_h3_fl2va_pruned_w6a8.safetensors}
   # 0.4 MP (864x480 at 16:9) is the template's draft size; H3 is trained near 1 MP

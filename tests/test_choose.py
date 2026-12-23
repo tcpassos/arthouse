@@ -61,7 +61,7 @@ def test_skills_name_no_model():
     words -= {"video", "Video"}  # the video tools package; "video" is an ordinary word
     for where in (ROOT / "skills" / "generate-image" / "SKILL.md",
                   ROOT / "skills" / "generate-video" / "SKILL.md",
-                  srv.VIDEO_GUIDE):
+                  *srv.VIDEO_GUIDE.rglob("*.md")):
         skill = where.name
         text = where.read_text(encoding="utf-8")
         text = re.sub(r"\(SDXL, Flux, Illustrious\s+next\s+to\s+Anima, say\)", "", text)
@@ -133,10 +133,10 @@ async def test_what_is_not_ready_is_not_offered(monkeypatch):
 
 def test_the_video_skill_stays_small():
     # The chat pastes the skill into every message; what is about making a clip or a
-    # scene is in src/arthouse/video_guide.md, read with a video package's guide.
+    # scene is in src/arthouse/guides/video, read with a video package's guide.
     skill = (ROOT / "skills" / "generate-video" / "SKILL.md").stat().st_size
     assert skill <= 4_500, skill
-    assert srv.VIDEO_GUIDE.stat().st_size <= 10_000
+    assert (srv.VIDEO_GUIDE / "guide.md").stat().st_size <= 9_000
 
 
 @pytest.mark.asyncio

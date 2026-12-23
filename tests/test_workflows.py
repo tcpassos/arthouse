@@ -153,7 +153,6 @@ def test_wan22_as_shipped():
     assert graph["17"]["inputs"]["steps"] == graph["18"]["inputs"]["steps"] == ["22", 0]
     assert graph["17"]["inputs"]["end_at_step"] == graph["18"]["inputs"]["start_at_step"] == ["24", 1]
     assert graph["14"]["inputs"]["value"] == 3
-    assert len(pkg.guide) < 4096
 
 
 def test_wan22_loop_ends_where_it_starts():
