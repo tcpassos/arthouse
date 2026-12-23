@@ -22,7 +22,10 @@ works_on: image
 status: tested
 requirements:
   min_vram_gb: 8
-  min_ram_gb: 32
+  ran_on:
+    - {vram_gb: 8, ram_gb: 32}
+    - {vram_gb: 24, ram_gb: 16}  # on a 48 GB card and 50 GB of RAM with the rest held
+  full_vram_gb: 24  # estimated from the size of the files, not measured
   container_disk_gb: 20
   volume_gb: 35
   comfyforge_config: comfyforge.json

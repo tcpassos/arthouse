@@ -25,7 +25,8 @@ def _needs(pkg: ModelPackage) -> dict:
         return {}
     needs: dict = {"requirements": {
         "min_vram_gb": req.min_vram_gb,
-        **({"min_ram_gb": req.min_ram_gb} if req.min_ram_gb else {}),
+        **({"ran_on": [m.model_dump() for m in req.ran_on]} if req.ran_on else {}),
+        **({"full_vram_gb": req.full_vram_gb} if req.full_vram_gb else {}),
         "container_disk_gb": req.container_disk_gb,
         "volume_gb": req.volume_gb,
     }}

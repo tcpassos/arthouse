@@ -568,26 +568,52 @@ class Instruct(BaseModel):
         return [(self.folder, self.file), *((n.folder, n.file) for n in self.needs)]
 
 
+class RanOn(BaseModel):
+    """The card and the system RAM the model ran with, without failing: a real machine, or
+    a larger one with the rest of its memory held."""
+    model_config = ConfigDict(extra="forbid")
+    vram_gb: int = Field(gt=0)
+    ram_gb: int = Field(gt=0)
+
+
 class Requirements(BaseModel):
     """What a machine needs to run this model. Read by whoever provisions one (the
     comfyforge plugin, through models/index.json), so it never has to guess sizes."""
     model_config = ConfigDict(extra="forbid")
     min_vram_gb: int = Field(gt=0)
-    #: System RAM it was measured to need at `min_vram_gb`, where ComfyUI keeps in RAM
-    #: what the card has no room for. Leave it out when RAM is not what limits it.
-    min_ram_gb: int | None = Field(gt=0, default=None)
+    #: ComfyUI keeps in RAM what the card has no room for, so a larger card needs less
+    #: RAM: the machines it was measured on, smallest card first. Leave it out when RAM
+    #: is not what limits it.
+    ran_on: list[RanOn] | None = Field(default=None, min_length=1)
+    #: About how much VRAM the whole model takes on a card with room for it. An estimate,
+    #: to show how much of it a smaller card leaves in RAM; `min_vram_gb` and `ran_on`
+    #: are what a machine is chosen by.
+    full_vram_gb: int | None = Field(gt=0, default=None)
     container_disk_gb: int = Field(gt=0)
     volume_gb: int = Field(gt=0)
     #: A comfyforge config, next to model.yaml, listing the custom nodes and model
     #: files this package's workflows need.
     comfyforge_config: str | None = None
 
+    @model_validator(mode="after")
+    def _measures_agree(self) -> "Requirements":
+        if self.full_vram_gb and self.full_vram_gb < self.min_vram_gb:
+            raise ValueError("full_vram_gb is the whole model, never less than min_vram_gb")
+        rows = self.ran_on or []
+        if rows and rows[0].vram_gb != self.min_vram_gb:
+            raise ValueError("ran_on starts at min_vram_gb, the smallest card it ran on")
+        for small, large in zip(rows, rows[1:]):
+            if large.vram_gb <= small.vram_gb or large.ram_gb >= small.ram_gb:
+                raise ValueError("each row of ran_on has a larger card and less RAM than the one before")
+        return self
+
 
 class RequirementsOverride(BaseModel):
     """The requirements a variant changes. What it leaves out is the package's."""
     model_config = ConfigDict(extra="forbid")
     min_vram_gb: int | None = Field(gt=0, default=None)
-    min_ram_gb: int | None = Field(gt=0, default=None)
+    ran_on: list[RanOn] | None = Field(default=None, min_length=1)
+    full_vram_gb: int | None = Field(gt=0, default=None)
     container_disk_gb: int | None = Field(gt=0, default=None)
     volume_gb: int | None = Field(gt=0, default=None)
     comfyforge_config: str | None = None
