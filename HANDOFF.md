@@ -1,6 +1,6 @@
 # arthouse — passagem de bastão
 
-Estado em 22 de dezembro de 2026 (versão 0.21.0). Este arquivo resume o projeto, o que foi feito, o que
+Estado em 23 de dezembro de 2026 (versão 0.22.0). Este arquivo resume o projeto, o que foi feito, o que
 falta e o que é preciso para continuar em outra máquina ou em outra sessão.
 
 ## 1. O que é
@@ -43,10 +43,10 @@ a fonte das regras de pose e de roupa.
 
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
-| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.21.0`; o motor |
+| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.22.0`; o motor |
 | mcp-danbooru (até a 0.1.0, mcp-danbooru-characters) | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru | `main`, fixado pela tag `v0.2.0`; `master` congelada na 0.1.0 para as imagens até a 0.18.1; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
-| comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge (privado) | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.21.0`) |
+| comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge (privado) | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.22.0`) |
 | comfyui-docker | `C:\dev\comfyui-docker` | github.com/tcpassos/comfyui-docker | `master`; a imagem base e, em `chat/`, a imagem do chat, e em `chat/lite/`, só o chat para o PC (`arthouse-chat`) |
 | comfyforge-plugin | — | github.com/tcpassos/comfyforge-plugin (público) | plugin de agente que sobe um pod com os pacotes escolhidos de `models/index.json`; `DEFAULT_REF` em `catalog.mjs` |
 | mcp-canvas | `C:\dev\mcp-canvas` | github.com/tcpassos/mcp-canvas | a página de pintar e desenhar no chat; o arthouse a fixa por commit no `pyproject.toml` |
@@ -61,7 +61,7 @@ mudaram) e o template do chat no Runpod.
 ### Estrutura do arthouse
 
 ```
-.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.21.0)
+.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.22.0)
 .mcp.json                                      registra o arthouse, o mcp-danbooru, o civitai e o huggingface
 skills/generate-image/SKILL.md                 ciclo: pedido, ficha da cena, prompt, render, correção
 skills/generate-video/SKILL.md                 vídeo: qual caminho, o primeiro get_guide, arquivos que faltam
@@ -173,13 +173,13 @@ As imagens geradas pelo plugin instalado ficam em
   de teste do chat (`3ctbupfv6hspgc`) já não existem.
 - **Templates públicos do Runpod**: `9q2fj7ovm4` ("ComfyUI One-Click Deploy", imagem
   `tcpassos/comfyui-cloud:cu130`, volume de 50 GB) e `ga9y5isj3z` ("ComfyUI One-Click
-  Deploy with Chat", imagem `tcpassos/comfyui-cloud-chat:0.21.0`, portas 8080 e 8188,
-  `ARTHOUSE_REF=v0.21.0`, `CONFIG_URL` no config do Anima da mesma tag, sem
+  Deploy with Chat", imagem `tcpassos/comfyui-cloud-chat:0.22.0`, portas 8080 e 8188,
+  `ARTHOUSE_REF=v0.22.0`, `CONFIG_URL` no config do Anima da mesma tag, sem
   `ARTHOUSE_MODEL`, disco do contêiner de 40 GB e volume de 60 GB). O volume fica em
   60 GB por decisão do Tiago de 13/12; o texto do template avisa que vídeo (`wan22` ou `ltx25`,
   cerca de 40 GB cada) pede um pod com 110 GB, e os dois juntos cerca de 150 GB.
-  Regravado para a 0.21.0 no lançamento (item 80, imagem do chat 0.21.0, LLM Qwen4-35B-A3B
-  em duas partes, `LLM_PARALLEL` 4, `LLM_CTX` 98304), sem
+  Regravado para a 0.22.0 no lançamento (item 82, imagem do chat 0.22.0, LLM Qwen4-35B-A3B
+  de 3 bits em duas partes, `LLM_PARALLEL` 2, `LLM_CTX` 98304), sem
   `COMFYUI_TOKEN` nem senha no env. O texto do template está em
   `chat/TEMPLATE_README.md` do `comfyui-docker`; o template inteiro pode ser regravado
   pela API GraphQL do Runpod (`saveTemplate`).
@@ -1382,6 +1382,19 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     upscale. Os arquivos ficam por nome, não por versão, para uma versão descoberta depois
     entrar na cena montada mais tarde. Conferido com o leitor do Civitai rodando local, com
     os grafos do Wan, do LTX e do H3; **falta subir um vídeo de verdade**.
+
+82. **Versão 0.22.0** (23/12/2026). Os metadados do Civitai nos vídeos (item 81, #118) e, no
+    MiniMax H3, LoRAs, loop e final aproximado (#119). O mínimo de VRAM passou a ser o medido:
+    8 GB com 32 GB de RAM para H3, LTX 2.5, Wan 2.2 e angles (#116, #117). `requirements`
+    ganhou `ran_on` (placa e RAM em que rodou, a menor placa primeiro: placa maior pede menos
+    RAM) no lugar de `min_ram_gb`, que não chegou a sair, e `full_vram_gb`, o modelo inteiro
+    na placa, **estimado pelo tamanho dos arquivos e ainda não medido**; o site desenha as
+    barras de GPU e RAM com os dois e diz que é estimativa. O LLM do template passou para o
+    Qwen4-35B-A3B em 3 bits (~21 GB de VRAM, 2 conversas), com o Inkling 2 Mini (~14 GB)
+    como opção leve; o Qwen3.8 27B saiu da lista. Lançada sem teste no pod, por decisão do
+    Tiago: **falta ver os dois LLMs no chat de verdade ao lado do ComfyUI**. Imagens:
+    `comfyui-cloud-chat:0.22.0` e `arthouse-chat:0.22.0`; a imagem sem chat não mudou.
+    Plano e o que não foi testado: `release/0.22.0/`, nos arquivos do projeto.
 
 ## 6. O que falta
 

@@ -8,7 +8,7 @@ import pytest
 
 from arthouse import server
 from arthouse.catalog import _needs, build_index
-from arthouse.modelpkg import PackageError, load_package
+from arthouse.modelpkg import PackageError, Requirements, load_package
 from arthouse.render import generate as gen_mod
 
 GRAPH = {
@@ -178,7 +178,7 @@ async def test_check_environment_reports_the_variant_and_a_missing_file(demo):
     assert (report["variant"], report["variant_source"]) == ("turbo_fp4", "installed")
     assert report["variants"] == ["turbo_fp8", "turbo_fp4", "raw_fp8"]
     assert report["requirements"]["min_vram_gb"] == 12
-    assert "min_ram_gb" not in report["requirements"]            # this package says nothing of RAM
+    assert "ran_on" not in report["requirements"]            # this package says nothing of RAM
     assert report["requirements"]["comfyforge_config"].endswith("deploy.fp4.json")
     assert report["weights"] == [
         {"kind": "model", "param": "model", "file": FP4, "installed": True}]
@@ -214,9 +214,27 @@ def test_krea2_ships_both_files():
 
 def test_the_catalog_gives_the_ram_only_where_a_package_says_it(tmp_path):
     pkg = load_package(_write(tmp_path / "demo", MANIFEST.replace(
-        "requirements: {min_vram_gb: 12,", "requirements: {min_vram_gb: 12, min_ram_gb: 32,")))
-    assert _needs(pkg.with_variant("turbo_fp4"))["requirements"]["min_ram_gb"] == 32
-    assert "min_ram_gb" not in _needs(pkg)["requirements"]
+        "requirements: {min_vram_gb: 12,", "requirements: {min_vram_gb: 12, ran_on: [{vram_gb: 12, ram_gb: 32}],")))
+    assert _needs(pkg.with_variant("turbo_fp4"))["requirements"]["ran_on"] == [
+        {"vram_gb": 12, "ram_gb": 32}]
+    assert "ran_on" not in _needs(pkg)["requirements"]
+
+
+def test_the_whole_model_is_never_smaller_than_the_smallest_card():
+    needs = dict(min_vram_gb=8, container_disk_gb=20, volume_gb=40)
+    assert Requirements(**needs, full_vram_gb=24).full_vram_gb == 24
+    with pytest.raises(ValueError, match="full_vram_gb"):
+        Requirements(**needs, full_vram_gb=6)
+
+
+@pytest.mark.parametrize("rows", [
+    [{"vram_gb": 12, "ram_gb": 32}],                                 # not the smallest card
+    [{"vram_gb": 8, "ram_gb": 32}, {"vram_gb": 8, "ram_gb": 16}],    # the same card twice
+    [{"vram_gb": 8, "ram_gb": 16}, {"vram_gb": 24, "ram_gb": 16}],   # a row that says nothing
+])
+def test_the_measured_machines_go_from_the_smallest_card_up(rows):
+    with pytest.raises(ValueError, match="ran_on"):
+        Requirements(min_vram_gb=8, container_disk_gb=20, volume_gb=40, ran_on=rows)
 
 
 def test_the_catalog_lists_the_main_model_and_how_to_recognise_the_package(tmp_path):
