@@ -35,7 +35,7 @@ for one shot: each with a whole prompt in the form below, less the
 In English, in the form MiniMax documents, for every call:
 
 ```
-integrated_multimodal_description: [Shot 1] 2D-animated, a medium shot of the girl at the cafe table. She lifts the cup and blows on it. The camera pushes in with small amplitude. The girl (S1) says softly in Brazilian Portuguese: <d>[Portuguese] Você chegou bem na hora.</d>
+integrated_multimodal_description: [Shot 1] 2D-animated, a medium shot of the girl at the cafe table. She lifts the cup and blows on it. The camera pushes in with small amplitude. The girl, with a soft low voice (S1), says in Brazilian Portuguese: <d>[Portuguese] Você chegou bem na hora.</d>
 
 overall_soundscape: Rain taps on the window over a quiet room.
 
@@ -45,8 +45,6 @@ non_diegetic_music: N/A
 - Description: the style and framing, then what happens in order, with the camera and
   the sounds as they come. A cut: `[Shot 2] At 00:03.500, the camera cuts to...`. Text on
   screen in quotes: `a sign reads "OPEN LATE"`.
-- Speech only inside `<d>`, word for word, a few words a second; before it, who
-  says it and how, with (S1), (S2) for each speaker.
 - `overall_soundscape`: ambience and physical sounds. `N/A` only for total silence.
 - `non_diegetic_music`: instruments and tempo, or `N/A` for no music. Never "no music":
   music can still come. Music heard in the scene (a radio) goes in the description.
@@ -56,15 +54,21 @@ non_diegetic_music: N/A
 `first_last`: say how the first picture becomes the second. `image_at`: describe the scene,
 what leads to the image, what follows. `extend`: only what happens next. No negative prompt.
 
-## LoRAs
-A LoRA made for MiniMax H3 (fl2va, the "pruned" file when there are two) goes on with
-`loras`; prefer fl2va: one made for ref2va may do little. The package runs its own turbo
-LoRA: don't add another.
+### Camera
+Say the move as a sentence, with its target: `The camera pans right with large amplitude
+at fast speed, revealing the doorway.` Moves: zooms in / out (the lens), pushes in /
+pulls out, pans left / right, tilts up / down, trucks left / right (sideways), pedestals
+up / down, arcs around, tracks (follows someone), rolls, POV, shakes slightly / strongly,
+holds a static shot. Add `with small / large amplitude` and `at slow / fast speed` only
+when it is not a normal move.
 
-## Another checkpoint
-`use_file` takes another H3 fl2va build from `diffusion_models`. One with a turbo merged in
-needs `speed_lora` 0, with its page's steps and sampler. A ref2va file
-does not fit these workflows; a "hybrid" may.
+### Speech
+- Only inside `<d>`, word for word, never translated, a few words a second. `[Language]`
+  opens it. Outside it: who speaks, how, and (S1), (S2) for each speaker, the same all along.
+- The first time, say what the voice is like, so it stays the same: age, pitch, pace,
+  accent: `The old man with a slow, raspy voice (S1) says: <d>[English] Sit down.</d>`
+- A voice off screen, singing, people speaking together, a line that crosses a cut or is
+  cut off at the end: read [speech](references/speech.md) first.
 
 ## Licence
 The model's licence does not cover use, nor the videos made, in the European Union,

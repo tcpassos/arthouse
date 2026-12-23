@@ -32,37 +32,32 @@ In a scene each block keeps its own sound, crossfaded into the next: keep each l
 speech inside one block. No "smoother" here: the clips are 24 fps already.
 
 ## The prompt
-One paragraph in plain English, in the order things happen, as a shot list would
-say it. With a start image, it already shows what things look like: write what moves,
-what the camera does and what is heard. With `text_to_video`, describe the scene
-too. With `first_last`, say how the first picture becomes the second. With
-`image_at`, describe the scene, what leads to the image, then what follows. With
-`extend`, write what happens next, not what already happened.
+One flowing paragraph in plain English and in the present tense, 4 to 8 sentences, in the
+order things happen; no shot list or numbered shots. With a start image, it already shows
+what things look like: write what moves, what the camera does and what is heard. With
+`text_to_video`, open with the shot size and the look, then the place and its light, and
+who is there (age, hair, clothes). With `first_last`, say how the first picture becomes
+the second. With `image_at`, describe the scene, what leads to the image, then what
+follows. With `extend`, write what happens next, not what already happened.
 
-- What moves and how: "she lifts the cup and blows on it, then looks up".
-- The camera, when it matters: "push in", "handheld, following him".
-- Speech, in quotes, with who says it and how: `the man says quietly, "We should
-  go."` Keep a line short: a few words a second.
-- Sounds and music: "rain on the window", "soft piano".
-- Say "no music" or "silence" when the person wants none: it always adds sound.
+- A verb in every sentence: "she lifts the cup and blows on it, then looks up". Feelings
+  as the body shows them ("her jaw tightens"), not "she is sad".
+- A pause has to be written: "she waits a beat, then turns".
+- The camera, when it matters, and what is in view when it stops: "the camera pushes in
+  until her face fills the frame", "handheld, following him", "static frame".
+- Speech, in quotes, with who says it, how, and the language or accent: `the man says
+  quietly in Brazilian Portuguese, "Vamos embora."` Keep a line short: a few words a second.
+- Sounds and music: "rain on the window", "soft piano". Say "no music" or "silence" when
+  the person wants none: it always adds sound.
+- One kind of light in a shot, few people, simple motion. Words on screen: one or two,
+  large, and they can come out misspelt.
 
 There is no negative prompt: say what you want.
+One continuous take per clip, unless the person asks for cuts: then read
+[cuts](references/cuts.md) first.
 
-## LoRAs
-A LoRA made for LTX 2.5 (its page names "LTXV 2.5") goes on with `loras`;
-LTX-2 and LTX-2.3 ones do not fit.
-
+## Fast movement
 For fast body action (running, dancing, fighting) in `run_workflow`, set
 `motion_lora` 0.4: less smearing. Not in scenes or still or talking shots. If `mvmt_ltx_25_500.safetensors` is not in `loras`, install
 it with `install_package` (0.42 GB, Civitai); without a Civitai token tell the person
 and go on without it. Its author asks for credit.
-
-## Another checkpoint
-`use_file` takes another LTX 2.5 transformer from `diffusion_models`: a distilled
-one (int8, fp8, bf16) runs as the package's own; a `.gguf` needs city96's
-ComfyUI-GGUF node. A "dev" file needs `speed_lora` 1 (Lightricks' distilled LoRA;
-`use_file` sets it when the name or page says dev): if
-`ltx-2.5-22b-distilled-lora-450-bf16.safetensors` is not in `loras`, tell the person
-it is 8.9 GB and, if they agree, install it with `install_file` (kind `lora`) from
-`https://huggingface.co/Lightricks/LTX-2.5/resolve/main/loras/ltx-2.5-22b-distilled-lora-450-bf16.safetensors`.
-Without it a dev file comes out smeared. INT4, W4A8 and all-in-one files don't fit.

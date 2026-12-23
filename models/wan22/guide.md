@@ -38,9 +38,12 @@ says how one becomes the other. `end` similar ends near it, not on it.
 Write in plain English what happens, not what the image looks like: the image
 already shows that. One prompt describes one clip.
 
-- What moves and how: "she turns her head toward the window and smiles".
-- What the camera does, when it matters: "push in", "the camera pans left",
-  "static shot".
+- What moves, how far and how fast: "she turns her head sharply toward the window",
+  "the flag whips in the wind".
+- What the camera does, when it matters: "the camera pushes in", "pulls out", "pans
+  left", "orbits around her", "follows him from behind", "fixed camera".
+- The image sets the light and the style. To change them, change the image. Wan 2.2
+  makes no sound: leave speech and music out.
 - Keep it to one or two actions. Five seconds is short.
 - No "slowly" or "slow" unless the person wants slow motion: in a test they
   cut the clip's motion about in half.
@@ -50,15 +53,7 @@ clip ended, at its pace. It keeps the LoRAs and the recipe values of the clip it
 continues; pass `loras: []` to go on without them.
 
 ## The values of the recipe
-Leave them alone unless the person asks, or comments on a result. Change one at a
-time.
-
-- `steps`: 4 is what the speed LoRA is made for. 6 or 8 took up to 60% longer and
-  looked the same.
-- `shift`: 5. 8 changed nothing visible.
-- `cfg`: 1 with the speed LoRA. A checkpoint that is not distilled (its page says
-  20 to 40 steps) runs with `speed_lora` 0, more steps and `cfg` 3 to 6, and takes
-  far longer: `use_file` sets this from its page.
-- `nag`: 0. At cfg 1 the negative prompt does nothing; `nag` 11 makes it count
-  (needs KJNodes). Use it only when the person wants something kept out of the clip
-  ("no camera shake", "no text") and the prompt alone did not do it.
+Leave `steps`, `shift`, `cfg` and `nag` alone. When the person asks to change one, comments on
+a result the prompt cannot fix, or wants
+something kept out of the clip that the prompt did not keep out, read
+[recipe](references/recipe.md) first.

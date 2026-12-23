@@ -223,6 +223,7 @@ async def test_choosing_a_dev_file_turns_the_distilled_lora_on_even_when_its_pag
     monkeypatch.setattr(server, "_read_page", page)
     monkeypatch.setattr(server, "_fits", lambda *_: "yes")
     out = json.loads(await server.use_file(kind="model", name=DEV, package="ltx25"))
+    assert "A \"dev\" file needs `speed_lora` 1" in out["guide"]
     assert out["status"] == "ok" and out["params"].get("speed_lora") == 1.0
     pkg, name = server._workflows()["ltx25.image_to_video"]
     assert workflow_mod.inputs_of(pkg, name)["speed_lora"].default == 1.0
