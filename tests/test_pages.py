@@ -194,6 +194,30 @@ def test_a_lora_fits_the_model_whose_layers_it_changes():
                                      "c": {"shape": 7}}) == {"b": (2, 3)}
 
 
+def test_a_lora_is_compared_by_its_output_where_the_weight_is_packed():
+    """h3's w6a8 file: 6 bits in bytes, so a layer of 5376 inputs is 4032 wide in it."""
+    layers = [f"blocks.{i}.attn.qkv_proj" for i in range(8)]
+    model = {**{f"{layer}.weight": (21504, 4032) for layer in layers},
+             **{f"{layer}.weight_s_rel": (21504, 168) for layer in layers}}
+
+    def lora(outputs):
+        return {**{f"diffusion_model.{x}.lora_A.weight": (16, 5376) for x in layers},
+                **{f"diffusion_model.{x}.lora_B.weight": (outputs, 16) for x in layers}}
+    assert weights.lora_fits(lora(21504), model) == "yes"
+    assert weights.lora_fits(lora(9216), model) == "no"
+    # kohya's names, and a file with whole layers among the packed ones
+    mixed = {**model, "token_refiner.blocks.0.attn.qkv_proj.weight": (21504, 5376)}
+    kohya = {}
+    for layer in [*layers, "token_refiner.blocks.0.attn.qkv_proj"]:
+        name = "lora_unet_" + layer.replace(".", "_")
+        kohya |= {f"{name}.lora_down.weight": (16, 5376), f"{name}.lora_up.weight": (21504, 16),
+                  f"{name}.alpha": ()}
+    assert weights.lora_fits(kohya, mixed) == "yes"
+    # the same file with its weights whole is compared by the input, as any other
+    whole = {k: (21504, 5376) for k in model if k.endswith(".weight")}
+    assert weights.lora_fits(lora(21504), whole) == "yes"
+
+
 # ----- through the tools --------------------------------------------------------------
 
 def _safetensors(shapes: dict[str, tuple[int, ...]]) -> bytes:

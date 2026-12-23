@@ -338,6 +338,21 @@ async def test_use_file_makes_every_render_use_the_file(with_default_model, monk
     assert "in use:" not in await server.get_guide()
 
 
+def test_same_family_reads_past_packed_weights():
+    """A 6 bit file (w6a8) and an 8 bit one of the same model, either way round."""
+    layers = [f"blocks.{i}.attn.qkv_proj" for i in range(8)]
+    whole = {f"{x}.{k}": {"shape": v} for x in layers
+             for k, v in (("weight", [21504, 5376]), ("weight_scale", [21504, 1]))}
+    packed = {f"{x}.{k}": {"shape": v} for x in layers
+              for k, v in (("weight", [21504, 4032]), ("weight_s_rel", [21504, 168]),
+                           ("weight_s_channel", [21504]))}
+    install.check_same_family(whole, packed, "ref")
+    install.check_same_family(packed, whole, "ref")
+    other = {k: {"shape": [9216, 5376]} for k in whole}
+    with pytest.raises(install.InstallError):
+        install.check_same_family(other, packed, "ref")
+
+
 def test_same_family_ignores_the_prefix_the_weights_were_saved_under():
     ref = {f"model.diffusion_model.{k}": {"shape": v} for k, v in ANIMA.items()}
     other_prefix = {f"net.{k}": {"shape": v} for k, v in ANIMA.items()}

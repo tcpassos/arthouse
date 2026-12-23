@@ -60,7 +60,7 @@
         0
       ],
       "conditioning": [
-        "42",
+        "46",
         0
       ]
     },
@@ -405,6 +405,65 @@
     },
     "_meta": {
       "title": "end image"
+    }
+  },
+  "43": {
+    "class_type": "PrimitiveFloat",
+    "inputs": {
+      "value": 1.0
+    },
+    "_meta": {
+      "title": "End image holds until (share of the schedule)"
+    }
+  },
+  "44": {
+    "class_type": "ConditioningSetTimestepRange",
+    "inputs": {
+      "conditioning": [
+        "42",
+        0
+      ],
+      "start": 0.0,
+      "end": [
+        "43",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "With the end image"
+    }
+  },
+  "45": {
+    "class_type": "ConditioningSetTimestepRange",
+    "inputs": {
+      "conditioning": [
+        "15",
+        0
+      ],
+      "start": [
+        "43",
+        0
+      ],
+      "end": 1.0
+    },
+    "_meta": {
+      "title": "Without the end image"
+    }
+  },
+  "46": {
+    "class_type": "ConditioningCombine",
+    "inputs": {
+      "conditioning_1": [
+        "44",
+        0
+      ],
+      "conditioning_2": [
+        "45",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "Positive"
     }
   }
 }

@@ -174,7 +174,7 @@ is a light image that talks to such a pod and to an LLM you choose.
 | `krea2` | Krea 2 | Generate photos, illustrations and designs from a plain description, with text in the image and style LoRAs | tested | 16 GB (8 GB with `krea2_turbo_nvfp4.safetensors`, measured on an RTX 3070) |
 | `wan22` | Wan 2.2 | Video from an image, in clips of up to 5 seconds that can be continued clip by clip | tested | 8 GB, with 32 GB of RAM (5 s at 480 on an RTX 3070: under 5 min in the fast rhythm, about 17 in the natural one) |
 | `ltx25` | LTX 2.5 | Video with sound (speech, music, effects) from an image or a prompt, up to 10 seconds a call; between two images, in a loop, or continued | tested | 8 GB, with 32 GB of RAM (5 s in about 2 min on an RTX 3070; it uses up to 24 GB when it can) |
-| `h3` | MiniMax H3 | Video with stereo sound (speech, music, effects) from an image or a prompt, 5 to 15 seconds a call; between two images, or continued. Its licence excludes the EU, the UK, South Korea and the US: read it first (in `model.yaml`) | tested | 8 GB, with 32 GB of RAM (5 s at the draft size in under 4 min on an RTX 3070) |
+| `h3` | MiniMax H3 | Video with stereo sound (speech, music, effects) from an image or a prompt, 5 to 15 seconds a call; between two images, in a loop, or continued. Its licence excludes the EU, the UK, South Korea and the US: read it first (in `model.yaml`) | tested | 8 GB, with 32 GB of RAM (5 s at the draft size in under 4 min on an RTX 3070) |
 
 ### Extras
 
@@ -230,14 +230,14 @@ package gains an operation, a control or a param, update the table.
 | Text to video | — | ✓ | ✓ | |
 | Image to video | ✓ | ✓ | ✓ | |
 | Between two images | ✓ | ✓ | ✓ | |
-| Loop | ✓ | ✓ | — | |
+| Loop | ✓ | ✓ | ✓ | |
 | Extend | ✓ | ✓ | ✓ | |
 | Extend without drift (SVI) | ✓ | — | — | |
 | Sound | — | ✓ | ✓ | |
 | In the scene timeline (`plan_scene`), with the sound kept through cuts and joins | ✓ | ✓ | ✓ | |
 | Natural pace, about 3 times as long (not in loop or between two images) | ✓ | — | — | |
 | Negative prompt (off by default: needs `nag` or a checkpoint that is not distilled) | ✓ | — | — | |
-| LoRAs | ✓ | ✓ | — | |
+| LoRAs | ✓ | ✓ | ✓ | |
 | Another version of the model, GGUF included (`use_file`) | ✓ | ✓ | ✓ | |
 | A checkpoint that is not distilled (`speed_lora` set for it) | ✓ | ✓ | — | |
 | Single-file checkpoint | ✓ | — | — | |

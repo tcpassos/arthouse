@@ -464,17 +464,24 @@ _PREFIXES = ("model.diffusion_model.", "diffusion_model.", "net.")
 
 #: Tensors a quantised file (scaled fp8, say) adds beside each weight: not layers.
 _QUANT_EXTRAS = (".scale_weight", ".weight_scale", ".scale_input", ".input_scale",
-                 ".comfy_quant", "scaled_fp8")
+                 ".comfy_quant", "scaled_fp8", ".weight_s_rel", ".weight_s_channel",
+                 ".weight_codebook")
 
 
 def _shapes(header: dict) -> dict[str, tuple]:
-    shapes = {k: v for k, v in weights.shapes_of_header(header).items()
+    shapes = {k: v for k, v in weights.layer_shapes(weights.shapes_of_header(header)).items()
               if not k.endswith(_QUANT_EXTRAS)}
     for prefix in _PREFIXES:
         inside = {k[len(prefix):]: v for k, v in shapes.items() if k.startswith(prefix)}
         if len(inside) * 2 >= len(shapes) and inside:
             return inside
     return shapes
+
+
+def _same_shape(a: tuple | None, b: tuple) -> bool:
+    """Equal, but for a width one of the files does not give (a packed weight)."""
+    return a is not None and len(a) == len(b) and all(
+        x == y or x is None or y is None for x, y in zip(a, b))
 
 
 def check_same_family(candidate: dict, reference: dict, reference_name: str) -> None:
@@ -488,7 +495,7 @@ def check_same_family(candidate: dict, reference: dict, reference_name: str) -> 
     if not ref:
         return
     new = _shapes(candidate)
-    matching = sum(1 for k, shape in ref.items() if new.get(k) == shape)
+    matching = sum(1 for k, shape in ref.items() if _same_shape(new.get(k), shape))
     if matching / len(ref) < SAME_FAMILY:
         raise InstallError(
             f"this file is not the same kind of model as '{reference_name}': only "
@@ -503,7 +510,8 @@ def check_lora_fits(candidate: dict, model: dict, model_name: str) -> None:
                          weights.shapes_of_header(model)) == "no":
         raise InstallError(
             f"this LoRA was not made for the model of this package: the layers it changes "
-            f"are not in '{model_name}'. It would load and do nothing.")
+            f"are not in '{model_name}', or have another size there. If its page has a "
+            "version for this one (a \"pruned\" file, say), use that.")
 
 
 def size_of(url: str, *, transport: httpx.BaseTransport | None = None) -> int:

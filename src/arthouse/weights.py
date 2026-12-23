@@ -7,7 +7,8 @@ nothing read from a header is ever shown to the chat.
 The shapes answer two questions without loading a byte of weights: whether a model
 file is the same kind of model as the package's own (`install.check_same_family`), and
 whether a LoRA was trained for that model (`lora_fits`): a LoRA names the layers it
-changes, and the model must have those layers, with the same input size.
+changes, and the model must have those layers, with the same input size (the same
+output size in a layer whose weight is packed, see `layer_shapes`).
 """
 from __future__ import annotations
 
@@ -240,6 +241,10 @@ LORA_SUFFIXES = (".lora_A.weight", ".lora_B.weight", ".lora_down.weight", ".lora
                  ".hada_w2_a", ".hada_w2_b", ".lokr_w1", ".lokr_w2", ".lokr_w1_a",
                  ".lokr_w1_b", ".lokr_w2_a", ".lokr_w2_b", ".lokr_t2", ".hada_t1", ".hada_t2")
 _DOWN = (".lora_A.weight", ".lora_down.weight", ".lora_A.default.weight")
+_UP = (".lora_B.weight", ".lora_up.weight", ".lora_B.default.weight")
+#: What ComfyUI's grouped formats (w3a8 to w6a8) put beside a weight whose 3 to 6 bit
+#: values are packed into bytes.
+_PACKED = ".weight_s_rel"
 #: Blocks of the main kinds of image model (SD 1.5/SDXL, Flux, SD3): a LoRA made of
 #: them is for that kind, when the model has none.
 FOREIGN_BLOCKS = ("input_blocks_", "output_blocks_", "middle_block_", "down_blocks_",
@@ -252,10 +257,21 @@ def _norm(name: str) -> str:
     return name.replace(".", "_").casefold()
 
 
-def _layers_of_model(model: dict[str, tuple[int, ...]]) -> dict[str, tuple[int, ...]]:
+def layer_shapes(model: dict[str, tuple[int, ...]]) -> dict[str, tuple[int | None, ...]]:
+    """The shapes of a header, with None for the width of a packed weight: the header
+    gives it in bytes, not the layer's input (4032 for 5376 at 6 bits). The first
+    number, the layer's output, is as in any other file."""
+    return {key: (*shape[:-1], None)
+            if key.endswith(".weight") and len(shape) >= 2
+            and key[: -len(".weight")] + _PACKED in model else shape
+            for key, shape in model.items()}
+
+
+def _layers_of_model(
+        model: dict[str, tuple[int, ...]]) -> dict[str, tuple[int | None, ...]]:
     """{layer: weight shape} of a model, its names stripped of their prefix."""
-    found: dict[str, tuple[int, ...]] = {}
-    for key, shape in model.items():
+    found: dict[str, tuple[int | None, ...]] = {}
+    for key, shape in layer_shapes(model).items():
         if not key.endswith(".weight"):
             continue
         layer = key[: -len(".weight")]
@@ -267,14 +283,19 @@ def _layers_of_model(model: dict[str, tuple[int, ...]]) -> dict[str, tuple[int, 
     return found
 
 
+def _packed(shape: tuple[int | None, ...] | None) -> bool:
+    return bool(shape) and shape[-1] is None
+
+
 def lora_fits(lora: dict[str, tuple[int, ...]], model: dict[str, tuple[int, ...]]) -> str:
     """"yes", "no" or "unknown": whether a LoRA changes layers this model has, with
-    the same input size. Most of a LoRA's layers missing from the model means it was
-    made for another one; a few missing is a LoRA format this does not read."""
+    the same input size (the same output size where the model's weight is packed). Most
+    of a LoRA's layers missing from the model means it was made for another one; a few
+    missing is a LoRA format this does not read."""
     layers = _layers_of_model(model)
     if not layers:
         return "unknown"
-    asked: dict[str, tuple[int, ...] | None] = {}
+    asked: dict[str, int | None] = {}   # the size each layer is compared by
     for key, shape in lora.items():
         suffix = next((s for s in LORA_SUFFIXES if key.endswith(s)), None)
         if suffix is None:
@@ -287,10 +308,9 @@ def lora_fits(lora: dict[str, tuple[int, ...]], model: dict[str, tuple[int, ...]
                 layer = layer[len(prefix):]
                 break
         name = _norm(layer)
-        if suffix in _DOWN:
-            asked[name] = shape
-        else:
-            asked.setdefault(name, None)
+        asked.setdefault(name, None)
+        if len(shape) >= 2 and suffix in (_UP if _packed(layers.get(name)) else _DOWN):
+            asked[name] = shape[0] if suffix in _UP else shape[-1]
     if len(asked) < 4:
         return "unknown"
     present = [name for name in asked if name in layers]
@@ -303,9 +323,9 @@ def lora_fits(lora: dict[str, tuple[int, ...]], model: dict[str, tuple[int, ...]
         return "no" if marked * 2 > len(asked) else "unknown"
     if share < 0.9:
         return "unknown"
-    sized = [(asked[n], layers[n]) for n in present if asked[n] and len(asked[n]) >= 2
-             and len(layers[n]) >= 2]
-    if sized and sum(1 for a, m in sized if a[-1] == m[-1]) / len(sized) < 0.9:
+    sized = [(asked[n], layers[n][0 if _packed(layers[n]) else -1]) for n in present
+             if asked[n] is not None and len(layers[n]) >= 2]
+    if sized and sum(1 for a, m in sized if a == m) / len(sized) < 0.9:
         return "no"
     return "yes"
 
