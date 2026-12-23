@@ -172,6 +172,7 @@ library:
   model:
     folder: diffusion_models
     param: model
+    guide: anima-29b
     # The versions of the Anima files on Civitai, so an image can be linked to them there.
     civitai_versions:
       anima-turbo-v1.1.safetensors: 3263843
@@ -181,6 +182,7 @@ library:
   lora:
     folder: loras
     param: loras
+    guide: anima-29b
     insert:
       class_type: LoraLoaderModelOnly
       name_input: lora_name

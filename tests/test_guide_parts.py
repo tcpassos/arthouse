@@ -7,13 +7,14 @@ import pytest
 from arthouse import guide_parts
 from arthouse import server as srv
 from arthouse.modelpkg import PackageError, load_package
+from tests.test_install import ANIMA, FakeHost, _model, _use, shared, with_default_model  # noqa: F401  (fixtures)
 from tests.test_run_workflow import comfy  # noqa: F401  (a fixture)
 
 MODELS = srv.PROJECT_ROOT / "models"
 
 #: Bytes `get_guide` gives with a package before any part is asked for. It stays in the
 #: chat's context for good; what only some requests need goes in a part.
-DELIVERED_MAX = {"video": 18_500, "image": 34_000}
+DELIVERED_MAX = {"video": 18_500, "image": 26_000}
 
 
 def _folder(root, guide: str, **parts: str):
@@ -66,6 +67,14 @@ def test_a_link_elsewhere_is_not_a_part_and_bytes_that_are_not_text_say_so(tmp_p
         guide_parts.load(root)
 
 
+def test_a_part_a_library_kind_sends_needs_no_link(tmp_path):
+    root = shutil.copytree(MODELS / "krea2", tmp_path / "krea2")
+    assert "loras" in load_package(root).guide.parts
+    (root / "references" / "loras.md").unlink()
+    with pytest.raises(PackageError, match="loras.md is named and is not there"):
+        load_package(root)
+
+
 @pytest.mark.asyncio
 async def test_what_is_always_read_stays_small_and_names_every_part(no_comfyui):
     for name, pkg in srv.packages().items():
@@ -78,6 +87,31 @@ async def test_what_is_always_read_stays_small_and_names_every_part(no_comfyui):
                 continue
             assert f'`get_guide(package="{name}", topic="{topic}")`' in text, (name, topic)
             assert await srv.get_guide(name, topic) == srv._part(pkg, topic)
+
+
+@pytest.mark.asyncio
+async def test_list_library_sends_the_notes_on_loras_and_only_those(monkeypatch):
+    class Client:
+        async def model_files(self, folder):
+            return ["krea2_darkbrush.safetensors"] if folder == "loras" else ["a.safetensors"]
+
+    monkeypatch.setattr(srv, "_client", lambda: Client())
+    listed = json.loads(await srv.list_library("lora", package="krea2"))
+    assert "monochrome ink wash style" in listed["guide"]
+    assert "guide" not in json.loads(await srv.list_library("lora", query="zzz", package="krea2"))
+    assert "guide" not in json.loads(await srv.list_library("model", package="krea2"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("use", [False, True])
+async def test_an_install_sends_them_once(with_default_model, monkeypatch, use):  # noqa: F811
+    _use(monkeypatch, FakeHost(_model({**ANIMA, "extra.bias": [64]}), name="v2.safetensors"))
+    report = await srv.install_file(
+        "https://huggingface.co/u/r/resolve/main/v2.safetensors", kind="model",
+        package="anima", use=use)
+    assert json.loads(report)["status"] == "installed", report
+    assert report.count("# Anima 2.9B fine-tunes") == 1
+    assert ("guide" in json.loads(report)) != use
 
 
 @pytest.mark.asyncio
