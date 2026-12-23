@@ -4427,22 +4427,71 @@ def _fixed_files() -> dict[tuple[str | None, str], str]:
     return found
 
 
-def _needed(root: Path, folder: str, name: str, path: Path) -> str | None:
-    """Why the file cannot be deleted, or None. Compared by name and by where the files
-    are, so another folder or spelling of the same file is the same file. Reads the
-    choices strictly: raises state.Unreadable when it cannot tell what is in use."""
+def _names_of(root: Path, folder: str, path: Path) -> dict[str, set[str]]:
+    """{kind's folder: names} under which ComfyUI finds the file `path`: another folder it
+    reads for the kind, or a link, may lead to it too. Lists each folder once instead of
+    looking for every file a package names: on an object store (a Runpod Global volume)
+    each look for a file that is not there is a request, and hundreds take minutes."""
+    folders = {folder, *(entry.folder for pkg in packages().values()
+                         for entry in pkg.library.values())}
+    folders |= {at for at, _ in _fixed_files() if at is not None}
+    found: dict[str, set[str]] = {}
+    seen: dict[Path, set[str]] = {}
+    for at in folders:
+        for place in _model_places(root, at):
+            if place not in seen:
+                seen[place] = _names_in(place, path)
+            found.setdefault(at, set()).update(seen[place])
+    return found
+
+
+def _names_in(place: Path, path: Path) -> set[str]:
+    """The names, from `place` on, that lead to `path`: its own, and those through links to
+    it or to a folder it is in. Raises OSError for a folder that is there and cannot be
+    listed: a link in it would be missed."""
+    names: set[str] = set()
+    base = place.resolve()
+    if path.is_relative_to(base):
+        names.add(_plain(path.relative_to(base).as_posix()))
+    # (folder, its name from `place` on, the real folders it was reached through)
+    folders = [(base, Path(), (base,))]
+    while folders:
+        folder, prefix, through = folders.pop()
+        try:
+            with os.scandir(folder) as listing:
+                entries = list(listing)
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        for each in entries:
+            name = prefix / each.name
+            if not (each.is_symlink() or each.is_junction()):
+                if each.name == path.name and folder / each.name == path:
+                    names.add(_plain(name.as_posix()))
+                elif each.is_dir(follow_symlinks=False):
+                    folders.append((folder / each.name, name, (*through, folder / each.name)))
+                continue
+            try:
+                target = (folder / each.name).resolve()
+            except (OSError, RuntimeError):  # a link to itself leads nowhere
+                continue
+            if path.is_relative_to(target):
+                names.add(_plain((name / path.relative_to(target)).as_posix()))
+            if target not in through and target.is_dir():
+                folders.append((target, name, (*through, target)))
+    return names
+
+
+def _needed(folder: str, name: str, names: dict[str, set[str]]) -> str | None:
+    """Why the file cannot be deleted, or None. `names` is what `_names_of` found, so
+    another folder or spelling of the same file is the same file. Reads the choices
+    strictly: raises state.Unreadable when it cannot tell what is in use."""
     where = settings().model_state_dir
     for file in (choices.FILE_NAME, profiles.FILE_NAME):
         state.read(where / file)
 
-    names = {_plain(name)}
-    for place in _model_places(root, folder):
-        if path.is_relative_to(place.resolve()):
-            names.add(_plain(path.relative_to(place.resolve()).as_posix()))
-
     def is_it(at: str | None, file: str) -> bool:
-        return ((at in (None, folder) and _plain(file) in names)
-                or _model_file(root, at or folder, file) == path)
+        return (_plain(file) in names.get(at or folder, ())
+                or (at in (None, folder) and _plain(file) == _plain(name)))
     for (at, file), user in _files_in_use().items():
         if is_it(at, file):
             return (f"'{name}' is the model {user} uses. Make another one the one in use first "
@@ -4561,9 +4610,11 @@ async def remove_file(kind: str, name: str, package: str | None = None,
         return refused(f"'{name}' is not a file in ComfyUI's {entry.folder} folder; call "
                        f"list_library('{kind}') for the names.")
     key = (entry.folder, _plain(name))
+    # Off the event loop: it lists the models folders, which may be on a slow store.
     try:
-        needed = _needed(root, entry.folder, name, path)
-    except state.Unreadable as exc:
+        names = await asyncio.to_thread(_names_of, root, entry.folder, path)
+        needed = _needed(entry.folder, name, names)
+    except (OSError, state.Unreadable) as exc:
         return refused(f"what is in use cannot be told: {exc}.")
     if needed:
         return refused(needed)
@@ -4616,12 +4667,14 @@ async def remove_file(kind: str, name: str, package: str | None = None,
                                  json={"unload_models": True, "free_memory": True})
     except (ComfyError, AttributeError):
         pass
-    # Looked at once more: a render or a choice may have come in while this waited. From
-    # the last look to the mark in _deleting nothing else runs, and use_file reads it.
-    busy = await _busy()
+    # Looked at once more: a render, a choice or a link may have come in while this waited.
+    # From the last look to the mark in _deleting nothing else runs, and use_file reads it.
+    busy = None
     try:
-        needed = _needed(root, entry.folder, name, path)
-    except state.Unreadable as exc:
+        names = await asyncio.to_thread(_names_of, root, entry.folder, path)
+        busy = await _busy()
+        needed = _needed(entry.folder, name, names)
+    except (OSError, state.Unreadable) as exc:
         needed = f"what is in use cannot be told: {exc}."
     if busy or needed:
         forget_record()

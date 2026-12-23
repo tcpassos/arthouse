@@ -3,6 +3,7 @@ download that goes on in the background and switches, deleting the old one, and 
 machine finding the choice (h3 as shipped)."""
 import asyncio
 import json
+import os
 import threading
 
 import httpx
@@ -388,6 +389,71 @@ async def test_another_spelling_or_a_link_does_not_get_past_the_guards(pod):
     (pod / "unet" / OWN).write_bytes(b"x")
     assert (await delete(confirm=True))["status"] == "refused"
     assert (pod / "unet" / OWN).exists()
+
+
+@pytest.mark.parametrize("link", ["file", "folder", "inside a linked folder"])
+async def test_a_file_in_use_through_a_link_is_not_deleted(pod, link, monkeypatch):
+    folder = pod / "diffusion_models"
+    if link == "file":
+        (folder / OWN).rename(folder / "real.safetensors")
+        (folder / OWN).symlink_to(folder / "real.safetensors")
+        real = "real.safetensors"
+    elif link == "inside a linked folder":
+        real = "real.safetensors"
+        (folder / OWN).rename(folder / real)
+        apart = pod.parent / "apart"
+        apart.mkdir()
+        (apart / OWN).symlink_to(folder / real)
+        (apart / "back").symlink_to(folder)  # a loop
+        (pod / "unet").mkdir()
+        (pod / "unet" / "link").symlink_to(apart)
+        monkeypatch.setattr(server, "_files_in_use",
+                            lambda: {("diffusion_models", f"link/{OWN}"): "h3"})
+    else:  # the older folder's name leads to a folder inside the newer one
+        (folder / "sub").mkdir()
+        (folder / OWN).rename(folder / "sub" / OWN)
+        (pod / "unet").symlink_to(folder / "sub")
+        real = f"sub/{OWN}"
+    out = await delete(real, confirm=True)
+    assert out["status"] == "refused" and "h3 uses" in out["error"]
+    assert (folder / real).exists()
+
+
+async def test_nothing_is_deleted_when_a_folder_cannot_be_listed(pod, monkeypatch):
+    put(pod, "other.safetensors")
+    real = os.scandir
+
+    def broken(path):
+        if str(path).endswith("loras"):
+            raise OSError(5, "Input/output error")
+        return real(path)
+    monkeypatch.setattr(os, "scandir", broken)
+    out = await delete("other.safetensors", confirm=True)
+    assert out["status"] == "refused" and "cannot be told" in out["error"]
+    assert (pod / "diffusion_models" / "other.safetensors").exists()
+
+
+async def test_deleting_does_not_look_for_every_file_the_packages_name(pod, monkeypatch):
+    # On an object store each look for a file that is not there is a request.
+    put(pod, "other.safetensors")
+    missed, loop = [], threading.get_ident()
+
+    def counted(real):
+        def call(path, *args, **kwargs):
+            if real.__name__ == "scandir" and str(path).startswith(str(pod)):
+                assert threading.get_ident() != loop, "listed on the event loop"
+            try:
+                return real(path, *args, **kwargs)
+            except FileNotFoundError:
+                if str(path).startswith(str(pod)):
+                    missed.append(str(path))
+                raise
+        return call
+    for name in ("stat", "lstat", "scandir"):
+        monkeypatch.setattr(os, name, counted(getattr(os, name)))
+    out = await delete("other.safetensors", confirm=True)
+    assert out["status"] == "deleted"
+    assert len(missed) < 90, missed
 
 
 @pytest.mark.parametrize("file", ["choices.json", "profiles.json"])
