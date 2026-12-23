@@ -688,6 +688,10 @@ class Timeline(BaseModel):
     size_allowed: list[int | float] = Field(default_factory=list)
     #: Whether the clips have sound.
     audio: bool = False
+    #: Where a structured prompt goes on from the description to its other fields (h3:
+    #: "overall_soundscape:"). The scene's style and an element's look go in before it
+    #: when a block's prompt has it, else at the end.
+    words_before: str | None = Field(default=None, min_length=1)
     #: The workflow that shows an image at a moment inside the clip, not at its start.
     #: Run with `run_workflow`: no block of a scene uses it.
     image_at: str | None = None

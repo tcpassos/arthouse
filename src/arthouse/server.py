@@ -1080,7 +1080,7 @@ VIDEO_CHOICE = [
      "a clip between two images or one through an image longer than its longest call; a "
      "LoRA made for another model. One left: use it. A longer shot alone is not one of "
      "these: a scene joins several calls. A model that always makes sound is not ruled "
-     "out by a silent request: its prompt then says \"silence\"."),
+     "out by a silent request: its guide says how to ask for silence."),
     ("4. Among those left, what the request is about, by `Good at`, away from `Weak at`. "
      "No `Good at` on a line only means that comparisons gave it no clear strength."),
     ("5. Still even: the one used in this conversation; else ask in one line, giving "
@@ -1096,7 +1096,7 @@ def _video_facts(pkg: ModelPackage, ready: list[str]) -> str:
     tl = pkg.timeline
     assert tl is not None
     can = set(ready)
-    facts = ["Sound: always (write \"silence\" in the prompt for none)." if tl.audio
+    facts = ["Sound: always (its guide says how to ask for none)." if tl.audio
              else "Sound: none.",
              f"Up to {_number(tl.max_seconds)} s a call, {_number(tl.fps)} fps."]
     shortest = _shortest_clip(pkg)

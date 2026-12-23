@@ -136,6 +136,7 @@ timeline:
   ops: {image: image_to_video, image_end: first_last, loop: loop, continue: extend,
         text: text_to_video}
   image_at: image_at
+  words_before: "overall_soundscape:"
   carries: last_frames
   size_param: megapixels
   size_default: 0.4

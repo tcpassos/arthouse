@@ -1874,9 +1874,9 @@ async def _submit(scene_id: str, bid: str) -> tuple[Generation | None, str | Non
     spec = workflow_mod.inputs_of(pkg, op)
     inputs: dict[str, Any] = {}
     from arthouse import elements_server  # imports this module
-    prompt = elements_server.video_text(scene, b, p["start"])
+    prompt = elements_server.video_text(scene, b, p["start"], tl.words_before)
     if scene.style:
-        prompt = f"{prompt}. {scene.style}" if prompt else scene.style
+        prompt = scenes.with_words(prompt, scene.style, tl.words_before)
     if "prompt" in spec:
         inputs["prompt"] = prompt
     secs = min(max(b.seconds, p["min_seconds"]), p["max_seconds"])
