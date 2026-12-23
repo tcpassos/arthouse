@@ -335,6 +335,13 @@ def text(prompt_id: str | None) -> str | None:
     return reading[1] if reading else None
 
 
+def quiet_for(prompt_id: str | None) -> float | None:
+    """Seconds since ComfyUI last said anything of a prompt this process sent. None when
+    that says nothing of the prompt: not followed here, or the socket dropped since."""
+    p = lookup(prompt_id)
+    return None if p is None or p.stale else _now() - p.touched
+
+
 # --- reporting to whoever waits ------------------------------------------------------
 
 Report = Callable[[str], Awaitable[None]]

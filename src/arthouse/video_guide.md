@@ -81,9 +81,9 @@ Only when this guide has a "Scenes:" line above.
    `get_scene` says in `next`.
 
 ### What comes back
-- `"running"`: the clip is still being made. Call `get_generation` with that id.
-  Never run the workflow again for the same clip. When the result says to stop
-  waiting, tell the user it is still rendering and stop.
+- `"running"`: the clip is still being made. Call `get_generation` with that id, again
+  each time its `next` says so: a long clip takes several calls. Never run the workflow
+  again for the same clip. Stop only when `next` says to, and tell the user why.
 - A refusal with `send`: the call was not run. Send exactly what `send` holds,
   after filling in what it left out. When it says to ask the person, ask.
 - `notes`: something was changed to fit a limit. Tell the user in one line.

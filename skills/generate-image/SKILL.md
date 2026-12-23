@@ -169,7 +169,7 @@ are kept with that file.
 
 ### When a render does not come back done
 
-- Status `running`: call `get_generation` with the id until it is done.
+- Status `running`: call `get_generation` with the id while `next` says so.
 - Status `error` or `failed`: read the message. If changing your inputs can fix it,
   fix and retry once. If it is about ComfyUI, missing nodes or models, call
   `check_environment` and tell the user what it found. Do not retry blindly.

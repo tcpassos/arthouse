@@ -280,6 +280,47 @@ async def test_slow_render_stays_running_and_resumes(pkg, tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_an_image_comfyui_lost_fails_only_where_it_was_sent(pkg, tmp_path):
+    def restarted(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"queue_running": [], "queue_pending": []}
+                              if request.url.path == "/queue" else {})
+
+    gens, images = tmp_path / "generations", tmp_path / "images"
+    gen = await gen_mod.start(_client(FakeComfy()), pkg, gens, prompt="p")
+    assert gen.comfyui_url == "http://comfy.test"
+    older = gen.model_copy(update={"comfyui_url": None})
+    kept = await gen_mod.finish(_client(restarted), older, gens, images, timeout=0.2, poll=0.0)
+    assert kept.status == "running"
+    lost = await gen_mod.finish(_client(restarted), gen, gens, images, timeout=5.0, poll=0.0)
+    assert lost.status == "failed" and "no longer has prompt" in lost.error
+
+
+@pytest.mark.asyncio
+async def test_a_slow_image_is_followed_like_a_video(pkg, tmp_path, monkeypatch):
+    from arthouse import server
+    monkeypatch.setenv("ARTHOUSE_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ARTHOUSE_RENDER_WAIT", "0")
+    monkeypatch.setattr(server, "_settings", None)
+
+    def rendering(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"queue_running": [[0, "pid-1"]], "queue_pending": []}
+                              if request.url.path == "/queue" else {})
+
+    asked: list[str | None] = []
+    monkeypatch.setattr(server, "_client_of",
+                        lambda gen: asked.append(gen.comfyui_url) or _client(rendering))
+    folder = server.settings().generations_dir
+    gen = await gen_mod.start(_client(FakeComfy()), pkg, folder, prompt="p")
+    told = json.loads((await server.get_generation(gen.id))[0])
+    assert told["next"] == server._CALL_AGAIN and "prompt" not in told
+    assert set(asked) == {"http://comfy.test"}  # where it was sent, whatever `connect` says now
+    gen.created_at -= 3 * 3600
+    gen_mod.save_generation(folder, gen)
+    told = json.loads((await server.get_generation(gen.id))[0])
+    assert told["next"].startswith("Not done 2 hours after")
+
+
+@pytest.mark.asyncio
 async def test_finished_without_images_is_reported(pkg, tmp_path):
     gen, _, _ = await _run(FakeComfy(outputs={}), pkg, tmp_path)
     assert gen.status == "failed" and "no image" in gen.error
