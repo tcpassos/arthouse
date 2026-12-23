@@ -386,6 +386,26 @@ class BlockMap(BaseModel):
         return self
 
 
+class Forms(BaseModel):
+    """The words that tell apart, in a file's name, two forms of one model whose weights
+    look the same (an image-to-video build and a reference one, say)."""
+    model_config = ConfigDict(extra="forbid")
+    own: list[str] = Field(min_length=1)
+    other: list[str] = Field(min_length=1)
+    #: Why the other form does not work here, in one sentence.
+    help: str
+
+    def other_in(self, name: str) -> str | None:
+        """The word that says a file is only of the other form, or None."""
+        low = name.lower()
+
+        def said(words: list[str]) -> str | None:
+            return next((w for w in words
+                         if re.search(rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", low.replace("_", " "))),
+                        None)
+        return None if said(self.own) else said(self.other)
+
+
 class LibraryEntry(BaseModel):
     """A ComfyUI model folder the agent may pick from.
 
@@ -415,6 +435,8 @@ class LibraryEntry(BaseModel):
     #: For a LoRA kind: how to renumber a LoRA made for a model with fewer blocks
     #: than the one a render uses (see `BlockMap`).
     block_maps: list[BlockMap] = Field(default_factory=list)
+    #: For a model that comes in two forms only a file's name tells apart.
+    forms: Forms | None = None
 
     @model_validator(mode="after")
     def _folder_is_one_segment(self) -> LibraryEntry:

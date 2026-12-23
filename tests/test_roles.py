@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from arthouse import choices, roles, server
+from arthouse import choices, roles, server, state
 from test_variants import FP8, _Comfy, _write
 
 FINE = "demo_finetune.safetensors"
@@ -214,4 +214,4 @@ async def test_a_refused_file_is_tried_again_once_it_changes(demo, monkeypatch, 
     use([FINE])
     await server.available()
     assert choices.read(data, "demo") == {"model": FINE}
-    assert not (data / roles.REFUSED).exists() or roles._load(data / roles.REFUSED) == {}
+    assert not (data / roles.REFUSED).exists() or state.load(data / roles.REFUSED) == {}

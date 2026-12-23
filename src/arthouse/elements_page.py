@@ -298,9 +298,11 @@ async def _model_files(pkg: Any) -> dict[str, Any]:
     except (TypeError, ValueError):
         listed = {}
     own = pkg.operation(gen_mod.OPERATION).params[param].default
-    names = [own, *[f for f in listed.get("files", []) if f != own]]
+    names = listed.get("files", [])
+    if own in names or not names:  # not when it was deleted for another one
+        names = [own, *[f for f in names if f != own]]
     follow = modelpkg.follows(pkg).get("place")
-    data_dir = _cfg().data_dir
+    data_dir = _cfg().model_state_dir
 
     def read() -> list[dict[str, Any]]:  # the weights' headers, off the event loop
         files = []

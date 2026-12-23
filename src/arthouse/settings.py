@@ -129,6 +129,15 @@ class PluginSettings:
     #: from (see arthouse.attachments). Unset, it cannot.
     openwebui_url: str = ""
 
+    #: A folder that lives as long as the models, for what was chosen for them (see
+    #: arthouse.state): set where the models outlive the data (a pod with only a Runpod
+    #: Global volume). Unset, the data directory.
+    shared_state_dir: Path | None = None
+
+    @property
+    def model_state_dir(self) -> Path:
+        return self.shared_state_dir or self.data_dir
+
     @property
     def images_dir(self) -> Path:
         return self.data_dir / "images"
@@ -160,5 +169,6 @@ def load_settings() -> PluginSettings:
         install_max_mb=int(os.environ.get("ARTHOUSE_INSTALL_MAX_MB", "8192")),
         comfyui_restart=os.environ.get("ARTHOUSE_COMFYUI_RESTART", "").strip(),
         comfyui_config=_optional_path("ARTHOUSE_COMFYUI_CONFIG"),
+        shared_state_dir=_optional_path("ARTHOUSE_MODEL_STATE_DIR"),
         openwebui_url=os.environ.get("ARTHOUSE_OPENWEBUI_URL", "").strip().rstrip("/"),
     )

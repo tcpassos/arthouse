@@ -22,11 +22,15 @@ import logging
 from pathlib import Path
 from typing import Callable
 
+from arthouse import state
+
 logger = logging.getLogger(__name__)
 
 PREFIX = "arthouse:"
 APPLIED = "roles-applied.json"
 REFUSED = "roles-refused.json"
+#: Every set of roles applied so far, by package, where the record is shared.
+EARLIER = "roles-earlier.json"
 
 
 def _file_name(model: dict) -> str:
@@ -62,40 +66,25 @@ def read(config: Path) -> dict[str, dict[str, str]]:
 
 
 def applied(data_dir: Path) -> dict[str, dict[str, str]]:
-    try:
-        data = json.loads((data_dir / APPLIED).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
-def _load(path: Path) -> dict:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
-def _save(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    scratch = path.with_name(f"{path.name}.tmp")
-    scratch.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    scratch.replace(path)
+    return state.load(data_dir / APPLIED)
 
 
 def pending(config: Path | None, data_dir: Path,
-            stamp: Callable[[str, dict[str, str]], str | None] | None = None
-            ) -> dict[str, dict[str, str]]:
+            stamp: Callable[[str, dict[str, str]], str | None] | None = None,
+            *, shared: bool = False) -> dict[str, dict[str, str]]:
     """The roles of the config not applied yet, by package: all of a package's
     roles when any of them changed, since a pair is applied as one, and {} for a
     package whose roles were applied and are no longer in the config. A refused
-    package comes back when `stamp` (its files' sizes and times) says they changed."""
+    package comes back when `stamp` (its files' sizes and times) says they changed.
+
+    `shared`: the record is kept with the models, where machines with other configs keep
+    theirs. A role is then applied once for all of them, and none is undone: two configs
+    that differ would otherwise change the model back and forth at every start."""
     if config is None:
         return {}
     done = applied(data_dir)
     now = read(config)
-    refused = _load(data_dir / REFUSED) if stamp is not None else {}
+    refused = state.load(data_dir / REFUSED) if stamp is not None else {}
 
     def changed(package: str, files: dict[str, str]) -> bool:
         record = refused.get(package)
@@ -104,26 +93,30 @@ def pending(config: Path | None, data_dir: Path,
         current = stamp(package, files)
         return current is not None and current != record.get("stamp")
 
+    earlier = state.load(data_dir / EARLIER) if shared else {}
     todo = {package: files for package, files in now.items()
-            if done.get(package) != files or changed(package, files)}
+            if (done.get(package) != files and files not in (earlier.get(package) or []))
+            or changed(package, files)}
+    if shared:
+        return todo
     # A package whose roles left the config: {} undoes them.
     todo.update({package: {} for package, files in done.items() if files and package not in now})
     return todo
 
 
 def mark(data_dir: Path, package: str, files: dict[str, str], *,
-         refused: str | None = None) -> None:
+         refused: str | None = None, shared: bool = False) -> None:
     """Record that a package's roles were applied, or refused: then `refused` is the
     files' stamp, and they are tried again only when it changes. {} records that none
     is in effect."""
-    data = applied(data_dir)
-    data[package] = files
-    _save(data_dir / APPLIED, data)
-    kept = _load(data_dir / REFUSED)
+    if shared:
+        def keep(data: dict) -> None:
+            seen = [*(data.get(package) or []), applied(data_dir).get(package), files]
+            data[package] = [f for i, f in enumerate(seen) if f and f not in seen[:i]]
+        state.change(data_dir / EARLIER, keep)
+    state.change(data_dir / APPLIED, lambda data: data.update({package: files}))
     if refused is not None:
-        kept[package] = {"files": files, "stamp": refused}
-    elif package not in kept:
-        return
-    else:
-        kept.pop(package)
-    _save(data_dir / REFUSED, kept)
+        state.change(data_dir / REFUSED, lambda data: data.update(
+            {package: {"files": files, "stamp": refused}}))
+    elif package in state.load(data_dir / REFUSED):
+        state.change(data_dir / REFUSED, lambda data: data.pop(package, None))

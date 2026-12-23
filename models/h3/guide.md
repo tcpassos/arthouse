@@ -54,13 +54,13 @@ There is no negative prompt: say what you want.
 
 ## LoRAs
 A LoRA made for MiniMax H3 (fl2va, the "pruned" file when there are two) goes on with
-`loras`; prefer fl2va: one made for ref2va may do little. The package always runs a turbo LoRA (8 steps): don't
-add another turbo or "lightning" one. If the page's strength looks overdone, lower it.
+`loras`; prefer fl2va: one made for ref2va may do little. The package runs its own turbo
+LoRA: don't add another. If the page's strength looks overdone, lower it.
 
 ## Another checkpoint
-`use_file` takes another H3 fl2va build from `diffusion_models` (the templates'
-`minimax_h3_fl2va_pruned_int8_convrot.safetensors`, 21 GB, or fp8/bf16 ones). The
-ref2va files are another model and don't fit these workflows.
+`use_file` takes another H3 fl2va build from `diffusion_models`. One with a turbo merged in
+needs `speed_lora` 0, with its page's steps and sampler. A ref2va file is another form and
+does not fit these workflows; a "hybrid" may.
 
 ## Licence
 The model's licence does not cover use, nor the videos made, in the European Union,

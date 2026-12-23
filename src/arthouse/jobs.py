@@ -29,6 +29,8 @@ class Job:
     done: list[dict[str, Any]] = field(default_factory=list)
     started: float = field(default_factory=time.time)
     finished: float | None = None
+    #: What to do when it ends, which a later call may still change.
+    then: dict[str, Any] = field(default_factory=dict)
 
     def step(self, doing: str) -> None:
         self.doing = doing
@@ -45,13 +47,14 @@ class Job:
         return out
 
 
-def start(key: str, title: str, work: Callable[[Job], None]) -> Job:
+def start(key: str, title: str, work: Callable[[Job], None], *,
+          then: dict[str, Any] | None = None) -> Job:
     """Run `work(job)` in a thread. One job per key at a time: a running one is returned."""
     with _lock:
         current = _jobs.get(key)
         if current is not None and current.status == "running":
             return current
-        job = _jobs[key] = Job(key=key, title=title)
+        job = _jobs[key] = Job(key=key, title=title, then=dict(then or {}))
 
     def run() -> None:
         try:
@@ -66,6 +69,12 @@ def start(key: str, title: str, work: Callable[[Job], None]) -> Job:
 
     threading.Thread(target=run, name=f"arthouse-job-{key}", daemon=True).start()
     return job
+
+
+def forget(key: str) -> None:
+    """Drop a job whose end was already told."""
+    with _lock:
+        _jobs.pop(key, None)
 
 
 def get(key: str) -> Job | None:

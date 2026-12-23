@@ -152,13 +152,14 @@ link, or a file already in `list_library`):
 1. **Only the same model family.** A file from another family (SDXL, Flux, Illustrious
    next to Anima, say) does not work with this workflow and guide; say so instead of
    trying (arthouse also refuses it by its weights).
-2. **From a link:** the same rule as for a LoRA (its step 2), then call `install_file` with
-   `kind` set to the model kind from `get_guide`. Report `checked_against`: when it says
-   "not checked", the file could not be compared, so say that too.
-3. **Make it the one in use:** call `use_file` with that kind and the file name, only when
-   the user wants it. From then on every render uses it, also in later conversations
-   (`get_guide` shows it).
-4. **Back to the default:** call `use_file` with the kind and no name.
+2. **From a link:** the same rule as for a LoRA (its step 2), then `install_file` with the
+   model `kind` from `get_guide`, and `use=true` when they want it in use. Say so when
+   `checked_against` says "not checked".
+3. **Already installed:** `use_file` with that kind and the file name, only when the user
+   wants it. Every render then uses it, in later conversations too; with no name, back to
+   the default.
+4. **Room on the disk:** after a render with the new one came out well, offer to delete the
+   old one (`remove_file`).
 
 Steps and CFG may differ between versions; follow the guide's notes on model versions,
 and pass those in `params` only when the guide or the user says so. When `use_file`

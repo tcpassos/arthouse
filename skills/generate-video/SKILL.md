@@ -49,6 +49,16 @@ the video model goes on it as the guide's "Other files for the model" says.
    a clip or a scene ("The loop", "A scene of several clips", "What comes back").
    Follow it.
 
+## Another checkpoint in a model's place
+Only when the user asks for it.
+1. By link: `install_file` with `kind="model"`, the `package` and `use=true`; if it lists
+   several files, show the ones that suit as numbered options with their size. Already
+   installed: `use_file`.
+2. Say its values. If the answer has `ask`, ask it once and keep the reply with `use_file`
+   (`params`).
+3. Offer one short clip. Only after it came out well, ask whether to delete the model used
+   before (`remove_file`, first without `confirm`).
+
 ## Missing files
 A file or a node a workflow needs comes only from `install_package`, with the package
 the refusal or the guide names. Call it without `confirm`, tell the user what it

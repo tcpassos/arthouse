@@ -2,7 +2,7 @@
 # image or a prompt, up to 15 seconds a call, between two images, through an image at a moment inside the clip, in a loop or continued.
 #
 # The graphs are Comfy-Org's "MiniMax H3 Image to Video" template (workflow_templates,
-# video_minimax_h3_i2v.json) exported to API form, with its turbo LoRA always on
+# video_minimax_h3_i2v.json) exported to API form, with its turbo LoRA on
 # (8 steps), the picture's proportions taken from the image and the clip cut to the
 # frames asked for (the model makes whole 17-frame blocks: 5 s are 124 frames). They
 # use ComfyUI's own nodes only (v0.47 or newer). extend anchors the video's last 22
@@ -76,6 +76,28 @@ params:
     min: 0.2
     max: 1.0
     help: Size of the picture in millions of pixels. The image's proportions are kept. 1.0 is the model's own size, about 3 times slower than 0.4.
+  # The recipe of the package's own model with its turbo LoRA. Another checkpoint brings
+  # its own through use_file: many on Civitai have a turbo merged in (speed_lora 0) and
+  # name another sampler. The scheduler stays `simple`: first_last's `similar` counts on
+  # its even steps.
+  steps:
+    slot: "8.steps"
+    default: 8
+    min: 4
+    max: 40
+    cap: {max: 12, param: speed_lora, value: 0.0,
+          help: "More steps are for a checkpoint that is not distilled: set speed_lora to 0 too."}
+  sampler:
+    slot: "7.sampler_name"
+    default: res_multistep
+    allowed: [res_multistep, euler, euler_ancestral, lcm, er_sde]
+  speed_lora:
+    slot: "5.strength_model"
+    default: 1.0
+    min: 0
+    max: 1.5
+    bypass: {value: 0.0, input: model}
+    help: Strength of the turbo LoRA. 0 for a checkpoint that already has a turbo merged in.
 
 library:
   # Another H3 fl2va build (the templates' int8, fp8, bf16) from Comfy-Org's folder.
@@ -84,6 +106,11 @@ library:
     folder: diffusion_models
     param: model
     max_mb: 70000
+    # Both forms have the same weights by name and shape: only the name tells them apart.
+    forms:
+      own: [fl2va, fl2v]
+      other: [ref2va, ref2v]
+      help: It is made to follow reference pictures, which these workflows do not send.
   # A LoRA goes on after the turbo one, which stays on. The 57 H3 files looked at on
   # Civitai (23/12/2026) have 2 to 900 MB, but for some turbo ones of 2.4 GB, which
   # have no place beside the package's own. Measured (RTX 3070, 23/12/2026,
@@ -195,7 +222,9 @@ operations:
         # were not run. No jump at the end.
         sets:
           similar:
-            slots: {"43.value": 0.5625}
+            # 4.56 of 8 steps. Not a multiple of 1/steps for any count from 4 to 40, so
+            # it always falls between two.
+            slots: {"43.value": 0.57}
     output: {node: "20", type: video}
   # The image as a MiniMaxH3AddGuide at one frame inside the clip and none at its ends.
   # The text encoder does not see it, so the prompt has to describe the scene.
