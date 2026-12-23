@@ -1,5 +1,5 @@
 # MiniMax H3 model package: video with stereo sound (speech, effects, music) from an
-# image or a prompt, up to 15 seconds a call, between two images or continued.
+# image or a prompt, up to 15 seconds a call, between two images, in a loop or continued.
 #
 # The graphs are Comfy-Org's "MiniMax H3 Image to Video" template (workflow_templates,
 # video_minimax_h3_i2v.json) exported to API form, with its turbo LoRA always on
@@ -34,7 +34,7 @@
 # came out in the words asked. Not rendered with these graphs: 1 MP.
 name: h3
 title: MiniMax H3
-description: Video with stereo sound (speech, music, effects) from an image or a prompt, up to 15 seconds a call, between two images or continued. Clean on-screen text. Its licence excludes the EU, the UK, South Korea and the US.
+description: Video with stereo sound (speech, music, effects) from an image or a prompt, up to 15 seconds a call, between two images, in a loop or continued. Clean on-screen text. Its licence excludes the EU, the UK, South Korea and the US.
 status: tested
 
 # From a blind comparison of 5 s drafts beside wan22 and ltx25 (21/12/2026: an anime
@@ -47,13 +47,14 @@ choose:
   good_at: anime and painted pictures in subtle movement, anime and photos in fast action
 
 base_models:
-  civitai: []
+  civitai: [MiniMax H3]
   huggingface: [MiniMaxAI/MiniMax-H3, Comfy-Org/MiniMax-H3]
 
 # 18 GB of model and LoRA, the text encoder before it; ComfyUI keeps in RAM what the card
 # has no room for. image_to_video at 0.4 MP on an 8 GB RTX 3070 with 32 GB of RAM (1.7 GB
 # left free, 41 GB of virtual memory in use): 5 seconds in under 4 minutes, 10 in under
-# 10. The other operations, 15 seconds and 1 MP are measured on a 48 GB card only.
+# 10. text_to_video, first_last and loop at 0.4 MP, 5 seconds, also under 4 minutes there.
+# extend, 15 seconds and 1 MP are measured on a 48 GB card only.
 requirements:
   min_vram_gb: 8
   min_ram_gb: 32
@@ -80,6 +81,21 @@ library:
     folder: diffusion_models
     param: model
     max_mb: 70000
+  # A LoRA goes on after the turbo one, which stays on. The 57 H3 files looked at on
+  # Civitai (23/12/2026) have 2 to 900 MB, but for some turbo ones of 2.4 GB, which
+  # have no place beside the package's own. Measured (RTX 3070, 23/12/2026,
+  # text_to_video, one seed): a 90s anime style LoRA at strength 1 changed the drawing as
+  # its page says, in the same time (220 s against 222 s).
+  lora:
+    folder: loras
+    param: loras
+    max_mb: 2048
+    insert:
+      class_type: LoraLoaderModelOnly
+      name_input: lora_name
+      strength_input: strength_model
+      model_input: model
+      into: {class_type: BasicGuider, input: model, title: guider}
 
 # The scene editor (plan_scene). Each block is one call; its sound goes into the joined
 # video. A block that continues another is the extend of the last 2 s of that block,
@@ -87,7 +103,8 @@ library:
 timeline:
   max_seconds: 15
   fps: 24
-  ops: {image: image_to_video, image_end: first_last, continue: extend, text: text_to_video}
+  ops: {image: image_to_video, image_end: first_last, loop: loop, continue: extend,
+        text: text_to_video}
   carries: last_frames
   size_param: megapixels
   size_default: 0.4
@@ -157,6 +174,46 @@ operations:
         min: 5
         max: 15
         help: Length of the clip, 5 to 15 seconds. 24 frames a second.
+      end:
+        default: exact
+        allowed: [exact, similar]
+        help: "similar: the clip heads for the end image and ends close to it, not on it."
+        # The end image guides the steps up to node 43's share of the schedule, the
+        # start image alone the rest (ConditioningSetTimestepRange), as in wan22:
+        # MiniMaxH3AddGuide has no strength. The share falls between two of the 8 steps
+        # (on one, both would run). Measured on an RTX 3070 (23/12/2026, 0.4 MP, 5 s, two
+        # seeds, a bird standing to the bird in flight, SSIM (grey, 128 px) of the last
+        # frame to the end image placed between no end image (0) and exact (1)), by the
+        # steps the end image guides: 1, 0.04 and -0.02; 2, 0.16 and 0.10; 3, 0.23 and 0.14, the place
+        # changed (another house in one seed); 4, 0.28 and 0.31; 5, 0.51 and 0.42, the
+        # image's framing and place, the pose only near (wings folded in one seed). 6 and 7
+        # were not run. No jump at the end.
+        sets:
+          similar:
+            slots: {"43.value": 0.5625}
+    output: {node: "20", type: video}
+  # first_last with the same image at both ends; the last frame (the image again) is
+  # left out and the sound cut to the same length. Both ends take the image already cut
+  # to the clip's size: the two nodes fit it differently (stretched, and cut from its
+  # middle), which would show where the clip starts over. Nothing guides the sound.
+  # Measured on an RTX 3070 (23/12/2026, 5 s at 0.4 MP, a square and a wide image, one
+  # seed each, about 235 s): the last frame differs from the first by 0.6 to 0.7% of the
+  # range, and the sound is near silent on both sides of the cut. The picture stays
+  # nearly still for 0.5 to 1 s on each side, so the clip rests there.
+  loop:
+    workflow: loop.json
+    description: >-
+      A clip with sound that starts and ends on the same image, made to play over and
+      over without a jump in the picture.
+    slots: {positive: "15.prompt", seed: "9.noise_seed"}
+    params:
+      image: {slot: "30.image", type: image, required: true}
+      seconds:
+        slot: "13.value"
+        default: 5
+        min: 5
+        max: 15
+        help: Length of the loop, 5 to 15 seconds.
     output: {node: "20", type: video}
   # The video's last 22 frames and their sound (silence for a silent video) anchored
   # at frame 0 of a new clip (MiniMaxH3AddGuide); the frames after those 22, and the

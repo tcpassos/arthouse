@@ -5,7 +5,11 @@
   brought in with `import_image`). The usual way.
 - `h3.text_to_video`: no image, only the prompt; `aspect` sets the proportions.
   Prefer an image first when the look matters: the person sees it before the clip.
-- `h3.first_last`: from `image` to `end_image`, two pictures of the same scene.
+- `h3.first_last`: from `image` to `end_image`, two pictures of the same
+  scene. `end` similar ends near the image (its framing and place, a pose of its own), not on it.
+- `h3.loop`: starts and ends on the same image, to play over and over. Describe a
+  movement that comes back to where it began. Nothing guides the sound across the
+  seam: ask for a steady one (rain, a hum) or "silence", not speech or music.
 - `h3.extend`: continues a video (24 fps, one made here) from its last 22 frames and
   their sound, and returns the whole video, `add_seconds` longer (up to 30 s and
   1344 px in). Run it again for more. Faces lose detail first over many runs.
@@ -43,6 +47,11 @@ second. With `extend`, write what happens next, not what already happened.
 - Say "no music" or "silence" when the person wants none.
 
 There is no negative prompt: say what you want, not what to avoid.
+
+## LoRAs
+A LoRA made for MiniMax H3 (fl2va, the "pruned" file when there are two) goes on with
+`loras`; prefer fl2va: one made for ref2va may do little. The package always runs a turbo LoRA (8 steps): don't
+add another turbo or "lightning" one. If the page's strength looks overdone, lower it.
 
 ## Another checkpoint
 `use_file` takes another H3 fl2va build from `diffusion_models` (the templates'

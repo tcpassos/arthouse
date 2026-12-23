@@ -1,4 +1,4 @@
-"""The h3 package (MiniMax H3): its four workflows, the clip cut to the seconds asked
+"""The h3 package (MiniMax H3): its five workflows, the clip cut to the seconds asked
 for, the files it installs, and extend's guide by the video's last frames and sound."""
 import json
 import re
@@ -34,22 +34,26 @@ def _graph(name):
 
 def test_the_workflows_and_their_inputs():
     pkg = _pkg()
-    assert list(pkg.workflows()) == ["image_to_video", "text_to_video", "first_last", "extend"]
+    assert list(pkg.workflows()) == ["image_to_video", "text_to_video", "first_last", "loop",
+                                     "extend"]
     assert list(workflow_mod.inputs_of(pkg, "text_to_video")) == [
         "prompt", "seed", "model", "megapixels", "aspect", "seconds"]
     assert "megapixels" not in workflow_mod.inputs_of(pkg, "extend")
     assert workflow_mod.inputs_of(pkg, "extend")["video"].fps == 24
     assert pkg.timeline.fps == 24 and pkg.timeline.audio and pkg.timeline.max_seconds == 15
-    assert "loop" not in pkg.workflows() and len(pkg.guide) < 4096
+    assert pkg.timeline.ops.loop == "loop" and len(pkg.guide) < 4096
 
 
-@pytest.mark.parametrize("name", ["image_to_video", "text_to_video", "first_last"])
+@pytest.mark.parametrize("name", ["image_to_video", "text_to_video", "first_last", "loop"])
 def test_megapixels_reaches_the_picture_size(name):
     graph = _build(name, megapixels=1.0)
     assert graph["31"]["inputs"]["resize_type.megapixels"] == 1.0
 
 
-@pytest.mark.parametrize("name", ["image_to_video", "text_to_video", "first_last", "extend"])
+ALL = ["image_to_video", "text_to_video", "first_last", "loop", "extend"]
+
+
+@pytest.mark.parametrize("name", ALL)
 def test_the_prompt_seed_and_model_reach_their_nodes(name):
     graph = _build(name, seconds=7) if name != "extend" else _build(name, add_seconds=7)
     assert graph["15"]["inputs"]["prompt"] == "a dog barks"
@@ -62,7 +66,8 @@ def test_the_prompt_seed_and_model_reach_their_nodes(name):
     assert graph["7"]["inputs"]["sampler_name"] == "res_multistep"
 
 
-@pytest.mark.parametrize("name,low,high", [("image_to_video", 5, 15), ("extend", 4, 14)])
+@pytest.mark.parametrize("name,low,high", [("image_to_video", 5, 15), ("loop", 5, 15),
+                                           ("extend", 4, 14)])
 def test_seconds_stay_in_the_models_range(name, low, high):
     key = "add_seconds" if name == "extend" else "seconds"
     spec = workflow_mod.inputs_of(_pkg(), name)[key]
@@ -116,7 +121,48 @@ def test_first_last_puts_the_end_image_on_the_last_frame_kept():
     assert guide["latent"] == ["15", 1] and guide["frame_idx"] == ["41", 1]
     assert _frames(graph["41"]["inputs"]["expression"], 7) == 7 * 24
     assert _frames(graph["14"]["inputs"]["expression"], 7) - 1 == 7 * 24
+    # exact (the default): the end image guides every step
+    built = _build("first_last")
+    assert built["43"]["inputs"]["value"] == 1.0
+
+
+def test_first_last_similar_lets_go_of_the_end_image_between_two_steps():
+    graph = _build("first_last", end="similar")
+    share = graph["43"]["inputs"]["value"]
+    assert share * 8 == 4.5   # the first 5 of 8 steps; on a step, both conditionings run
+    with_end, without = graph["44"]["inputs"], graph["45"]["inputs"]
+    assert with_end == {"conditioning": ["42", 0], "start": 0.0, "end": ["43", 0]}
+    assert without == {"conditioning": ["15", 0], "start": ["43", 0], "end": 1.0}
+    assert graph["46"]["inputs"] == {"conditioning_1": ["44", 0], "conditioning_2": ["45", 0]}
+    assert graph["6"]["inputs"]["conditioning"] == ["46", 0]
+
+
+def test_loop_has_one_picture_at_both_ends_and_leaves_the_last_frame_out():
+    graph = _build("loop", seconds=7)
+    # The two nodes fit an image to the clip differently, so both take it already cut.
+    both = graph["15"]["inputs"]["first_frame"]
+    assert both == graph["42"]["inputs"]["image"] == ["40", 0]
+    fit = graph["40"]["inputs"]
+    assert (fit["width"], fit["height"]) == (["33", 1], ["34", 1]) == (
+        graph["15"]["inputs"]["width"], graph["15"]["inputs"]["height"])
+    # the guide is on frame seconds*24, and the frames before it are kept
+    assert graph["42"]["inputs"]["frame_idx"] == graph["16"]["inputs"]["length"] == ["41", 1]
+    assert _frames(graph["41"]["inputs"]["expression"], 7) == 7 * 24
+    assert _frames(graph["14"]["inputs"]["expression"], 7) == 7 * 24 + 1
+    assert graph["18"]["inputs"]["duration"] == ["17", 0]
+    assert _frames(graph["17"]["inputs"]["expression"], 7) == 7
     assert graph["6"]["inputs"]["conditioning"] == ["42", 0]
+
+
+@pytest.mark.parametrize("name", ALL)
+def test_loras_go_on_after_the_turbo_one(name):
+    graph = _build(name, loras=[{"name": "a.safetensors", "strength": 0.8},
+                                {"name": "b.safetensors", "strength": 0.5}])
+    second = graph[graph["6"]["inputs"]["model"][0]]["inputs"]
+    assert second["lora_name"] == "b.safetensors" and second["strength_model"] == 0.5
+    first = graph[second["model"][0]]["inputs"]
+    assert first["lora_name"] == "a.safetensors" and first["model"] == ["5", 0]
+    assert graph["5"]["inputs"]["strength_model"] == 1
 
 
 def test_text_to_video_takes_its_proportions_from_the_aspect():
@@ -138,7 +184,7 @@ def test_every_file_is_pinned_to_a_revision_with_its_hash():
 
 
 def workflow_mod_names():
-    """Every file a loader in the four graphs asks for."""
+    """Every file a loader in the graphs asks for."""
     keys = ("unet_name", "clip_name", "vae_name", "lora_name")
     found = set()
     for name in _pkg().workflows():
@@ -154,3 +200,12 @@ def test_the_chat_is_told_there_is_no_clip_shorter_than_5_s():
     assert "No clip shorter than 5 s." in facts
     wan = load_package(PROJECT_ROOT / "models" / "wan22")
     assert "shorter" not in server._video_facts(wan, list(wan.workflows()))
+
+
+def test_a_scene_block_with_one_picture_at_both_ends_is_the_loop():
+    from arthouse import scenes
+    scene = scenes.Scene.model_validate({"id": "s", "model": "h3", "blocks": [
+        {"id": "a", "kind": "gen", "start": "i1", "end": "i1", "prompt": "x", "seconds": 5},
+        {"id": "b", "kind": "gen", "start": "i1", "end": "i2", "prompt": "x", "seconds": 5,
+         "joined": False}]})
+    assert [p["op"] for p in scenes.plans(scene, _pkg())] == ["loop", "first_last"]

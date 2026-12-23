@@ -225,15 +225,17 @@
     {
       "name": "h3",
       "title": "MiniMax H3",
-      "description": "Video with stereo sound (speech, music, effects) from an image or a prompt, up to 15 seconds a call, between two images or continued. Clean on-screen text. Its licence excludes the EU, the UK, South Korea and the US.",
+      "description": "Video with stereo sound (speech, music, effects) from an image or a prompt, up to 15 seconds a call, between two images, in a loop or continued. Clean on-screen text. Its licence excludes the EU, the UK, South Korea and the US.",
       "status": "tested",
       "operations": [
         "extend",
         "first_last",
         "image_to_video",
+        "loop",
         "text_to_video"
       ],
       "library": [
+        "lora",
         "model"
       ],
       "controls": [],
@@ -280,7 +282,9 @@
         "workflows": []
       },
       "base_models": {
-        "civitai": [],
+        "civitai": [
+          "MiniMax H3"
+        ],
         "huggingface": [
           "MiniMaxAI/MiniMax-H3",
           "Comfy-Org/MiniMax-H3"
