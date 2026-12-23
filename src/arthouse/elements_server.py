@@ -27,7 +27,7 @@ from PIL import Image as PILImage
 from PIL import ImageOps
 
 from arthouse import elements as elements_mod
-from arthouse import modelpkg, scene_server, scenes
+from arthouse import modelpkg, recipes, scene_server, scenes
 from arthouse import server as srv
 from arthouse.elements import ElementError, Entry
 from arthouse.modelpkg import ModelPackage
@@ -82,11 +82,14 @@ def fits_aspects(entry: Entry, variant: str | None = None) -> list[str]:
 def own_anchor(entry: Entry, variant: str | None) -> elements_mod.Picture | None:
     """The picture a keyframe follows for the entry: its anchor, except that a place's
     view (variant) with no picture of its own has none (the main picture shows another
-    view)."""
+    view), and that a style's cover is only shown: followed, it would change what the
+    recipe gives."""
     if entry.kind == "place" and variant is not None and variant in entry.variants \
             and not entry.variants[variant].pictures:
         return None
-    return elements_mod.anchor(entry, variant)
+    pic = elements_mod.anchor(entry, variant)
+    return None if pic is not None and entry.kind == "style" \
+        and pic.view == elements_mod.COVER else pic
 
 
 def by_words(block: scenes.Block) -> set[str]:
@@ -351,6 +354,12 @@ Args:
         character of (a scene's pictures all use one file). `params` are the values
         the file needs, such as {"steps": 28, "cfg": 5}, kept with the file; a file
         with none kept is refused until the user says them. file "" takes it off.
+    recipe_from: For a style: the generation_id of an image whose recipe the user wants
+        to keep ("save this combination as Night Watercolour"). The model file, LoRAs,
+        steps, cfg and negative are copied from it, the image becomes the cover, and
+        `traits` (and tags) are only the words of its prompt that say how it is drawn,
+        none of its subject. In "update" it replaces the recipe. "list" with the name
+        gives `recipe.repeat`: the render arguments of that same image.
     scene_id: Also put the entry in this scene (with "remove": only take it out of it).
     show: With "list": show the pictures too."""
 
@@ -362,7 +371,7 @@ def elements(action: str = "list", name: str | None = None, kind: str | None = N
          variant: str | None = None, view: str | None = None,
          lora: dict[str, Any] | None = None, new_name: str | None = None,
          scene_id: str | None = None, show: bool = False,
-         model: dict[str, Any] | None = None,
+         model: dict[str, Any] | None = None, recipe_from: str | None = None,
          ctx: Context | None = None) -> list[Any]:
     cfg = _cfg()
     try:
@@ -376,13 +385,19 @@ def elements(action: str = "list", name: str | None = None, kind: str | None = N
             if scene_id:
                 scenes.load(cfg.data_dir, scene_id)  # a wrong scene, before anything changes
             found = elements_mod.find(cfg.data_dir, name, among=everyone)
+            taken = None
+            if recipe_from is not None and action != "remove":
+                if (kind or (found.kind if found else "style")) != "style" or variant is not None:
+                    raise ElementError("only a style keeps a recipe, on the entry itself")
+                kind = "style"
+                taken = recipes.take(_picture_from(recipe_from), everyone)
             if action == "add" and variant is None:
                 if found is not None:
                     raise ElementError(f"{found.name} is in the elements already: use update")
                 # Checked before anything is saved: a refused file leaves no entry.
                 change = _model_change(None, kind, model, None) if model is not None else None
                 entry, said = _add(cfg.data_dir, name, kind, traits, look, tags,
-                                   generation_id, lora)
+                                   generation_id, lora, taken)
                 if change is not None:
                     said.append(_set_model(cfg.data_dir, entry, change))
             else:
@@ -396,7 +411,7 @@ def elements(action: str = "list", name: str | None = None, kind: str | None = N
                 change = _model_change(entry, kind, model, variant) if model is not None \
                     else None
                 said = _change(cfg.data_dir, entry, everyone, action, kind, traits, look,
-                               tags, generation_id, variant, view, lora, new_name)
+                               tags, generation_id, variant, view, lora, new_name, taken)
                 if change is not None:
                     said.append(_set_model(cfg.data_dir, entry, change))
             if scene_id:
@@ -436,16 +451,19 @@ def _list(data_dir: Path, everyone: list[Entry], name: str | None, show: bool) -
 
 
 def _add(data_dir: Path, name: str, kind: str | None, traits: str | None, look: str | None,
-         tags: Any, generation_id: str | None, lora: Any) -> tuple[Entry, list[str]]:
+         tags: Any, generation_id: str | None, lora: Any,
+         taken: recipes.Taken | None = None) -> tuple[Entry, list[str]]:
     kind = kind or "character"
     if kind not in elements_mod.KINDS:
         raise ElementError(f"kind is one of: {', '.join(elements_mod.KINDS)}")
-    if not (traits or "").strip() and not (look or "").strip() and not generation_id:
+    if not (traits or "").strip() and not (look or "").strip() and not generation_id \
+            and taken is None:
         raise ElementError("describe it: `traits` (what never changes) and `look` (clothes, "
                         "hairstyle), or give its image (`generation_id`)")
     said: list[str] = []
     gen = _picture_from(generation_id) if generation_id else None
-    made_with = gen.model if gen and gen.model in srv.image_packages() else None
+    made_with = taken.recipe.package if taken else \
+        gen.model if gen and gen.model in srv.image_packages() else None
     for field, text in (("traits", traits), ("look", look)):
         if len((text or "").strip()) > elements_mod.TEXT_MAX:
             raise ElementError(f"{field} takes up to {elements_mod.TEXT_MAX} characters")
@@ -458,14 +476,18 @@ def _add(data_dir: Path, name: str, kind: str | None, traits: str | None, look: 
             raise ElementError("tags are for a model that reads tags: give the image it was "
                             "made with (generation_id), or leave tags out")
         entry.tags[vocab] = _tags(tags)
+    if taken is not None:
+        said += _keep_recipe(entry, taken)
     if lora:
-        entry.loras = _set_lora([], _lora(lora, made_with))
+        entry.loras = _set_lora(entry.loras, _lora(lora, made_with))
     if gen is not None:
         entry.pictures.append(elements_mod.copy_picture(data_dir, entry, gen.images[0],
                                                     view="anchor", from_generation=gen.id))
         if kind == "character" and gen.width != gen.height:
             said.append("the image is not square: a square bust portrait on a plain "
                         "background keeps a character best")
+    elif taken is not None:
+        _show_cover(data_dir, entry, taken.image)
     elif kind in _PICTURED:
         said.append("no image: it comes back by its words only")
     elements_mod.save(data_dir, entry)
@@ -475,10 +497,12 @@ def _add(data_dir: Path, name: str, kind: str | None, traits: str | None, look: 
 def _change(data_dir: Path, entry: Entry, everyone: list[Entry], action: str,
             kind: str | None, traits: str | None, look: str | None, tags: Any,
             generation_id: str | None, variant: str | None, view: str | None, lora: Any,
-            new_name: str | None) -> list[str]:
+            new_name: str | None, taken: recipes.Taken | None = None) -> list[str]:
     said: list[str] = []
     had = elements_mod.same_variant_names(entry)  # older clashes block nothing else
     gen = _picture_from(generation_id) if generation_id else None
+    if taken is not None:
+        entry.made_with = taken.recipe.package
     vocab = _vocabulary(entry.made_with)
     if variant is not None:
         key = elements_mod.check_variant(variant)
@@ -569,13 +593,38 @@ def _change(data_dir: Path, entry: Entry, everyone: list[Entry], action: str,
                     entry.made_with = gen.model
             else:
                 entry.pictures.append(pic)
+        if taken is not None:
+            said += _keep_recipe(entry, taken)
         if lora:
             entry.loras = _set_lora(entry.loras, _lora(lora, entry.made_with))
     if len(entry.traits) > elements_mod.TEXT_MAX or len(entry.look) > elements_mod.TEXT_MAX:
         raise ElementError(f"traits and look take up to {elements_mod.TEXT_MAX} characters")
+    if taken is not None:
+        _show_cover(data_dir, entry, taken.image)
     elements_mod.touch(entry)
     elements_mod.save(data_dir, entry)
     return said
+
+
+def _keep_recipe(entry: Entry, taken: recipes.Taken) -> list[str]:
+    """Put a recipe on a style, in place of the one it had: its LoRAs for that package
+    are the recipe's, and a variant's strengths stay only for these."""
+    package = taken.recipe.package
+    entry.recipe = taken.recipe
+    entry.loras = [lo for lo in entry.loras if lo.package != package] + taken.loras
+    names = {lo.name for lo in taken.loras}
+    for var in entry.variants.values():
+        var.loras = [lo for lo in var.loras if lo.package != package or lo.name in names]
+    return ["recipe kept", *taken.notes]
+
+
+def _show_cover(data_dir: Path, entry: Entry, gen: gen_mod.Generation) -> None:
+    """The recipe's image as the style's cover. A picture the style follows stays."""
+    if entry.pictures and entry.pictures[0].view != elements_mod.COVER:
+        return
+    entry.pictures[:1] = [elements_mod.copy_picture(data_dir, entry, gen.images[0],
+                                                    view=elements_mod.COVER,
+                                                    from_generation=gen.id)]
 
 
 def model_package(entry: Entry, package: str | None) -> ModelPackage:
@@ -619,7 +668,8 @@ def _model_change(entry: Entry | None, kind: str | None, model: Any,
             or not isinstance(model.get("package") or "", str):
         raise ElementError("model is {file, package?, params?}")
     if (kind or (entry.kind if entry else "character")) != "character":
-        raise ElementError("only a character has a model file of its own")
+        raise ElementError("only a character has a model file of its own (a style takes it "
+                           "from an image, with recipe_from)")
     pkg = model_package(entry or Entry(id="x", name="x"), model.get("package"))
     file = model.get("file", "").strip()
     if not file:
@@ -704,6 +754,14 @@ def _cast_next(entry: Entry, variant: str | None) -> str:
                 "square bust portrait on a plain background (render), show it, and when the "
                 "user says it is them, add it with update and generation_id.")
     mention = elements_mod.mention(entry, variant)
+    if recipes.of(entry) is not None:
+        words = ("" if entry.traits or entry.look or entry.tags else
+                 "It has no words yet: when the prompt in recipe.repeat has words of how the "
+                 "picture is drawn, send them with update and traits. ")
+        return (f"{words}Tell the user in one line what the recipe has: the model file and "
+                f"the LoRAs with their strengths. To use it: write {mention} in the render "
+                "prompt, with no steps, cfg or LoRAs of your own. In a video scene only its "
+                "words and LoRAs go in.")
     scene = ("" if "plan_scene" in srv.hidden_tools() else
              f"For a scene: plan_scene with elements [\"{entry.name}\"] (and no `start`: the "
              "first picture is made from the elements, never from this portrait); in a "
@@ -968,6 +1026,7 @@ def _compose(text: str, wanted: list[tuple[Entry, str | None]], pkg: ModelPackag
     vocab = pkg.vocabulary
     words = [elements_mod.plain_text(mark_names(text, wanted), wanted).strip()]
     loras: list[dict[str, Any]] = []
+    triggers: list[str] = []
     names = elements_mod.named(wanted)
     distinct = {e.id for e, _ in wanted}
     described: set[str] = set()
@@ -980,7 +1039,11 @@ def _compose(text: str, wanted: list[tuple[Entry, str | None]], pkg: ModelPackag
         for lo in elements_mod.loras_for(entry, pkg.name, variant):
             loras.append({"name": lo.name, "strength": lo.strength})
             if lo.trigger:
-                words.insert(1, lo.trigger)
+                triggers.append(lo.trigger)
+    for trigger in triggers:  # one the words have already, whoever wrote it, goes in once
+        there = "\n".join([*words, style]).casefold()
+        if not re.search(rf"(?<!\w){re.escape(trigger.strip(' ,.').casefold())}(?!\w)", there):
+            words.insert(1, trigger)
     controls, why = _choose_controls(wanted, pkg, size, usable, words_only, file, taken)
     said = [f"{e.name}{':' + v if v else ''} {why.get((e.id, v), 'by its words')}"
             for e, v in wanted]
@@ -1100,6 +1163,10 @@ class ForRender:
     scene: str
     notes: list[str]
     elements: list[str]
+    #: The negative prompt of a recipe, for a call that gives none.
+    negative: str | None = None
+    #: The LoRAs each element has for the package (see `Generation.brought`).
+    brought: list[dict[str, Any]] = dataclasses.field(default_factory=list)
 
 
 async def for_render(prompt: str, *, package: str | None, size: str | None,
@@ -1112,11 +1179,12 @@ async def for_render(prompt: str, *, package: str | None, size: str | None,
     no entry: it goes as written (an @ that names no one and is near no name is the
     text's own, such as a handle on a sign).
 
-    The package is the one asked, else the first entry's own (`made_with`) when it is
-    installed, else the one `render` would choose. The controls the caller gave come
-    first; an entry's picture is added only where the package takes the two together,
+    The package is the one asked, else the first recipe's (a style's, see
+    `arthouse.recipes`), else the first entry's own (`made_with`), when installed, else the
+    one `render` would choose. The controls the caller gave come first; an entry's picture is added only where the package takes the two together,
     otherwise the entry goes by its words and a note says so. The caller's LoRAs and
-    model file win over the entries'."""
+    model file win over the entries', and a recipe's model file over a character's. A LoRA
+    the caller gives at strength 0 is left out, whoever brings it."""
     if not elements_mod.mentions(prompt):
         return None
     everyone = elements_mod.entries(_cfg().data_dir)
@@ -1127,14 +1195,22 @@ async def for_render(prompt: str, *, package: str | None, size: str | None,
         raise ElementError("; ".join(wrong))
     if not wanted:
         return None
+    # A LoRA the caller takes off leaves with its trigger, as if the entry had none.
+    off = [str(lo.get("name")) for lo in (params or {}).get("loras") or []
+           if isinstance(lo, dict) and lo.get("strength") == 0]
+    if off:
+        wanted = [(_without(e, off), v) for e, v in wanted]
     notes: list[str] = []
     known = srv.image_packages()
     if package is None and len(known) > 1:
         installed = await srv.available()
-        package = next((e.made_with for e, _ in wanted if e.made_with in known
-                        and (installed is None or e.made_with in installed)), None)
+        own = [r.package for r in (recipes.of(e) for e, _ in wanted) if r is not None]
+        package = next((name for name in [*own, *(e.made_with for e, _ in wanted)]
+                        if name in known and (installed is None or name in installed)), None)
     base = await srv.resolve(package)
-    asked = dict(params or {})
+    used = recipes.use(wanted, base, dict(params or {}))
+    asked = used.params
+    notes += used.notes
     param = srv.model_param(base)
     if param and not asked.get(param):
         own = next((e.models[base.name] for e, _ in wanted
@@ -1160,14 +1236,42 @@ async def for_render(prompt: str, *, package: str | None, size: str | None,
                                            asked.get(param) if param else None, kinds)
     mine = list(asked.get("loras") or [])
     have = {srv.lora_stem(str(lo.get("name", ""))) for lo in mine if isinstance(lo, dict)}
-    mine += [lo for lo in loras if srv.lora_stem(lo["name"]) not in have]
+    for lo in loras:  # one that two entries share is loaded once, as the first has it
+        if srv.lora_stem(lo["name"]) not in have:
+            have.add(srv.lora_stem(lo["name"]))
+            mine.append(lo)
+    mine = [lo for lo in mine if not isinstance(lo, dict) or lo.get("strength") != 0]
     if mine:
         asked["loras"] = mine
+    else:
+        asked.pop("loras", None)
+    await recipes.check_files(wanted, base, asked)
     every = [*given, *controls]
     return ForRender(prompt=text, package=base.name, size=size, params=asked,
                      control=every[0] if len(every) == 1 else every or None,
                      scene=scene or prompt, notes=[*notes, *said],
-                     elements=[elements_mod.mention(e, v) for e, v in wanted])
+                     elements=[elements_mod.mention(e, v) for e, v in wanted],
+                     negative=used.negative,
+                     brought=brought(wanted, base.name))
+
+
+def _without(entry: Entry, names: list[str]) -> Entry:
+    """The entry with none of the LoRAs named (for one render: nothing is saved)."""
+    stems = {srv.lora_stem(name) for name in names}
+
+    def left(loras: list[elements_mod.Lora]) -> list[elements_mod.Lora]:
+        return [lo for lo in loras if srv.lora_stem(lo.name) not in stems]
+
+    return entry.model_copy(update={
+        "loras": left(entry.loras),
+        "variants": {k: v.model_copy(update={"loras": left(v.loras)})
+                     for k, v in entry.variants.items()}})
+
+
+def brought(wanted: list[tuple[Entry, str | None]], package: str) -> list[dict[str, Any]]:
+    """The LoRAs each element has for the package, as a picture keeps them (`Generation.brought`)."""
+    return [{"name": e.name, "kind": e.kind, "loras": [lo.name for lo in own]}
+            for e, v in wanted if (own := elements_mod.loras_for(e, package, v))]
 
 
 def place_reason(wanted: list[tuple[Entry, str | None]], how: list[str]) -> str | None:
@@ -1403,7 +1507,8 @@ async def scene_keyframe(scene_id: str, block: str | None = None, prompt: str | 
             result = await srv.render_prompt(full, size=size, package=pkg.name,
                                       control=(controls[0] if len(controls) == 1 else
                                                controls or None),
-                                      params=params, scene=text)
+                                      params=params, scene=text,
+                                      brought=brought(wanted, pkg.name))
             try:
                 summary = json.loads(result[0])
             except (TypeError, ValueError, IndexError):
@@ -1757,7 +1862,8 @@ async def _make_picture(scene_id: str, bid: str,
                                           await usable_controls(pkg, wanted), words, file)
     result = await srv.render_prompt(full, size=size, package=pkg.name,
                               control=(controls[0] if len(controls) == 1 else controls or None),
-                              params=_picture_params(pkg, file, loras), scene=text)
+                              params=_picture_params(pkg, file, loras), scene=text,
+                              brought=brought(wanted, pkg.name))
     summary = _summary(result)
     gen_id = summary.get("generation_id")
     deadline = time.monotonic() + PICTURE_WAIT

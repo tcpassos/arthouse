@@ -91,6 +91,9 @@ class Generation(BaseModel):
     control: dict[str, Any] | list[dict[str, Any]] | None = None
     #: The elements a `render` put in from its prompt's @Name mentions (as mentioned).
     elements: list[str] | None = None
+    #: The LoRAs each of those elements has for this model: [{name, kind, loras}], so that
+    #: a recipe taken from the image leaves a character's with the character.
+    brought: list[dict[str, Any]] | None = None
     #: For a workflow run by `run_workflow`: its name within the package, the ComfyUI
     #: that took it (a later `connect` must not move the wait elsewhere), when it
     #: finished, and what the caller was told along the way.

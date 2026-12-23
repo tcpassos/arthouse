@@ -66,28 +66,28 @@ Rules for the sheet:
 - **Every line must be drawable.** "She misses home" is not; "she holds a letter
   against her chest and looks out of the window" is.
 - **Decide left and right** whenever there is more than one character. Leaving it
-  open is the most common cause of merged or swapped figures.
+  open is what most merges or swaps figures.
 - **Known characters keep their canon look.** Before writing the sheet or changing the
   card, look up every character the request names with the mcp-danbooru tools
   (`get_character_appearance` and `get_character_outfit`) when they are available,
   whatever the model, also one named only for a part ("A in B's clothes": look up B's
   outfit). The guide says whether to write the tags or turn them into words. Name only
   who is in the picture: from B take only the part asked for, never B's name or looks,
-  and nothing that hides A's face (a blindfold, a mask) unless asked. When that returns what the
-  character looks like, take appearance and outfit from there. When it does not, or
-  those tools are not available, use only traits you are certain of, and tell the user
-  if you are unsure about a character.
+  and nothing that hides A's face (a blindfold, a mask) unless asked. Take looks and outfit
+  from what they return. Without it, use only traits you are sure of, or say so.
 - **Someone kept in the elements** (`elements` "list" when the user names someone):
   write @Name, or @Name:variant, in the prompt. Their words, picture and LoRAs go in by
   themselves: write only what this picture shows.
+- **A look to keep** ("save this combination"; offer once for a liked image with
+  its own LoRAs or values): `elements` "add" with `recipe_from`. @Name then brings its
+  file, LoRAs and values: add none.
 - **One trait changed** ("her at 60", "as a human"): keep who they are, change only that
   line, and say what replaces it.
 - **A character the model does not know** (no tags for them, a mascot, an original
-  character), or draws unlike them: a picture of them, when the user has one, is the surest way
+  character), or draws unlike them: a picture from the user is the surest way
   (`import_image`, then the `character` control below, when `get_guide` lists that
-  kind). Otherwise, where the civitai tools are available, offer a LoRA of that
-  character made for the active image model ("Finding a character" in the civitai
-  skill). Without either, say the result will only be someone alike.
+  kind). Otherwise, with the civitai tools, offer a LoRA of them for
+  the active model ("Finding a character" in the civitai skill). Without either, say the result will only be someone alike.
 - **Something should be happening:** an action over a pose.
 
 Show the sheet to the user only when you had to choose a concept for them in step 2,

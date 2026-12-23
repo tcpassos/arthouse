@@ -646,11 +646,15 @@ def _save(data_dir: Path, entry_id: str | None, seen: int | None, fields: dict[s
             r for s in all_scenes
             if (r := _renamed_scene(scenes.load(data_dir, s.id), old_name, entry)) is not None]
         written: list[Path] = []
+        # A recipe's cover is replaced by a cover; a picture the style follows, by one too.
+        covered = entry.kind == "style" and entry.recipe is not None and (
+            not entry.pictures or entry.pictures[0].view == elements_mod.COVER)
+        main = elements_mod.COVER if covered else "anchor"
         try:
             for key, gen, rect in pending:
                 source = _cut(gen, rect)
                 pic = elements_mod.copy_picture(data_dir, entry, source.images[0],
-                                            view="anchor" if key is None else f"{key}-anchor",
+                                            view=main if key is None else f"{key}-anchor",
                                             from_generation=source.id)
                 written.append(elements_mod.picture_path(data_dir, entry, pic))
                 if key is None:

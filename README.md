@@ -217,6 +217,7 @@ package gains an operation, a control or a param, update the table.
 | Another version of the model (`use_file`) | ✓ | ✓ |
 | A place kept by its picture in a scene's frames (`krea2`: with a character in the frame) | ✓ | ✓ |
 | A character's own model file (`elements`) | ✓ | ✓ |
+| A style kept as a recipe: model file, LoRAs, values and negative of an image (`elements`) | ✓ | ✓ |
 | Text inside the image | — | ✓ |
 | Negative prompt | ✓ | — |
 | Several variations in one call | — | — |
@@ -274,7 +275,7 @@ fill the image gaps.
 | `scene_keyframe` | Make the start picture of scene blocks from the elements they name (`@Name`, `@Name:variant`): their words, picture, LoRAs and model file |
 | `show_scene` | Show the scene editor again at the end of the chat, when the chat changed the scene while the user worked in it |
 | `improve_video` | Make a finished video sharper (larger) or smoother (more frames a second) without generating it again. With no choice it returns numbered options with their size and time. Anime videos are enlarged with 2x-AnimeSharpV4, others with SeedVR2 |
-| `elements` | Keep the user's characters, places, things and styles, with fixed traits, looks, pictures (and views of a place), LoRAs and a model file, to use in any scene by name |
+| `elements` | Keep the user's characters, places, things and styles, with fixed traits, looks, pictures (and views of a place), LoRAs and a model file, to use in any scene by name. A style can be a recipe: `recipe_from` copies the model file, LoRAs, steps, cfg and negative of an image that came out well, and `@Name` in a render uses them again |
 | `elements_studio` | Open the Elements page in the chat, where the user makes and edits elements by hand: words, looks, pictures, views of a place, portraits and tries in a scene |
 | `get_generation` | Collect a slow render, or reopen an earlier generation with its prompt and scene. `model_read` is the text the model actually read (the prompt or the instruction, and the negative only when it counted); the picture view, gallery, comparison and player show it on request |
 | `check_environment` | Verify the package loads, ComfyUI answers and the workflow's nodes are installed; also reports what a machine needs to run the model |
