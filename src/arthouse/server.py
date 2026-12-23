@@ -8,6 +8,7 @@ stdout belongs to the MCP protocol, so logging goes to stderr.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import base64
 import concurrent.futures
 import functools
@@ -671,7 +672,8 @@ def _on_checks(img: Any) -> Any:
 
 
 def _report(gen: Generation, *, with_inputs: bool = False, compare: bool = False,
-            show: bool = False, offer: bool = False) -> list[Any]:
+            show: bool = False, offer: bool = False,
+            follow: str | None = None) -> list[Any]:
     """Tool result for a generation: a JSON summary, plus a preview once it is done.
 
     `with_inputs` adds the prompt, negative prompt and scene sheet, for a caller that
@@ -682,6 +684,7 @@ def _report(gen: Generation, *, with_inputs: bool = False, compare: bool = False
     for a chat that shows pages, sends a finished edit to `compare_images` beside the
     image it started from. `show`, for a chat that shows pages, sends any other
     finished image to `show_images` when the chat has no address to load it from.
+    `follow` is the `next` of one still running, when not to ask again (`_follow_next`).
 
     The tools returning this opt out of structured output: the SDK can turn a mixed
     text + Image list into content blocks, but cannot serialize an Image into a schema."""
@@ -706,7 +709,8 @@ def _report(gen: Generation, *, with_inputs: bool = False, compare: bool = False
         summary["sides"] = gen.sides
     if gen.operation in (SKETCH, IMPORT, BOARD):
         summary["operation"] = gen.operation
-    if with_inputs:
+    # Left out while it runs: a long render is asked for many times.
+    if with_inputs and gen.status != "running":
         summary["scene"] = gen.scene
         summary["prompt"] = gen.prompt
         summary["negative_prompt"] = gen.negative_prompt
@@ -716,7 +720,7 @@ def _report(gen: Generation, *, with_inputs: bool = False, compare: bool = False
         summary["marked_area"] = {**areas_mod.painted(mask), "note": _MARKED_NOTE}
     if gen.status == "running":
         _add_progress(summary, gen)
-        summary["next"] = "Still rendering. Call get_generation with this generation_id."
+        summary["next"] = follow or _CALL_AGAIN
     elif gen.status == "failed":
         summary["error"] = gen.error
     else:
@@ -814,6 +818,43 @@ async def _still_queued(gen: Generation) -> bool:
         return await _client_of(gen).queued(gen.prompt_id, timeout=10.0) in ("running", "pending")
     except ComfyError:
         return False
+
+
+#: A job ComfyUI is running and has said nothing of for this long is taken for stuck. Long
+#: silences are normal: a model loading, one step of a large video (90 s with H3).
+STUCK_AFTER = 15 * 60.0
+#: However it goes, the caller is told to stop asking this long after the job was sent.
+FOLLOW_AT_MOST = 2 * 3600.0
+#: How long before ComfyUI's queue is read again, when the first reading failed.
+QUEUE_RETRY = 2.0
+_CALL_AGAIN = ("Still rendering. Call get_generation with this generation_id again now, and "
+               "each time it says so, until it is done: the person only learns that it is "
+               "ready from you.")
+
+
+async def _follow_next(gen: Generation) -> str:
+    """The `next` of a job still running after a wait: ask again for as long as ComfyUI
+    is at it, however long that takes, or what to tell the person before stopping."""
+    def stop(why: str) -> str:
+        return (f"{why} Tell the person so, and that they can ask you for the result "
+                "later, and stop; get_generation collects it then.")
+
+    if time.time() - gen.created_at >= FOLLOW_AT_MOST:
+        return stop(f"Not done {FOLLOW_AT_MOST / 3600:g} hours after it was sent.")
+    client, state = _client_of(gen), None
+    for wait in (0.0, QUEUE_RETRY):
+        await asyncio.sleep(wait)
+        with contextlib.suppress(ComfyError):
+            state = await client.queued(gen.prompt_id, timeout=10.0)
+        if state is not None:
+            break
+    else:  # no answer, or one that is not ComfyUI's (the proxy of a stopped pod)
+        return stop("ComfyUI is not answering, so whether it is still rendering is unknown.")
+    quiet = progress.quiet_for(gen.prompt_id)
+    if state == "running" and quiet is not None and quiet >= STUCK_AFTER:
+        return stop(f"ComfyUI still has it, but has reported nothing new for "
+                    f"{round(quiet / 60)} minutes: it may be stuck.")
+    return _CALL_AGAIN
 
 
 async def _finish_noting(client: ComfyClient, gen: Generation, *args: Any,
@@ -1620,9 +1661,6 @@ def _recent_media(kind: str) -> list[str]:
     return found
 
 
-#: Without an earlier run to compare with, how long a queued workflow is worth
-#: waiting for before the caller is told to stop asking.
-WORKFLOW_PATIENCE = 600.0
 _VIDEO_NEXT = ("The picture is a contact sheet of the video: four frames along it, then its "
                "last frame. Give the person the link or the path to watch it.")
 _VIDEO_NEXT_BLIND = "Give the person the link or the path to watch the video."
@@ -1630,11 +1668,6 @@ _VIDEO_NEXT_BLIND = "Give the person the link or the path to watch the video."
 _VIDEO_NEXT_PLAYER = ("The picture is a contact sheet of the video: four frames along it, then "
                       "its last frame. Call play_video with this generation_id: it shows the "
                       "video in the chat with a player.")
-_CALL_AGAIN = "Still rendering. Call get_generation with this generation_id again."
-_STOP = ("Still rendering, longer than expected. Tell the person it is still rendering and "
-         "stop; get_generation collects it when they ask.")
-
-
 def larger_size(pkg: ModelPackage | None, size: Any) -> tuple[str, int | float, float | None] | None:
     """The larger size a package offers after a video made at `size`: (its input, the
     size, about how many times as long it takes, known from the draft's own size only).
@@ -1701,21 +1734,17 @@ async def _workflow_report(gen: Generation, *, with_inputs: bool = False,
         summary["size"] = gen.size
     if gen.notes:
         summary["notes"] = gen.notes
-    if with_inputs:
+    # Left out while it runs: a long render is asked for many times.
+    if with_inputs and gen.status != "running":
         summary["prompt"] = gen.prompt
         summary["negative_prompt"] = gen.negative_prompt
         summary["model_read"] = _model_read(gen)
     if gen.status == "running":
         expected = workflow_mod.expected_seconds(settings().generations_dir, gen)
-        elapsed = time.time() - gen.created_at
         if expected:
             summary["expected_seconds"] = expected
-            keep = elapsed < 2 * expected
-        else:
-            keep = elapsed < WORKFLOW_PATIENCE and (
-                first or await _still_queued(gen))
         _add_progress(summary, gen)
-        summary["next"] = _CALL_AGAIN if first or keep else _STOP
+        summary["next"] = _CALL_AGAIN if first else await _follow_next(gen)
     elif gen.status == "failed":
         summary["error"] = gen.error
         summary["send"] = workflow_mod.call_of(gen)
@@ -2003,13 +2032,15 @@ async def get_generation(generation_id: str, ctx: Context | None = None) -> list
                 _client_of(gen), gen, cfg.generations_dir, cfg.images_dir,
                 timeout=cfg.render_wait, op=pkg.workflows().get(gen.workflow) if pkg else None)
             return await _workflow_report(gen, with_inputs=True, player=_offers_pages(ctx))
-        gen = await _finish_noting(_client(), gen, cfg.generations_dir, cfg.images_dir,
+        gen = await _finish_noting(_client_of(gen), gen, cfg.generations_dir, cfg.images_dir,
                                    timeout=cfg.render_wait,
                                    **_tagging(packages().get(gen.model)))
     except ComfyError as exc:
         return _fail(exc)
     pages = collecting and _offers_pages(ctx)
-    return _report(gen, with_inputs=True, compare=pages, show=pages, offer=collecting)
+    follow = await _follow_next(gen) if gen.status == "running" else None
+    return _report(gen, with_inputs=True, compare=pages, show=pages, offer=collecting,
+                   follow=follow)
 
 
 #: Longest a single `check_environment` call waits for ComfyUI to come up. Kept under

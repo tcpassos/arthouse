@@ -12,7 +12,7 @@ from PIL import Image
 
 from arthouse import server
 from arthouse.render import generate as gen_mod
-from arthouse.render.client import ComfyClient
+from arthouse.render.client import ComfyClient, ComfyUnreachable
 from tests.test_workflows import I2V, MANIFEST, SMOOTH
 
 URL = "http://comfy.test"
@@ -194,12 +194,70 @@ async def test_a_slow_run_is_collected_later(comfy):
     assert out["expected_seconds"] == 120  # ComfyUI's time, not the wait to collect it
 
 
-async def test_a_run_that_outlasts_what_is_expected_says_stop(comfy, monkeypatch):
+async def _again(comfy, *, minutes: float = 0) -> dict:
+    """What get_generation says of a run sent `minutes` ago and still running."""
     comfy.state = "running"
     out = await _run("clips.image_to_video", {"prompt": "it walks", "image": _media()})
-    monkeypatch.setattr(server, "WORKFLOW_PATIENCE", 0.0)
-    again = json.loads((await server.get_generation(out["generation_id"]))[0])
-    assert again["status"] == "running" and again["next"] == server._STOP
+    folder = server.settings().generations_dir
+    gen = gen_mod.load_generation(folder, out["generation_id"])
+    gen.created_at -= minutes * 60
+    gen_mod.save_generation(folder, gen)
+    return json.loads((await server.get_generation(gen.id))[0])
+
+
+async def test_a_long_run_is_followed_for_as_long_as_comfyui_is_at_it(comfy):
+    again = await _again(comfy, minutes=45)
+    assert again["status"] == "running" and again["next"] == server._CALL_AGAIN
+    assert "prompt" not in again and "model_read" not in again  # told once it is done
+    # However long the last one like it took.
+    comfy.state = "done"
+    await server.get_generation(again["generation_id"])
+    again = await _again(comfy, minutes=45)
+    assert again["expected_seconds"] == 120 and again["next"] == server._CALL_AGAIN
+
+
+async def test_a_run_is_followed_two_hours_at_most(comfy):
+    again = await _again(comfy, minutes=121)
+    assert again["status"] == "running" and again["next"].startswith("Not done 2 hours after")
+    assert "stop" in again["next"]
+
+
+async def test_a_run_comfyui_says_nothing_of_is_taken_for_stuck(comfy, monkeypatch):
+    monkeypatch.setattr(server.progress, "quiet_for", lambda prompt_id: 899.0)
+    assert (await _again(comfy))["next"] == server._CALL_AGAIN
+    monkeypatch.setattr(server.progress, "quiet_for", lambda prompt_id: 17 * 60.0)
+    assert "nothing new for 17 minutes" in (await _again(comfy))["next"]
+
+    async def pending(self, prompt_id, **kw):
+        return "pending"
+
+    # Waiting behind others: ComfyUI has nothing to say of it yet.
+    monkeypatch.setattr(ComfyClient, "queued", pending)
+    assert (await _again(comfy))["next"] == server._CALL_AGAIN
+
+
+async def test_one_failed_reading_of_the_queue_does_not_stop_the_wait(comfy, monkeypatch):
+    monkeypatch.setattr(server, "QUEUE_RETRY", 0.0)
+    gen = gen_mod.load_generation(server.settings().generations_dir,
+                                   (await _again(comfy))["generation_id"])
+    failures = [1]
+
+    async def queued(self, prompt_id, **kw):
+        if failures:
+            failures.pop()
+            raise ComfyUnreachable("busy")
+        return "running"
+
+    monkeypatch.setattr(ComfyClient, "queued", queued)
+    assert await server._follow_next(gen) == server._CALL_AGAIN
+    failures += [1, 1]
+    assert "not answering" in await server._follow_next(gen)
+
+    async def not_comfyui(self, prompt_id, **kw):
+        return None  # the proxy of a stopped pod answers 404 for it
+
+    monkeypatch.setattr(ComfyClient, "queued", not_comfyui)
+    assert "not answering" in await server._follow_next(gen)
 
 
 async def test_a_run_comfyui_lost_fails_with_the_call_to_send(comfy):

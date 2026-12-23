@@ -448,6 +448,11 @@ depends on the client; the comfyui-cloud-chat image patches Open WebUI to show i
 the reply. A "running" result carries the same line in `progress`. When the websocket
 cannot be opened, renders work as before, without progress.
 
+A render longer than one call is followed to its end: `next` in each "running" result
+asks for `get_generation` again for as long as ComfyUI has the job. It says to stop, and
+why, only when ComfyUI does not answer, has reported nothing new for 15 minutes while
+running it, or has not finished 2 hours after the job was sent.
+
 ## How it fits together
 
 | Part | Where | What it holds |

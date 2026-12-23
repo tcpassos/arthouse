@@ -239,6 +239,18 @@ async def test_a_rejected_prompt_is_not_followed(monkeypatch):
     assert not progress.listener(client.base_url, {}).prompts
 
 
+def test_how_long_comfyui_has_been_quiet_about_a_prompt(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(progress, "_now", lambda: now[0])
+    p = progress.PromptProgress(classes={})
+    monkeypatch.setattr(progress, "lookup", lambda prompt_id: p if prompt_id == "p1" else None)
+    now[0] += 90
+    assert progress.quiet_for("p1") == 90
+    assert progress.quiet_for("another") is None  # not sent by this process
+    p.stale = True  # the socket dropped: the silence is its own
+    assert progress.quiet_for("p1") is None
+
+
 def test_a_test_transport_turns_live_progress_off():
     client = ComfyClient("http://comfy.test", transport=httpx.MockTransport(lambda r: None))
     assert client.client_id != progress.CLIENT_ID

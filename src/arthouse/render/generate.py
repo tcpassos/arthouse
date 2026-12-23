@@ -25,6 +25,7 @@ from arthouse.render import library, pnginfo, runinfo, slots
 from arthouse.render.client import (
     ComfyClient,
     ComfyExecutionFailed,
+    ComfyLost,
     ComfyTimeout,
     images_of,
 )
@@ -299,7 +300,8 @@ async def start(client: ComfyClient, pkg: ModelPackage, generations_dir: Path, *
         scene=(scene or "").strip() or None,
         seed=used_seed, size=resolved["size"], width=resolved["width"],
         height=resolved["height"], params=resolved["params"],
-        sampler=pnginfo.sampler_of(graph), run=runinfo.read_run(graph, swap), **record)
+        sampler=pnginfo.sampler_of(graph), run=runinfo.read_run(graph, swap),
+        comfyui_url=client.base_url, **record)
     save_generation(generations_dir, gen)
     return gen
 
@@ -316,7 +318,7 @@ async def start_graph(client: ComfyClient, generations_dir: Path, graph: dict, *
     gen = Generation(
         id=new_generation_id(), model=source.model, operation=operation, status="running",
         prompt_id=prompt_id, scene=source.scene, seed=source.seed, source_id=source.id,
-        run=runinfo.read_run(graph), **fields)
+        run=runinfo.read_run(graph), comfyui_url=client.base_url, **fields)
     save_generation(generations_dir, gen)
     return gen
 
@@ -422,7 +424,8 @@ async def finish(client: ComfyClient, gen: Generation, generations_dir: Path, im
     """Wait up to `timeout` seconds for a running generation and collect its images.
 
     Returns the generation unchanged (still "running") if the budget runs out — call again
-    to keep waiting. A finished or failed generation is returned as-is.
+    to keep waiting. A finished or failed generation is returned as-is, and one ComfyUI
+    no longer knows is marked as failed.
 
     With `pkg` and `civitai_version` (which Civitai model version a (folder, file) is),
     the PNG files get a `parameters` text naming the resources the render used: the copy
@@ -433,10 +436,13 @@ async def finish(client: ComfyClient, gen: Generation, generations_dir: Path, im
     if gen.status != "running":
         return gen
     try:
-        entry = await client.wait(gen.prompt_id, timeout=timeout, poll=poll)
+        # An older record does not say which ComfyUI it was sent to: this one may never
+        # have known it.
+        entry = await client.wait(gen.prompt_id, timeout=timeout, poll=poll,
+                                  detect_lost=bool(gen.comfyui_url))
     except ComfyTimeout:
         return gen
-    except ComfyExecutionFailed as exc:
+    except (ComfyExecutionFailed, ComfyLost) as exc:
         gen.status, gen.error = "failed", str(exc)
         save_generation(generations_dir, gen)
         return gen
