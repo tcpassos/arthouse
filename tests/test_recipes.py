@@ -317,3 +317,37 @@ async def test_a_variant_keeps_no_lora_of_the_recipe_before(world):  # noqa: F81
     assert elements_mod.loras_for(entry, "anima", "soft") == []
     # Another cover does not make a scene's picture out of date.
     assert elements_mod.used_hash(cfg.data_dir, entry, None, "krea2") == used
+
+
+@pytest.mark.asyncio
+async def test_a_trigger_goes_in_once_and_leaves_with_its_lora(world):  # noqa: F811
+    fake, cfg, _ = world
+    _keep(await _good_one(fake))
+    lora = {"name": WASH, "strength": 0.7, "trigger": "wash_v1"}
+    elements_server.elements("update", name="Night Wash", lora=lora)
+
+    async def made(**more):
+        out = _told(await server.render("a fox, @[Night Wash]", **more))
+        return gen_mod.load_generation(cfg.generations_dir, out["generation_id"])
+
+    assert (await made()).prompt.count("wash_v1") == 1
+    gen = await made(params={"loras": [{"name": WASH, "strength": 0}]})
+    assert "wash_v1" not in gen.prompt and gen.brought == []
+    assert [lo.trigger for lo in _entry(cfg).loras] == ["wash_v1"]   # only for that render
+    elements_server.elements("update", name="Night Wash", traits="wash_v1, watercolor")
+    assert (await made()).prompt.count("wash_v1") == 1
+
+
+@pytest.mark.asyncio
+async def test_a_lora_two_styles_share_is_loaded_once(world):  # noqa: F811
+    fake, cfg, _ = world
+    gen_id = await _good_one(fake)
+    for name, strength in (("Night Wash", 0.7), ("Dawn", 0.4)):
+        _keep(gen_id, name=name)
+        elements_server.elements("update", name=name, lora={
+            "name": WASH, "strength": strength, "trigger": "wash_v1"})
+    out = _told(await server.render("a fox, @[Night Wash], @Dawn"))
+    loads = [n for n in fake.submitted[-1].values() if n["class_type"] == "LoraLoaderModelOnly"]
+    assert [n["inputs"]["strength_model"] for n in loads] == [0.7]
+    gen = gen_mod.load_generation(cfg.generations_dir, out["generation_id"])
+    assert gen.prompt.count("wash_v1") == 1

@@ -1026,6 +1026,7 @@ def _compose(text: str, wanted: list[tuple[Entry, str | None]], pkg: ModelPackag
     vocab = pkg.vocabulary
     words = [elements_mod.plain_text(mark_names(text, wanted), wanted).strip()]
     loras: list[dict[str, Any]] = []
+    triggers: list[str] = []
     names = elements_mod.named(wanted)
     distinct = {e.id for e, _ in wanted}
     described: set[str] = set()
@@ -1038,7 +1039,11 @@ def _compose(text: str, wanted: list[tuple[Entry, str | None]], pkg: ModelPackag
         for lo in elements_mod.loras_for(entry, pkg.name, variant):
             loras.append({"name": lo.name, "strength": lo.strength})
             if lo.trigger:
-                words.insert(1, lo.trigger)
+                triggers.append(lo.trigger)
+    for trigger in triggers:  # one the words have already, whoever wrote it, goes in once
+        there = "\n".join([*words, style]).casefold()
+        if not re.search(rf"(?<!\w){re.escape(trigger.strip(' ,.').casefold())}(?!\w)", there):
+            words.insert(1, trigger)
     controls, why = _choose_controls(wanted, pkg, size, usable, words_only, file, taken)
     said = [f"{e.name}{':' + v if v else ''} {why.get((e.id, v), 'by its words')}"
             for e, v in wanted]
@@ -1190,6 +1195,11 @@ async def for_render(prompt: str, *, package: str | None, size: str | None,
         raise ElementError("; ".join(wrong))
     if not wanted:
         return None
+    # A LoRA the caller takes off leaves with its trigger, as if the entry had none.
+    off = [str(lo.get("name")) for lo in (params or {}).get("loras") or []
+           if isinstance(lo, dict) and lo.get("strength") == 0]
+    if off:
+        wanted = [(_without(e, off), v) for e, v in wanted]
     notes: list[str] = []
     known = srv.image_packages()
     if package is None and len(known) > 1:
@@ -1226,7 +1236,10 @@ async def for_render(prompt: str, *, package: str | None, size: str | None,
                                            asked.get(param) if param else None, kinds)
     mine = list(asked.get("loras") or [])
     have = {srv.lora_stem(str(lo.get("name", ""))) for lo in mine if isinstance(lo, dict)}
-    mine += [lo for lo in loras if srv.lora_stem(lo["name"]) not in have]
+    for lo in loras:  # one that two entries share is loaded once, as the first has it
+        if srv.lora_stem(lo["name"]) not in have:
+            have.add(srv.lora_stem(lo["name"]))
+            mine.append(lo)
     mine = [lo for lo in mine if not isinstance(lo, dict) or lo.get("strength") != 0]
     if mine:
         asked["loras"] = mine
@@ -1240,6 +1253,19 @@ async def for_render(prompt: str, *, package: str | None, size: str | None,
                      elements=[elements_mod.mention(e, v) for e, v in wanted],
                      negative=used.negative,
                      brought=brought(wanted, base.name))
+
+
+def _without(entry: Entry, names: list[str]) -> Entry:
+    """The entry with none of the LoRAs named (for one render: nothing is saved)."""
+    stems = {srv.lora_stem(name) for name in names}
+
+    def left(loras: list[elements_mod.Lora]) -> list[elements_mod.Lora]:
+        return [lo for lo in loras if srv.lora_stem(lo.name) not in stems]
+
+    return entry.model_copy(update={
+        "loras": left(entry.loras),
+        "variants": {k: v.model_copy(update={"loras": left(v.loras)})
+                     for k, v in entry.variants.items()}})
 
 
 def brought(wanted: list[tuple[Entry, str | None]], package: str) -> list[dict[str, Any]]:
