@@ -95,21 +95,9 @@ BOTH = {"sharper": True, "smoother": True}
 
 
 @pytest.mark.asyncio
-async def test_the_chat_asks_and_a_yes_counts_only_from_a_later_message(video_pkg,
-                                                                       monkeypatch):
+async def test_the_chat_improves_a_video_when_told_to(video_pkg):
     sid, video = await _scene()
-    said = {"x-arthouse-chat-id": "chat1", "x-arthouse-user-message-id": "m1"}
-    monkeypatch.setattr(server, "_request_headers", lambda ctx: dict(said))
     out = _out(await finishing.improve_video(video, sharper=True, smoother=True))
-    assert out["status"] == "needs_yes" and "Improve the video to" in out["ask_user"]
-    assert not finishing.entry(video).get("finalizing")
-    # The assistant answering itself in the same message is not a yes.
-    out = _out(await finishing.improve_video(video, sharper=True, smoother=True,
-                                             user_confirmed="yes"))
-    assert out["status"] == "needs_yes"
-    said["x-arthouse-user-message-id"] = "m2"
-    out = _out(await finishing.improve_video(video, sharper=True, smoother=True,
-                                             user_confirmed="yes"))
     assert out.get("improving") is True, out
     found = await _done(video)
     better = _gen(found["result_id"])
@@ -197,17 +185,6 @@ async def test_a_quality_chosen_before_generating_runs_after_the_join(video_pkg)
     found = await _done(s.result_id)
     assert found["result_id"] and [n for n, _ in video_pkg] == ["interpolate"]
     assert finishing.state(_gen(s.result_id))["quality"]["smoother"] is True
-
-
-@pytest.mark.asyncio
-async def test_with_a_page_on_screen_and_no_message_ids_only_its_control_says_yes(
-        video_pkg, monkeypatch):
-    _, video = await _scene(1)
-    monkeypatch.setattr(server, "_offers_pages", lambda ctx: True)
-    monkeypatch.setattr(server, "_page_seen", lambda ctx, kind: True)
-    assert _out(await finishing.improve_video(video, smoother=True))["status"] == "needs_yes"
-    out = _out(await finishing.improve_video(video, smoother=True, user_confirmed="yes"))
-    assert out["status"] == "needs_yes" and "scene editor" in out["next"]
 
 
 @pytest.mark.asyncio
@@ -422,20 +399,15 @@ async def test_without_the_anime_file_it_is_made_with_seedvr2_and_told(video_pkg
 
 
 @pytest.mark.asyncio
-async def test_the_chat_names_the_look_and_refuses_an_unknown_one(video_pkg, anima_is_anime,
-                                                                 monkeypatch):
+async def test_an_unknown_look_is_refused(video_pkg, anima_is_anime):
     _, video = await _scene(1)
-    monkeypatch.setattr(server, "_request_headers",
-                        lambda ctx: {"x-arthouse-chat-id": "c", "x-arthouse-user-message-id": "m"})
-    out = _out(await finishing.improve_video(video, sharper=True))
-    assert "redrawn as anime" in out["ask_user"]
     out = await finishing.improve_video(video, sharper=True, look="cartoon")
     assert out.is_error and "anime or realistic" in _out(out)["error"]
+    assert not finishing.entry(video).get("finalizing")
 
 
 def test_the_anime_upscaler_is_a_final_step_of_the_video_package():
     pkg = load_package(Path(__file__).parents[1] / "models" / "video")
-    assert "upscale_anime" in pkg.draft.final
     assert finishing.limit(pkg, "upscale_anime") == 15.0
     assert set(workflow_mod.inputs_of(pkg, "upscale_anime")) == {"video", "scale"}
     assert finishing.upscaler(pkg, "anime") == "upscale_anime"
@@ -477,12 +449,12 @@ def test_text_in_the_params_is_not_taken_for_a_generation(comfy, anima_is_anime)
 
 
 @pytest.mark.asyncio
-async def test_a_look_alone_asks_for_a_larger_picture(video_pkg, anima_is_anime, monkeypatch):
+async def test_a_look_alone_makes_a_larger_picture(video_pkg, anima_is_anime):
     _, video = await _scene(1)
-    monkeypatch.setattr(server, "_request_headers",
-                        lambda ctx: {"x-arthouse-chat-id": "c", "x-arthouse-user-message-id": "m"})
     out = _out(await finishing.improve_video(video, look="realistic"))
-    assert out["status"] == "needs_yes" and "redrawn as realistic" in out["ask_user"]
+    assert out.get("improving") is True, out
+    await _done(video)
+    assert [n for n, _ in video_pkg] == ["upscale"]
 
 
 @pytest.mark.asyncio
@@ -497,13 +469,11 @@ async def test_a_quality_this_comfyui_cannot_make_is_said_before_promising(video
     monkeypatch.setattr(server, "_workflow_states", states)
     monkeypatch.setattr(server, "_lacks_package_files", lambda pkg, lacking: True)
     monkeypatch.setattr(server, "_package_remedy", lambda pkg: "ask, then install_package")
-    out = _out(await finishing.improve_video(video, sharper=True, smoother=True,
-                                             user_confirmed="yes"))
+    out = _out(await finishing.improve_video(video, sharper=True, smoother=True))
     assert out["status"] == "error" and out["install_package"] == "video"
     assert "a sharper picture" in out["error"] and not finishing.entry(video).get("finalizing")
-    # A smoother video alone needs none of it: it goes on to ask, as before.
-    out = _out(await finishing.improve_video(video, smoother=True))
-    assert out["status"] == "needs_yes"
+    # A smoother video alone needs none of it.
+    assert await finishing.lacking(_gen(video), finishing.wanted(_gen(video), smoother=True)) is None
     # Choosing a sharper picture in the editor says so at once, and saves nothing.
     refused = _out(await scene_server.scene_edit(sid, quality={"sharper": True, "x": 1}))
     assert "a sharper picture" in refused["error"] and "Leave it off" in refused["error"]
@@ -530,11 +500,9 @@ async def test_one_editor_tells_the_chat_once_when_the_video_is_done(video_pkg):
 
 
 @pytest.mark.asyncio
-async def test_the_ways_to_improve_are_offered_once_and_a_pick_is_the_yes(video_pkg,
+async def test_the_ways_to_improve_are_offered_once_and_a_pick_starts_it(video_pkg,
                                                                          monkeypatch):
     sid, video = await _scene()
-    said = {"x-arthouse-chat-id": "chat1", "x-arthouse-user-message-id": "m1"}
-    monkeypatch.setattr(server, "_request_headers", lambda ctx: dict(said))
     view = _out(await scene_server.get_scene(sid))
     assert "no sharper or smoother" in view["next"] and video in view["next"]
     out = _out(await finishing.improve_video(video))
@@ -544,9 +512,8 @@ async def test_the_ways_to_improve_are_offered_once_and_a_pick_is_the_yes(video_
     assert "numbered list" in out["next"] and not finishing.entry(video).get("finalizing")
     # Offered once: the scene no longer says to offer it.
     assert "no sharper or smoother" not in _out(await scene_server.get_scene(sid))["next"]
-    # The pick, in the next message, starts it: no second question.
-    said["x-arthouse-user-message-id"] = "m2"
-    out = _out(await finishing.improve_video(video, smoother=True, user_confirmed="3"))
+    # The pick starts it: no second question.
+    out = _out(await finishing.improve_video(video, smoother=True))
     assert out.get("improving") or out.get("improved"), out
     await _done(video)
     assert [n for n, _ in video_pkg] == ["interpolate"]
@@ -558,11 +525,9 @@ async def test_the_ways_to_improve_are_offered_once_and_a_pick_is_the_yes(video_
 
 
 @pytest.mark.asyncio
-async def test_the_yes_to_installing_the_package_covers_the_improvement(video_pkg,
+async def test_an_improvement_goes_on_once_its_package_is_installed(video_pkg,
                                                                        monkeypatch):
     sid, video = await _scene()
-    said = {"x-arthouse-chat-id": "chat1", "x-arthouse-user-message-id": "m1"}
-    monkeypatch.setattr(server, "_request_headers", lambda ctx: dict(said))
     lacks = {"types": [], "values": [{"node": "1", "input": "unet_name", "value": "x"}]}
     states = {"video.upscale": lacks, "video.interpolate": {}}
 
@@ -574,16 +539,11 @@ async def test_the_yes_to_installing_the_package_covers_the_improvement(video_pk
     offered = _out(await finishing.improve_video(video))
     assert [o.get("needs") for o in offered["options"]] == [
         "install_package video first", "install_package video first", None]
-    # The same message cannot pick: nothing is noted for the install's yes.
-    out = _out(await finishing.improve_video(video, sharper=True, user_confirmed="2"))
-    assert "Once it is installed" not in out["next"]
-    said["x-arthouse-user-message-id"] = "m2"
-    out = _out(await finishing.improve_video(video, sharper=True, user_confirmed="2"))
+    out = _out(await finishing.improve_video(video, sharper=True))
     assert out["install_package"] == "video" and "Once it is installed" in out["next"]
-    # Installed; the yes to installing, in a later message, starts it.
+    # Installed: the same call starts it.
     states["video.upscale"] = {}
-    said["x-arthouse-user-message-id"] = "m3"
-    out = _out(await finishing.improve_video(video, sharper=True, user_confirmed="sim"))
+    out = _out(await finishing.improve_video(video, sharper=True))
     assert out.get("improving") or out.get("improved"), out
     await _done(video)
 
@@ -593,17 +553,13 @@ async def test_an_improvement_the_chat_starts_is_the_scenes_and_its_editor_tells
         video_pkg, monkeypatch):
     sid, video = await _scene()
     await scene_server.scene_edit(sid, action="tell", block=video)
-    said = {"x-arthouse-chat-id": "chat1", "x-arthouse-user-message-id": "m1"}
-    monkeypatch.setattr(server, "_request_headers", lambda ctx: dict(said))
     monkeypatch.setattr(server, "_offers_pages", lambda ctx: True)
     monkeypatch.setattr(server, "_page_seen", lambda ctx, kind: True)
     monkeypatch.setattr(scene_server, "_editor_offered", lambda ctx: True)
     monkeypatch.setattr(scene_server, "_editor_shown", lambda ctx: True)
     scene_server._read_at.pop(sid, None)
     video_pkg.slow["on"] = True
-    await finishing.improve_video(video, smoother=True)
-    said["x-arthouse-user-message-id"] = "m2"
-    out = _out(await finishing.improve_video(video, smoother=True, user_confirmed="sim"))
+    out = _out(await finishing.improve_video(video, smoother=True))
     # No editor watches the scene: the chat opens it again below.
     assert "show_scene" in out["next"] and sid in out["next"]
     assert scenes.load(server.settings().data_dir, sid).final_source == video
@@ -617,9 +573,7 @@ async def test_an_improvement_the_chat_starts_is_the_scenes_and_its_editor_tells
     scene_server.scene_resource(sid)
     other_sid, other = await _scene()
     scene_server.scene_resource(other_sid)
-    await finishing.improve_video(other, smoother=True)
-    said["x-arthouse-user-message-id"] = "m3"
-    out = _out(await finishing.improve_video(other, smoother=True, user_confirmed="sim"))
+    out = _out(await finishing.improve_video(other, smoother=True))
     assert "show_scene" not in out["next"] and "tells the chat" in out["next"]
     await _done(other)
 
@@ -649,12 +603,8 @@ async def test_a_join_alone_is_told_and_a_stopped_improvement_is_not(video_pkg, 
     s = await _settled(sid)
     assert s.result_id and s.result_id != video and _page_view(sid)["tell"] == s.result_id
     await scene_server.scene_edit(sid, action="tell", block=s.result_id)
-    said = {"x-arthouse-chat-id": "chat1", "x-arthouse-user-message-id": "m1"}
-    monkeypatch.setattr(server, "_request_headers", lambda ctx: dict(said))
     video_pkg.slow["on"] = True
     await finishing.improve_video(s.result_id, smoother=True)
-    said["x-arthouse-user-message-id"] = "m2"
-    await finishing.improve_video(s.result_id, smoother=True, user_confirmed="sim")
     await finishing.improve_video(s.result_id, stop=True)
     video_pkg.slow["on"] = False
     await _done(s.result_id)
@@ -685,3 +635,16 @@ async def test_a_missing_anime_upscaler_is_not_told_as_missing(video_pkg, anima_
     short = await finishing.lacking(_gen(video), want, {"video.interpolate": None,
                                                         "video.upscale": {"missing": ["y"]}})
     assert short is not None and "sharper picture" in short["error"]
+
+
+@pytest.mark.asyncio
+async def test_a_scene_is_offered_again_at_the_larger_size(video_pkg, monkeypatch):
+    sid, video = await _scene()
+    monkeypatch.setattr(server, "larger_size", lambda pkg, size: ("megapixels", 1.0, 3))
+    offer = _out(await scene_server.get_scene(sid))["next"]
+    assert "megapixels 1 (about 3 times as long" in offer and "`size` 1" in offer
+    assert "moves differently" in offer and "improve_video" in offer
+    # The list improve_video gives says it too, and it stays after that.
+    listed = _out(await finishing.improve_video(video))["next"]
+    assert "megapixels 1 (about 3 times as long" in listed
+    assert "megapixels 1" in _out(await scene_server.get_scene(sid))["next"]

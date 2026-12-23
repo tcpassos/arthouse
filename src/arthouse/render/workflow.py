@@ -535,6 +535,19 @@ def _files_of(entry: dict, node: str | None) -> list[dict[str, str]]:
     return sorted(found, key=lambda ref: ref["type"] != "output")
 
 
+def _run_seconds(entry: dict) -> float | None:
+    """How long ComfyUI worked on a job, from the times in its /history entry."""
+    at: dict[str, float] = {}
+    for message in (entry.get("status") or {}).get("messages") or []:
+        if isinstance(message, (list, tuple)) and len(message) == 2 \
+                and isinstance(message[1], dict):
+            stamp = message[1].get("timestamp")
+            if isinstance(stamp, (int, float)):
+                at[message[0]] = stamp / 1000
+    start, end = at.get("execution_start"), at.get("execution_success")
+    return round(end - start, 1) if start and end and end > start else None
+
+
 _NO_FILE = (
     "ComfyUI finished but reported no file. It reused a cached result: the same inputs "
     "and seed as the run before. Change one of them.")
@@ -601,7 +614,7 @@ async def finish(client: ComfyClient, gen: Generation, generations_dir: Path, im
                 gen.width, gen.height = im.size
         except OSError as exc:  # the file is still the result
             logger.warning("could not read the size of %s: %s", gen.id, exc)
-    gen.status, gen.finished_at = "done", time.time()
+    gen.status, gen.finished_at, gen.run_seconds = "done", time.time(), _run_seconds(entry)
     save_generation(generations_dir, gen)
     return gen
 
@@ -692,11 +705,13 @@ def expected_seconds(generations_dir: Path, gen: Generation) -> float | None:
                 or (other.model, other.workflow, other.comfyui_url)
                 != (gen.model, gen.workflow, gen.comfyui_url)
                 or _model_files(other) != _model_files(gen)
-                # A larger picture takes far longer: 720 against 480, say.
-                or other.params.get("resolution") != gen.params.get("resolution")
-                # A recipe chosen by name (motion natural, say) takes its own time.
-                or other.params.get("motion") != gen.params.get("motion")):
+                # A larger picture or a longer clip takes longer, and a recipe chosen
+                # by name (motion natural, say) its own time.
+                or any(other.params.get(key) != gen.params.get(key) for key in
+                       ("resolution", "megapixels", "seconds", "add_seconds", "motion"))):
             continue
         if best is None or other.finished_at > best.finished_at:
             best = other
-    return None if best is None else round(best.finished_at - best.created_at, 1)
+    if best is None:
+        return None
+    return best.run_seconds or round(best.finished_at - best.created_at, 1)

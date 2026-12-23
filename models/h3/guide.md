@@ -21,7 +21,7 @@ Show the person each clip before going on. A result that comes back "running" is
 collected with `get_generation`, which is the usual case here. On a 48 GB card at the
 default 0.4 MP, 10 seconds take about 3.5 to 4.5 minutes, 15 seconds about 6.
 `megapixels` 1.0 is the model's own size and the sharpest, but about 3 times slower
-(10 s in about 12 minutes): offer it for a final clip, not for trying things out.
+(10 s in about 12 minutes): offer it after a draft, not for trying things out.
 
 The clip keeps the first image's proportions; `extend` keeps the video's size.
 `video.interpolate` keeps the sound.

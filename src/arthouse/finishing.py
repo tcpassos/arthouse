@@ -11,10 +11,9 @@ chain, from a picture of a package marked `look: anime` is upscaled by
 `upscale_anime`, which keeps faces and lines as drawn; any other by `upscale`
 (SeedVR2), which invents detail. The look is decided once, when it starts, and kept.
 
-It never starts on the assistant's word alone (arthouse.asking): `improve_video`
-asks the person first, and a page's control (the scene editor's quality) is their
-yes. What is made, and from which video, goes in `finals.json` in the data folder,
-so the chat and the scene editor see the same state.
+The chat starts it with `improve_video`, a page with its own control (the scene
+editor's quality). What is made, and from which video, goes in `finals.json` in the
+data folder, so the chat and the scene editor see the same state.
 """
 
 from __future__ import annotations
@@ -35,7 +34,7 @@ from typing import Any
 from mcp.server.mcpserver import Context
 from mcp.types import CallToolResult
 
-from arthouse import asking, jobs, montage
+from arthouse import jobs, montage
 from arthouse import server as srv
 from arthouse.modelpkg import ModelPackage
 from arthouse.render import generate as gen_mod
@@ -522,8 +521,7 @@ def wanted(source: Generation, sharper: bool = False, smoother: bool = False,
 # --- starting and stopping --------------------------------------------------------------
 
 def start_final(source: Generation, want: dict[str, bool]) -> None:
-    """Raise `source` to `want` in the background. The caller has the person's yes.
-    Raises FinalError when it cannot be made."""
+    """Raise `source` to `want` in the background. Raises FinalError when it cannot be made."""
     with _lock:
         look = want.get("look") if want.get("look") in LOOKS \
             else wanted(source, False, False)["look"]
@@ -773,15 +771,13 @@ def _told(payload: dict[str, Any], *, error: bool = False) -> CallToolResult:
 @mcp.tool(structured_output=False)
 async def improve_video(video: str, sharper: bool = False, smoother: bool = False,
                         look: str | None = None, stop: bool = False,
-                        user_confirmed: str | None = None,
                         ctx: Context | None = None) -> CallToolResult:
     """Improve a finished video (a clip, a continued video, a scene's joined video),
     in the background: `sharper` makes the picture larger, `smoother` doubles the
     frames a second. Either or both. It keeps the motion: nothing is generated again.
     With neither, it gives the `options` to offer (each with its size and time) and
-    says how the video is improved and how it is going; `stop` stops it. It always
-    waits for the user's yes: the option they pick from that list, or an answer to
-    `ask_user`, in their words in a later message, goes in `user_confirmed`.
+    says how the video is improved and how it is going; `stop` stops it. Give
+    `sharper` or `smoother` only when the user asked for it or picked that option.
     `look` (anime or realistic) picks how `sharper` redraws: leave it out and it
     follows what the video was made from (anime for a video from an anime picture).
     Give it only for an uploaded video, or when the user says the look is wrong: it
@@ -804,26 +800,22 @@ async def improve_video(video: str, sharper: bool = False, smoother: bool = Fals
     if entry(source.id).get("finalizing"):
         return _told(_with_next(source, state(source)))
     if not (sharper or smoother):
-        return _told(await _offer(source, ctx))
+        return _told(await _offer(source))
     want = wanted(source, sharper, smoother, look)
     found = problem(source, want)
     if found:
         return _told({"status": "error", "error": found}, error=True)
     short = await lacking(source, want)
     if short is not None:
-        if short.get("install_package") and _picked(source, want, ctx, user_confirmed):
-            # The user picked it: the question stands while the package is installed,
-            # and their yes to installing it, in a later message, is the yes to this too.
-            _note_question(source, want, ctx)
+        if short.get("install_package"):
             short["next"] = (f"{short['next']} Once it is installed, call improve_video "
                              "again with the same sharper/smoother (and `look`, "
-                             "if one was given) and, in "
-                             "`user_confirmed`, the user's words that said yes to "
-                             "installing: they cover this too.")
+                             "if one was given).")
         return _told(short, error=True)
-    out = _asks(source, want, ctx, user_confirmed)
-    if out is not None:
-        return _told(out, error=bool(out.pop("is_error", False)))
+    try:
+        start_final(source, want)
+    except FinalError as exc:
+        return _told({"status": "error", "error": str(exc)}, error=True)
     out = _with_next(source, state(source))
     from arthouse import scene_server
 
@@ -848,18 +840,10 @@ _CHOICES = ({"sharper": True, "smoother": True}, {"sharper": True, "smoother": F
             {"sharper": False, "smoother": True})
 
 
-async def _offer(source: Generation, ctx: Context | None) -> dict[str, Any]:
+async def _offer(source: Generation) -> dict[str, Any]:
     """How `source` is improved, with the ways it can still be (`options`): what each
-    makes and takes. The list is the question: a pick from it in a later message is
-    the user's yes."""
+    makes and takes."""
     out = _with_next(source, state(source))
-    request = asking.request_for(srv._request_headers(ctx), f"final:{source.id}")
-    if srv._page_seen(ctx, srv.TIMELINE) and request.message is None:
-        # A pick in words cannot be told from the assistant's own here: no list.
-        if not out.get("next"):
-            out["next"] = ("The user picks the quality in the scene editor (beside its "
-                           "main button), for a scene's video. Tell them.")
-        return out
     if found := problem(source):
         if found != "it is so already":
             out["cannot"] = found
@@ -882,7 +866,6 @@ async def _offer(source: Generation, ctx: Context | None) -> dict[str, Any]:
         if states is not None and await lacking(source, want, states) is not None:
             option["needs"] = f"install_package {PKG} first"
         options.append(option)
-        _note_question(source, want, ctx)
     if not options:
         return out
     out["options"] = options
@@ -892,9 +875,18 @@ async def _offer(source: Generation, ctx: Context | None) -> dict[str, Any]:
              if out.get("improve_error") else "")
     out["next"] = (before + tried + "Show the user these options as a short numbered list, in their "
                    "language, each with what it makes and its minutes (and that it first "
-                   "needs the video package, where it says so), and stop. The option they "
-                   "pick, in their next message, is their yes: call improve_video with "
-                   "its sharper and smoother and their words in `user_confirmed`.")
+                   "needs the video package, where it says so), and stop. When they pick "
+                   "one, call improve_video with its sharper and smoother.")
+    part = srv._scene_part(source.id)
+    if part is not None:
+        from arthouse import scene_server, scenes
+        try:
+            out["next"] += scene_server.larger_offer(scenes.load(srv.settings().data_dir, part[0]))
+        except scenes.SceneError:
+            pass  # deleted since: nothing to make again
+    elif again := srv._draft_offer(source):
+        out["draft"] = again
+        out["next"] += " Add making it again larger, as `draft` says, to the same list."
     return out
 
 
@@ -906,82 +898,6 @@ def _made_want(source: Generation) -> dict[str, bool]:
 def offered(source_id: str) -> bool:
     """Whether the ways to improve this video were offered already."""
     return bool(entry(source_id).get("offered"))
-
-
-def _question(source: Generation, want: dict[str, bool]) -> tuple[str, dict[str, Any], str, int]:
-    """The question improving `source` to `want` asks: (its key, what it asks, what it
-    makes, its minutes)."""
-    what = (f"improve_video:{source.id}:{int(want['sharper'])}{int(want['smoother'])}:"
-            f"{want.get('look') or REALISTIC}:{entry(source.id).get('at', 0)}")
-    minutes = max(1, round(cost(source, want) / 60))
-    names = labels(source)
-    to = " and ".join(names[k][1 if want.get(k) else 0] for k in QUALITIES if k in names)
-    verdict = asking.Verdict(final=True, reasons=[f"improving it to {to} takes about {minutes} min"])
-    return what, asking.asked_of(what, verdict), to, minutes
-
-
-def _picked(source: Generation, want: dict[str, bool], ctx: Context | None,
-            user_confirmed: str | None) -> bool:
-    """Whether the user's words say yes to improving `source` to `want`: an answer, in a
-    later message, to the question noted when it was offered or asked."""
-    if not (user_confirmed or "").strip():
-        return False
-    request = asking.request_for(srv._request_headers(ctx), f"final:{source.id}")
-    if srv._page_seen(ctx, srv.TIMELINE) and request.message is None:
-        return False
-    _, asked, _, _ = _question(source, want)
-    return asking.answered(srv.settings().data_dir, request, asked)
-
-
-def _note_question(source: Generation, want: dict[str, bool], ctx: Context | None) -> None:
-    """Note that the user is asked about improving `source` to `want` in this message."""
-    cfg = srv.settings()
-    request = asking.request_for(srv._request_headers(ctx), f"final:{source.id}")
-    _, asked, _, _ = _question(source, want)
-    asking.note_refusal(cfg.data_dir, request, asked)
-
-
-def _asks(source: Generation, want: dict[str, bool], ctx: Context | None,
-          user_confirmed: str | None) -> dict[str, Any] | None:
-    """None once started on the person's yes; else what to answer (the question)."""
-    cfg = srv.settings()
-    request = asking.request_for(srv._request_headers(ctx), f"final:{source.id}")
-    words = (user_confirmed or "").strip()
-    # The question is for this video, this result and this round: a yes said before
-    # an earlier start (by a page's button) does not start it again.
-    what, asked, to, minutes = _question(source, want)
-    pages = srv._page_seen(ctx, srv.TIMELINE)
-    # Where the chat does not say which message a call comes from, a yes in words
-    # cannot be told from the assistant's own: with a page there, only its control.
-    if not (pages and request.message is None) and words \
-            and asking.answered(cfg.data_dir, request, asked):
-        try:
-            start_final(source, want)
-        except FinalError as exc:
-            return {"status": "error", "error": str(exc), "is_error": True}
-        # The yes is for this video only: an empty verdict allows nothing else.
-        asking.approve(cfg.data_dir, request, asking.Verdict(), "words", what)
-        return None
-    if not words:
-        asking.forget_unanswered(cfg.data_dir, request)
-    asking.note_refusal(cfg.data_dir, request, asked)
-    out = {"status": "needs_yes", "video": source.id,
-           "ask_user": f"Improve the video to {to}{_as_look(source, want)}? "
-                       f"It takes about {minutes} min.",
-           "next": srv._ASK_FIRST}
-    if pages and request.message is None:
-        out["next"] = ("Nothing ran. A yes in words cannot start it here: the user picks "
-                       "the quality in the scene editor (beside its main button), for a "
-                       "scene's video. Tell them, and do not call this again for it.")
-    return out
-
-
-def _as_look(source: Generation, want: dict[str, Any]) -> str:
-    """How the question names the look, when a larger picture is made."""
-    look = want.get("look")
-    if not want.get("sharper") or _made(source, look).get("sharper") or look not in LOOKS:
-        return ""
-    return f", redrawn as {look}"
 
 
 def described(now: dict[str, Any]) -> str:

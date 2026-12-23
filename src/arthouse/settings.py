@@ -6,7 +6,6 @@ directory that is usually NOT the project root, so nothing here may depend on cw
 from __future__ import annotations
 
 import logging
-import math
 import os
 import sys
 from dataclasses import dataclass
@@ -129,9 +128,6 @@ class PluginSettings:
     #: When set, `import_image` can take an image attached in the chat a request comes
     #: from (see arthouse.attachments). Unset, it cannot.
     openwebui_url: str = ""
-    #: Seconds of draft video one request of the person's makes without asking them
-    #: first (see arthouse.asking). 0 never asks.
-    draft_seconds: float = 10.0
 
     @property
     def images_dir(self) -> Path:
@@ -140,16 +136,6 @@ class PluginSettings:
     @property
     def generations_dir(self) -> Path:
         return self.data_dir / "generations"
-
-
-def _seconds(name: str, default: float) -> float:
-    """A number of seconds from the environment: the default when unset or not a
-    number, never below 0."""
-    try:
-        value = float(os.environ.get(name, "").strip() or default)
-    except ValueError:
-        return default
-    return max(0.0, value) if math.isfinite(value) else default
 
 
 def load_settings() -> PluginSettings:
@@ -175,5 +161,4 @@ def load_settings() -> PluginSettings:
         comfyui_restart=os.environ.get("ARTHOUSE_COMFYUI_RESTART", "").strip(),
         comfyui_config=_optional_path("ARTHOUSE_COMFYUI_CONFIG"),
         openwebui_url=os.environ.get("ARTHOUSE_OPENWEBUI_URL", "").strip().rstrip("/"),
-        draft_seconds=_seconds("ARTHOUSE_DRAFT_SECONDS", 10.0),
     )

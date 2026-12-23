@@ -34,12 +34,6 @@ requirements:
   volume_gb: 5
   comfyforge_config: comfyforge.json
 
-# Making a video larger or smoother (an improved video): it always asks the person
-# first. Cutting and joining never do.
-draft:
-  seconds_params: []
-  final: [upscale, upscale_anime, interpolate]
-
 operations:
   interpolate:
     workflow: interpolate.json

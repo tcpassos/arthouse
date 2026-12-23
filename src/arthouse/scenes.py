@@ -235,10 +235,15 @@ class Scene(BaseModel):
     #: Which showing of the editor is the live one: it goes up each time a tool shows
     #: the editor again (show_scene), and an editor shown before stops being editable.
     page_epoch: int = 0
-    #: What the person agreed to generate (pressing Generate in the editor, or a yes in
-    #: words): {"size", "seconds" still to make, "at"}. See arthouse.asking.
-    approval: dict[str, float] = Field(default_factory=dict)
     created_at: float = Field(default_factory=time.time)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _older(cls, data: Any) -> Any:
+        """A scene saved up to 0.22 carries an `approval`, which nothing reads now."""
+        if isinstance(data, dict) and "approval" in data:
+            data = {k: v for k, v in data.items() if k != "approval"}
+        return data
 
 
 # --- keeping scenes ------------------------------------------------------------------

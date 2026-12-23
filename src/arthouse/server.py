@@ -26,15 +26,12 @@ import time
 import weakref
 from pathlib import Path
 from collections.abc import Callable, Iterable
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 from urllib.parse import unquote, urlsplit
 
 import mcp_canvas
 import mcp_media
 from mcp.server.apps import client_supports_apps
-from mcp.server.elicitation import AcceptedElicitation, CancelledElicitation, DeclinedElicitation
-from mcp.server.mcpserver.resolve import Elicit, Resolve
-from pydantic import Field, create_model
 from mcp.server.mcpserver import Context, Image, MCPServer
 from mcp.server.subscriptions import InMemorySubscriptionBus, ToolsListChanged
 from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
@@ -59,7 +56,6 @@ from arthouse import (
     video,
     weights,
 )
-from arthouse import asking
 from arthouse import install as install_mod
 from arthouse import keys as keys_mod
 from arthouse import skill_resources
@@ -1619,9 +1615,61 @@ _STOP = ("Still rendering, longer than expected. Tell the person it is still ren
          "stop; get_generation collects it when they ask.")
 
 
+def larger_size(pkg: ModelPackage | None, size: Any) -> tuple[str, int | float, float | None] | None:
+    """The larger size a package offers after a video made at `size`: (its input, the
+    size, about how many times as long it takes, known from the draft's own size only).
+    None when there is none."""
+    draft = pkg.draft if pkg is not None else None
+    if draft is None or draft.size_param is None or draft.larger is None \
+            or isinstance(size, bool) or not isinstance(size, (int, float)) \
+            or size >= draft.larger:
+        return None
+    base = next((specs[draft.size_param].default for specs in
+                 (workflow_mod.inputs_of(pkg, name) for name in pkg.workflows())
+                 if draft.size_param in specs), None)
+    return draft.size_param, draft.larger, draft.larger_times if size == base else None
+
+
+#: What making a video again at another size does. Seen with H3 (18/12/2026): one image,
+#: prompt and seed, at 0.4 and at 1.0 megapixels, moved differently.
+REMADE = "more detail, but a new video: it moves differently, even with the same seed"
+
+
+def _draft_offer(gen: Generation) -> str | None:
+    """What to offer after a clip made below its package's larger size. None for one that
+    continues another video (it keeps that one's size) or is a piece of a scene."""
+    pkg = packages().get(gen.model)
+    if pkg is None or gen.workflow not in pkg.workflows():
+        return None
+    specs = workflow_mod.inputs_of(pkg, gen.workflow)
+    found = larger_size(pkg, gen.params.get(pkg.draft.size_param)
+                        if pkg.draft and pkg.draft.size_param in specs else None)
+    if found is None or any(spec.type == "video" for spec in specs.values()) \
+            or _scene_part(gen.id) is not None:
+        return None
+    key, larger, times = found
+    made = ", ".join(f"{name} {gen.params[name]}" for name in (key, *pkg.draft.prefer)
+                     if name in gen.params)
+    # By ComfyUI's own time only: ours counts the queue and the wait to be collected.
+    cost = "" if not times else f"about {times:g} times as long, " if not gen.run_seconds \
+        else f"about {max(1, round(gen.run_seconds * times / 60))} min, "
+    from arthouse import finishing  # imports this module
+    raises = finishing.state(gen).get("improve_seconds") or {}
+    ways = [f"making it again at {key} {_number(larger)} ({cost}{REMADE})"]
+    if raises:
+        ways.append("making this same video "
+                    + " or ".join({"sharper": "larger"}.get(k, k) for k in raises)
+                    + " (improve_video, which keeps the motion)")
+    tl = pkg.timeline
+    if tl is None or gen.workflow != tl.ops.loop:
+        ways.append("continuing it")
+    return (f"Made as a draft ({made}). Once the person has seen it, offer them, briefly and "
+            f"once: {'; or '.join(ways)}. To make it again, send the same call with "
+            f"`{key}` {_number(larger)}.")
+
+
 async def _workflow_report(gen: Generation, *, with_inputs: bool = False,
-                           first: bool = False, player: bool = False,
-                           extra: dict[str, Any] | None = None) -> list[Any]:
+                           first: bool = False, player: bool = False) -> list[Any]:
     """Tool result for a workflow run by `run_workflow`. `first` is the call that
     started it, which always sends the caller on to `get_generation`. `player` is
     whether the chat shows MCP App pages: a finished video then goes to `play_video`."""
@@ -1633,8 +1681,6 @@ async def _workflow_report(gen: Generation, *, with_inputs: bool = False,
         summary["size"] = gen.size
     if gen.notes:
         summary["notes"] = gen.notes
-    if extra:
-        summary.update(extra)
     if with_inputs:
         summary["prompt"] = gen.prompt
         summary["negative_prompt"] = gen.negative_prompt
@@ -1670,6 +1716,9 @@ async def _workflow_report(gen: Generation, *, with_inputs: bool = False,
                 summary["next"] = _VIDEO_NEXT_PLAYER
             else:
                 summary["next"] = _VIDEO_NEXT if gen.sheet else _VIDEO_NEXT_BLIND
+            draft = _draft_offer(gen)
+            if draft:
+                summary["draft"] = draft
     result: list[Any] = [json.dumps(summary, ensure_ascii=False, indent=2)]
     shown = None
     if gen.status == "done":
@@ -1769,16 +1818,6 @@ def _refuse(problems: list[str], send: dict[str, Any] | None = None,
     return [json.dumps(body, ensure_ascii=False, indent=2)]
 
 
-def _asks_forms(ctx: Context | None) -> bool:
-    """Whether the client can show the person a form (MCP form elicitation)."""
-    try:
-        caps = ctx.client_capabilities if ctx is not None else None
-    except Exception:  # outside a request: tests calling the tool directly
-        return False
-    found = caps.elicitation if caps is not None else None
-    return found is not None and (found.form is not None or found.url is None)
-
-
 def _lookup(gen_id: str) -> Generation | None:
     return gen_mod.load_generation(settings().generations_dir, gen_id)
 
@@ -1824,16 +1863,9 @@ def _source_of(pkg: ModelPackage, name: str, values: dict[str, Any]) -> Generati
     return None
 
 
-def _apart(workflow: str, video: str) -> dict[str, Any]:
-    """The question a refused continuation of a scene's piece asked: a video apart from
-    the scene, continuing this one."""
-    return {"what": f"apart:{workflow}:{video}"}
-
-
-def _scene_video_in(pkg: ModelPackage, name: str,
-                    values: dict[str, Any]) -> tuple[str, str] | None:
-    """(the video, what it is) when this call continues a piece of a scene with the
-    workflow the scene's timeline continues with: the scene grows by a block instead."""
+def _scene_video_in(pkg: ModelPackage, name: str, values: dict[str, Any]) -> str | None:
+    """What to do instead, when this call continues a piece of a scene with the
+    workflow the scene's timeline continues with: the scene grows by a block."""
     tl = pkg.timeline
     if tl is None or name not in {tl.ops.continue_, tl.ops.continue_fallback} - {None}:
         return None
@@ -1844,227 +1876,24 @@ def _scene_video_in(pkg: ModelPackage, name: str,
         part = _scene_part(video)
         if part is not None:
             scene_id, what = part
-            return video, (f"{video} is {what}. To continue the scene, read it with "
-                           f'get_scene(scene_id="{scene_id}") and add a block after the '
-                           "last with scene_update, then render_scene: the scene joins it "
-                           "into its video.")
+            return (f"{video} is {what}. To continue the scene, read it with "
+                    f'get_scene(scene_id="{scene_id}") and add a block after the '
+                    "last with scene_update, then render_scene: the scene joins it "
+                    "into its video.")
         gen = _lookup(video)
         if gen is not None and gen.operation in _SCENE_OPS:
-            return video, (f"{video} is a piece or an earlier version of a scene's video. "
-                           "To continue the scene, find it (list_generations lists the "
-                           "recent ones), read it with get_scene, add a block after the "
-                           "last with scene_update and render_scene.")
+            return (f"{video} is a piece or an earlier version of a scene's video. "
+                    "To continue the scene, find it (list_generations lists the "
+                    "recent ones), read it with get_scene, add a block after the "
+                    "last with scene_update and render_scene.")
     return None
-
-
-def _size_param_default(pkg: ModelPackage, key: str) -> Any:
-    """The draft's size: the default of the package's size input, wherever it is."""
-    if key in pkg.params:
-        return pkg.params[key].default
-    for name in pkg.workflows():
-        spec = workflow_mod.inputs_of(pkg, name).get(key)
-        if spec is not None and spec.default is not None:
-            return spec.default
-    tl = pkg.timeline
-    return tl.size_default if tl is not None and tl.size_param == key else None
-
-
-def _size_of(pkg: ModelPackage, name: str, values: dict[str, Any]) -> tuple[Any, Any]:
-    """(the size a call makes, the draft's size), going by the package's size input;
-    a call that continues a video (extend keeps its size) goes by what the first video
-    of the chain was made with."""
-    draft = pkg.draft
-    if draft is None or not draft.size_param:
-        return None, None
-    key = draft.size_param
-    base = _size_param_default(pkg, key)
-    if key in values:
-        return values[key], base
-    source = _source_of(pkg, name, values)
-    if source is None:
-        return None, base
-    root = _lookup(asking.chain_root(source.id, _lookup, _video_keys()))
-    for gen in (source, root):
-        if gen is not None and gen.params.get(key) is not None:
-            return gen.params[key], base
-    if key == "megapixels" and source.width and source.height:
-        # A picture is fitted to the megapixels in steps of 32 pixels: some room.
-        return round(source.width * source.height / 1e6 / 1.1, 3), base
-    return None, base
-
-
-def _request(pkg: ModelPackage, name: str, values: dict[str, Any],
-             ctx: Context | None) -> asking.Request:
-    """The person's request a call belongs to (their message in the chat; else the
-    chain of videos it continues, or a new one)."""
-    source = _source_of(pkg, name, values)
-    fallback = asking.chain_root(source.id, _lookup, _video_keys()) if source else \
-        "new:" + secrets.token_hex(6)
-    return asking.request_for(_request_headers(ctx), fallback)
-
-
-def _video_keys() -> tuple[str, ...]:
-    keys = {key for pkg, name in _workflows().values()
-            for key, spec in workflow_mod.inputs_of(pkg, name).items() if spec.type == "video"}
-    return tuple(sorted(keys)) or ("video",)
-
-
-def _judge(pkg: ModelPackage, name: str, values: dict[str, Any],
-           request: asking.Request) -> asking.Verdict:
-    cfg = settings()
-    size, base = _size_of(pkg, name, values)
-    draft = pkg.draft
-    judged = dict(values)
-    if draft is not None and draft.size_param and size is not None:
-        judged[draft.size_param] = size
-    return asking.judge(pkg, name, judged, default_size=base,
-                        already=asking.made(cfg.data_dir, request),
-                        draft_seconds=cfg.draft_seconds,
-                        entry=asking.entry_of(cfg.data_dir, request))
-
-
-def _minutes(pkg: ModelPackage, name: str, values: dict[str, Any]) -> int:
-    """About how many minutes a call takes, rounded so a form asks the same question
-    each time it is sent (5 minutes and more to the nearest 5)."""
-    from arthouse import scene_server  # imports this module
-    size, _ = _size_of(pkg, name, values)
-    source = _source_of(pkg, name, values)
-    seconds = asking.seconds_of(pkg, values) or (
-        source.duration_seconds if source and source.duration_seconds else 5.0)
-    pace_key = next(iter(pkg.draft.prefer), "motion") if pkg.draft else "motion"
-    try:
-        # From the typical times only: the same call asks the same question each time
-        # it is sent (a form answered for another question is thrown away).
-        found = scene_server._typical_seconds(pkg.name, name, seconds, size,
-                                              values.get(pace_key), history=False)
-    except (KeyError, TypeError, ValueError, OSError, PackageError):
-        found = None  # an estimate never stops a call
-    minutes = max(1, round((found or 0) / 60))
-    return minutes if minutes < 5 else 5 * round(minutes / 5)
-
-
-def _combos(pkg: ModelPackage, name: str, values: dict[str, Any],
-            inputs: dict[str, Any]) -> list[dict[str, Any]]:
-    """The other ways to make a call that starts a video, over the inputs the package
-    asks the person about (size, pace), each one able to run here."""
-    specs = workflow_mod.inputs_of(pkg, name)
-    if any(spec.type == "video" for spec in specs.values()):
-        return []
-    asked = [key for key, spec in specs.items() if spec.ask and spec.allowed]
-    if not asked:
-        return []
-    out: list[dict[str, Any]] = []
-    for combo in itertools.product(*[list(specs[k].allowed) for k in asked]):
-        chosen = dict(zip(asked, combo))
-        trial = {**{k: v for k, v in inputs.items() if k not in chosen}, **chosen}
-        try:
-            workflow_mod.check(pkg, name, trial, lookup=_lookup, recent=_recent_media)
-        except workflow_mod.InputProblems:
-            continue
-        out.append(chosen)
-    return out
-
-
-def _combo_key(combo: dict[str, Any]) -> str:
-    return "|".join(f"{k}={v}" for k, v in combo.items())
-
-
-def _combo_label(pkg: ModelPackage, name: str, combo: dict[str, Any],
-                 values: dict[str, Any]) -> str:
-    specs = workflow_mod.inputs_of(pkg, name)
-    parts = [(specs[k].labels or {}).get(str(v), f"{k} {v}").split(":")[0]
-             for k, v in combo.items()]
-    return f"{', '.join(parts)}: about {_minutes(pkg, name, {**values, **combo})} min"
-
-
-async def _choices_form(workflow: str | None = None, inputs: dict[str, Any] | None = None,
-                        ctx: Context | None = None) -> Elicit | None:
-    """Before a call that makes more than a draft (a larger size, more seconds in one
-    request than the draft's, an improved video), a form for the person's yes, when the
-    client shows forms: the call's way first, with the other ways that run here, each
-    with about how long it takes. The answer reaches run_workflow as `choices`; None
-    (a draft, or a call that would be refused anyway) asks nothing."""
-    known = _workflows()
-    if workflow not in known or not isinstance(inputs, dict) or not _asks_forms(ctx):
-        return None
-    pkg, name = known[workflow]
-    try:
-        values, _, _ = _checked(pkg, name, inputs, None)
-        if workflow_mod.missing(pkg, name, await _object_info(), values):
-            return None
-    except (workflow_mod.InputProblems, ComfyError, PackageError, ValueError, OSError):
-        return None  # refused or unreachable: run_workflow says why, with no form
-    request = _request(pkg, name, values, ctx)
-    in_scene = _scene_video_in(pkg, name, values)
-    if in_scene is not None and not asking.answered(
-            settings().data_dir, request, _apart(workflow, in_scene[0])):
-        return None  # refused first: a piece of a scene grows the scene instead
-    verdict = _judge(pkg, name, values, request)
-    if not verdict.asks:
-        return None
-    why = "; ".join(verdict.reasons)
-    combos = _combos(pkg, name, values, inputs)
-    if combos:
-        specs = workflow_mod.inputs_of(pkg, name)
-        mine = {k: values.get(k, specs[k].default) for k in combos[0]}
-        fits = [c for c in combos
-                if not _judge(pkg, name, {**values, **c}, request).asks]
-        if fits:
-            keep = [mine] + [c for c in fits if c != mine]
-            keep += [c for c in combos if c not in keep]
-            keep = keep[:4]
-            keys = [_combo_key(c) for c in keep]
-            labels = [_combo_label(pkg, name, c, values) for c in keep]
-            model = create_model("VideoChoice", how=(Literal[tuple(keys)], Field(
-                default=keys[0], title="How should it be made?",
-                json_schema_extra={"enumNames": labels})))
-            return Elicit(f"This video needs your yes: {why}.", model)
-    minutes = _minutes(pkg, name, values)
-    model = create_model("VideoYes", go=(bool, Field(
-        default=True, title=f"Make it (about {minutes} min)")))
-    return Elicit(f"This video needs your yes: {why}.", model)
-
-
-#: What run_workflow says when the person closed the form without choosing.
-_NO_CHOICE = ("The person closed the form without choosing, so nothing ran. Ask them in "
-              "words what they want instead; do not send the call again as it was.")
-
-#: What run_workflow says when a call needs the person's yes and there is no form.
-_ASK_FIRST = ("Nothing ran: this needs the person's yes first. Ask them `ask_user`, in "
-              "their language, and stop. Only when they say yes in their next message, "
-              "send the same call again with `user_confirmed` set to their words.")
-
-
-def _draft_line(pkg: ModelPackage, name: str, values: dict[str, Any],
-                inputs: dict[str, Any], preferred: dict[str, Any]) -> str | None:
-    """One line on what a draft was made with and the larger choice, for a call that
-    left the size out."""
-    draft = pkg.draft
-    specs = workflow_mod.inputs_of(pkg, name)
-    if draft is None or not draft.size_param or draft.size_param not in specs \
-            or draft.size_param in inputs:
-        return None
-    larger = [str(v) for v in specs[draft.size_param].allowed or []
-              if str(v) != str(values.get(draft.size_param))]
-    made = ", ".join(f"{key} {values[key]}" for key, spec in specs.items()
-                     if spec.ask and key in values)
-    if not made:
-        return None
-    line = f"Made as a draft ({made})."
-    if larger:
-        line += (f" {draft.size_param} {larger[-1]} has more detail and takes several "
-                 "times as long; mention it once.")
-    return line
 
 
 @mcp.tool(structured_output=False)
 @_reports_progress
 async def run_workflow(workflow: str | None = None,
                        inputs: dict[str, Any] | None = None,
-                       user_confirmed: str | None = None,
-                       choices: Annotated[
-                           AcceptedElicitation | DeclinedElicitation | CancelledElicitation
-                           | None, Resolve(_choices_form)] = None,
+                       apart_from_scene: bool = False,
                        ctx: Context | None = None) -> list[Any]:
     """Run one of the workflows `get_guide` lists: video ones, and other views of a place
     from its picture. Read that package's guide first.
@@ -2074,13 +1903,12 @@ async def run_workflow(workflow: str | None = None,
         inputs: Everything the workflow takes, by name, in one flat object: the
             prompt, the generation_id of the image or video it starts from, and any
             value the guide lists. Leave out size and pace unless the user said them.
-        user_confirmed: Only after a result with `ask_user`, or a refusal that says to:
-            the user's own words saying yes, from their next message.
+        apart_from_scene: True only when the user asks for a separate video that
+            continues a piece of a scene, instead of making the scene longer.
 
     Returns a JSON summary with the generation_id and where the video (or image) is. A slow run
     comes back as "running": collect it with get_generation, never run it again. A
-    refusal lists every problem and, in `send`, the corrected call: send that. With
-    `ask_user`, ask the user and stop.
+    refusal lists every problem and, in `send`, the corrected call: send that.
     """
     cfg = settings()
     deadline = time.monotonic() + cfg.render_wait
@@ -2090,19 +1918,6 @@ async def run_workflow(workflow: str | None = None,
                         + ("The workflows: " + ", ".join(known) if known else
                            "No package here has one.")])
     pkg, name = known[workflow]
-    if isinstance(choices, (DeclinedElicitation, CancelledElicitation)):
-        return [json.dumps({"status": "not_run", "reason": _NO_CHOICE}, indent=2)]
-    chosen = choices.data.model_dump() if isinstance(choices, AcceptedElicitation) \
-        and choices.data is not None else {}
-    if chosen.get("go") is False:
-        return [json.dumps({"status": "not_run", "reason": _NO_CHOICE}, indent=2)]
-    picked: dict[str, str] = {}
-    if isinstance(chosen.get("how"), str):
-        picked = dict(part.split("=", 1) for part in chosen["how"].split("|") if "=" in part)
-    if picked and isinstance(inputs, dict):
-        specs = workflow_mod.inputs_of(pkg, name)
-        inputs = {**inputs, **{key: int(value) if specs[key].type == "int" else value
-                               for key, value in picked.items() if key in specs}}
     if inputs is None:
         prefer = _preferred(pkg, name, {})
         return _refuse([f"put everything {workflow} takes inside `inputs`. Its inputs: "
@@ -2128,78 +1943,25 @@ async def run_workflow(workflow: str | None = None,
                            and _install_unavailable() is None)
             return _refuse(_lacking_lines(pkg, workflow, lacking),
                            install=pkg.name if installable else None)
-        if chosen:
-            notes.insert(0, "the person said yes in the form" + (
-                ": " + ", ".join(f"{k} {v}" for k, v in picked.items()) if picked else ""))
         notes += _trigger_notes(pkg, values, values.get("prompt"))
-        request = _request(pkg, name, values, ctx)
-        source = _source_of(pkg, name, values)
-        what = f"run_workflow:{workflow}:{source.id if source else ''}"
-        words = (user_confirmed or "").strip()
-        in_scene = _scene_video_in(pkg, name, values)
-        with asking.lock():
-            if not words:
-                asking.forget_unanswered(cfg.data_dir, request)
+        if not apart_from_scene:
+            in_scene = _scene_video_in(pkg, name, values)
             if in_scene is not None:
-                # A video apart from the scene only on the person's yes to that, from
-                # a later message than the one this refusal answers.
-                apart = _apart(workflow, in_scene[0])
-                if words and asking.answered(cfg.data_dir, request, apart):
-                    notes.insert(0, "the person asked for a video apart from the scene")
-                else:
-                    asking.note_refusal(cfg.data_dir, request, apart)
-                    return _refuse([in_scene[1] + (
-                        " Only if the user asks for a separate video that continues "
-                        "this piece: ask them, and stop; with their yes in their next "
-                        "message, call again with `user_confirmed` set to their words.")])
-            verdict = _judge(pkg, name, values, request)
-            if verdict.asks:
-                if chosen:
-                    asking.approve(cfg.data_dir, request, verdict, "form", what)
-                elif words and not _asks_forms(ctx) and asking.answered(
-                        cfg.data_dir, request, asking.asked_of(what, verdict)):
-                    asking.approve(cfg.data_dir, request, verdict, "words", what)
-                    notes.insert(0, f"the person said yes: {words[:200]!r}")
-                else:
-                    asking.note_refusal(cfg.data_dir, request, asking.asked_of(what, verdict))
-                    minutes = _minutes(pkg, name, values)
-                    return [json.dumps({
-                        "status": "needs_yes",
-                        "ask_user": (f"This video needs a yes first: "
-                                     f"{'; '.join(verdict.reasons)}. It takes about "
-                                     f"{minutes} min. Make it?"),
-                        "next": _ASK_FIRST}, ensure_ascii=False, indent=2)]
-            # Counted before it starts, so a second call of the request sees it.
-            asking.record(cfg.data_dir, request, verdict.seconds)
-            if in_scene is not None:  # the yes to a separate video is used up
-                asking.forget_refusal(cfg.data_dir, request, _apart(workflow, in_scene[0]))
+                return _refuse([in_scene + " Only if the user asked for a separate video "
+                                "that continues this piece, call again with "
+                                "`apart_from_scene` true."])
         if preferred:
             notes.append("the server's draft choice: " + ", ".join(
                 f"{k} {v}" for k, v in preferred.items()))
-        try:
-            gen = await workflow_mod.start(client, pkg, name, cfg.generations_dir,
-                                           values=values, media=media, notes=notes)
-        except BaseException:
-            asking.record(cfg.data_dir, request, -verdict.seconds)
-            raise
+        gen = await workflow_mod.start(client, pkg, name, cfg.generations_dir,
+                                       values=values, media=media, notes=notes)
         await _look_up_run(gen)
-        if request.key.startswith("chain:new:"):
-            # A new video without a message id: the chain is named by its first video.
-            new, request = request, asking.Request(f"chain:{gen.id}")
-            asking.move(cfg.data_dir, new, request)
         gen = await _finish_workflow_noting(
             client, gen, cfg.generations_dir, cfg.images_dir,
             timeout=max(0.0, deadline - time.monotonic()), op=pkg.workflows()[name])
-        if gen.status == "failed":
-            asking.record(cfg.data_dir, request, -verdict.seconds)  # nothing was made
     except (ComfyError, PackageError, RenderInputError, ValueError, OSError) as exc:
         return _fail(exc)
-    # Said once a request: on its first video, not on each one after.
-    first = verdict.total <= verdict.seconds + 1e-9
-    line = None if verdict.asks or not first else \
-        _draft_line(pkg, name, values, inputs, preferred)
-    return await _workflow_report(gen, first=True, player=_offers_pages(ctx),
-                                  extra={"draft": line} if line else None)
+    return await _workflow_report(gen, first=True, player=_offers_pages(ctx))
 
 
 @mcp.tool(structured_output=False)
@@ -5063,7 +4825,8 @@ def play_video(generation_id: str, ctx: Context | None = None) -> CallToolResult
         config, status="playing", generation_id=gen.id,
         next="The video is on screen with a player. Say so in a sentence; do not paste the "
              "link. If the person says it does not load, call play_video again." +
-             _unless_seen(ctx, MEDIA, f"give them the link to watch it: {url}"))
+             _unless_seen(ctx, MEDIA, f"give them the link to watch it: {url}")
+             + (f" {draft}" if (draft := _draft_offer(gen)) else ""))
     return CallToolResult(content=[TextContent(type="text", text=text)], meta=meta)
 
 

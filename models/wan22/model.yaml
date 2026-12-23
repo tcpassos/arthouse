@@ -141,12 +141,12 @@ library:
 # each one of the operations below. A block that continues the one before runs
 # extend_svi on that block's own clip; its first 5 frames are blended over the last 5
 # of that clip, so the clip before loses them in the scene.
-# What runs without asking the person: 480, up to the draft's seconds in one request
-# (the server's setting, 10 by default), at the natural pace when the call leaves the
-# pace out and it can run (not with a single-file checkpoint, or steps given). 720,
-# or more seconds in one request, waits for the person's yes.
+# What a call that leaves the size and pace out makes: 480, at the natural pace when it
+# can run (not with a single-file checkpoint, or steps given). 720 is offered after.
 draft:
   size_param: resolution
+  larger: 720
+  larger_times: 2.3
   prefer: {motion: natural}
 
 timeline:
@@ -186,8 +186,6 @@ operations:
         slot: "60.value"
         default: 480
         allowed: [480, 720]
-        ask: Quality
-        labels: {"480": "480: a draft", "720": "720: more detail, about 2.3 times as long"}
         help: "480, the draft, unless the person asks for 720: more detail at about 2.3 times the time."
       seconds:
         slot: "14.value"
@@ -198,9 +196,6 @@ operations:
       motion:
         default: fast
         allowed: [fast, natural]
-        ask: Pace
-        labels: {fast: "Fast: about 1.5 min at 480, motion a little slow",
-                 natural: "Natural pace: about 3 times as long"}
         help: "natural: the high-noise model runs without the speed LoRA, so the clip moves at a natural pace in about 3 times the time."
         # The speed LoRA makes clips slow (its own makers say so). Measured on an A40
         # (15/12/2026, 480, one image, three seeds, a neutral prompt; mean optical flow
@@ -231,9 +226,6 @@ operations:
       motion:
         default: fast
         allowed: [fast, natural]
-        ask: Pace
-        labels: {fast: "Fast: about 1.5 min at 480, motion a little slow",
-                 natural: "Natural pace: about 3 times as long"}
         help: "natural: the high-noise model runs without the speed LoRA, so the clip moves at a natural pace in about 3 times the time."
         sets: *natural
     output: {node: "21", type: video}
@@ -259,8 +251,6 @@ operations:
         slot: "60.value"
         default: 480
         allowed: [480, 720]
-        ask: Quality
-        labels: {"480": "480: a draft", "720": "720: more detail, about 2.3 times as long"}
         help: "480, the draft, unless the person asks for 720: more detail at about 2.3 times the time."
       seconds:
         slot: "14.value"
@@ -285,8 +275,6 @@ operations:
         slot: "60.value"
         default: 480
         allowed: [480, 720]
-        ask: Quality
-        labels: {"480": "480: a draft", "720": "720: more detail, about 2.3 times as long"}
         help: "480, the draft, unless the person asks for 720: more detail at about 2.3 times the time."
       seconds:
         slot: "14.value"
@@ -339,9 +327,6 @@ operations:
       motion:
         default: fast
         allowed: [fast, natural]
-        ask: Pace
-        labels: {fast: "Fast: about 1.5 min at 480, motion a little slow",
-                 natural: "Natural pace: about 3 times as long"}
         help: "natural: the high-noise model runs without the speed LoRA, so the clip moves at a natural pace in about 3 times the time."
         sets: *natural
     output: {node: "21", type: video}

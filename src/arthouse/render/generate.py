@@ -96,6 +96,9 @@ class Generation(BaseModel):
     workflow: str | None = None
     comfyui_url: str | None = None
     finished_at: float | None = None
+    #: Seconds ComfyUI worked on it, by its own record: not the wait in the queue, nor
+    #: the time until someone collected it. None when it did not say.
+    run_seconds: float | None = None
     notes: list[str] = Field(default_factory=list)
     #: For a video: its length and frame rate, and the contact sheet made from it (the
     #: picture a caller is shown in place of the video). `images` holds the video file.

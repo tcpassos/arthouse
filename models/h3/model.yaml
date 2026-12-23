@@ -118,10 +118,11 @@ timeline:
   # at 10 s.
   draft_minutes: 6
 
-# What runs without asking the person: 0.4 MP, up to the draft's seconds in one
-# request. A larger picture or more seconds waits for the person's yes.
+# What a call that leaves the size out makes: 0.4 MP. The larger size is offered after.
 draft:
   size_param: megapixels
+  larger: 1.0
+  larger_times: 3  # measured on an A40, 10 seconds: 264 s and 706 s
 
 operations:
   image_to_video:
