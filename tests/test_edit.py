@@ -193,14 +193,17 @@ def test_mark_area_opens_the_canvas_on_the_image(world):
     assert (config["mode"], config["width"], config["height"]) == ("mask", 796, 1024)
     assert config["image"]["mimeType"] == "image/jpeg" and config["image"]["data"]
     assert config["imageTool"] == {"name": "canvas_image", "arguments": {"generation_id": source.id}}
-    assert config["saveTool"] == {"name": "save_mask", "arguments": {"generation_id": source.id}}
-    saved = json.loads(server.save_mask(source.id, "60:100,100 200,200"))
-    assert config["strokesResource"] == f"arthouse://strokes/{source.id}"
-    assert server.saved_strokes(source.id) == "60:100,100 200,200"
+    assert config["saveTool"]["name"] == "save_mask"
+    asked = config["saveTool"]["arguments"]
+    sheet = asked["sheet_id"]
+    assert asked == {"generation_id": source.id, "sheet_id": sheet}
+    saved = json.loads(server.save_mask(strokes="60:100,100 200,200", **asked))
+    assert config["strokesResource"] == f"arthouse://strokes/{sheet}"
+    assert server.saved_strokes(sheet) == "60:100,100 200,200"
     assert server.saved_strokes("never-saved") == "" and server.saved_strokes("../x") == ""
     assert saved["painted_percent"] > 0 and "Area saved" in saved["message"]
-    cleared = json.loads(server.save_mask(source.id, ""))   # the user cleared the sheet
-    assert "No area is marked" in cleared["message"] and server.saved_strokes(source.id) == ""
+    cleared = json.loads(server.save_mask(strokes="", **asked))   # the user cleared the sheet
+    assert "No area is marked" in cleared["message"] and server.saved_strokes(sheet) == ""
     assert not canvas.mask_path(server.settings().data_dir, source.id).is_file()
     assert server.canvas_image(source.id)[1].data
     gone = server.canvas_image("nothing-here")
@@ -264,6 +267,44 @@ async def test_inpaint_needs_a_marked_area_then_keeps_the_mask(world):
     names = [node["inputs"]["image"] for graph in fake.submitted
              for node in graph.values() if node["class_type"] == "LoadImage"]
     assert len(set(names)) == 2
+
+
+@pytest.mark.asyncio
+async def test_the_assistant_is_told_where_the_area_is(world):
+    _, cfg, source = world
+    before = await server.get_generation(source.id)
+    assert "marked_area" not in _summary(before)
+    # The canvas is 796x1024: a dab near its right edge, a third of the way down.
+    canvas.save_mask(cfg.data_dir, source.id, source.images[0], "80:700,200", "s1")
+    told = await server.get_generation(source.id)
+    area = _summary(told)["marked_area"]
+    assert area["where"] == ["upper right of the image"] and area["regions"] == 1
+    assert told[1].data != before[1].data                    # the preview has the outline
+    done = _summary(await server.edit(source.id, "inpaint", prompt="1girl, bird"))
+    assert done["area"]["where"] == ["upper right of the image"]
+
+
+@pytest.mark.asyncio
+async def test_a_used_area_is_gone_when_the_image_is_opened_again(world):
+    fake, cfg, source = world
+
+    def sheet():
+        return server.mark_area(source.id).meta["mcp-canvas"]["saveTool"]["arguments"]["sheet_id"]
+    first = sheet()
+    canvas.save_mask(cfg.data_dir, source.id, source.images[0], "60:100,100", first)
+    # An edit of a part found by name, or one that fails, does not use the painting.
+    failed = _summary(await server.edit(source.id, "inpaint", prompt="x", strength=5))
+    assert failed["status"] == "error" and sheet() == first
+    lost = _summary(await server.edit(source.id, "inpaint", prompt="1girl, bird"))
+    gen = gen_mod.load_generation(cfg.generations_dir, lost["generation_id"])
+    gen.status = "failed"
+    gen_mod.save_generation(cfg.generations_dir, gen)
+    assert sheet() == first                                  # nothing came of it
+    await server.edit(source.id, "inpaint", prompt="1girl, bird")     # the same area again
+    assert len(fake.submitted) == 2
+    assert sheet() != first
+    gone = _summary(await server.edit(source.id, "inpaint", prompt="1girl, bird"))
+    assert "no area is marked" in gone["error"]
 
 
 UPSCALER = "2x-AnimeSharpV4_RCAN.safetensors"

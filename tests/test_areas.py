@@ -307,3 +307,16 @@ async def test_the_guide_answers_when_object_info_is_not_json(monkeypatch, tmp_p
         "http://comfy.test", transport=httpx.MockTransport(html)))
     guide = await server.get_guide("anima")
     assert "inpaint" in guide and "Parts can be found here" not in guide
+
+
+@pytest.mark.parametrize("box, words", [
+    ([700, 100, 100, 100], "upper right of the image"),
+    ([0, 450, 100, 100], "left side of the image"),
+    ([450, 450, 100, 100], "center of the image"),
+    ([450, 850, 100, 100], "lower middle of the image"),
+    ([0, 0, 1000, 200], "upper part of the image, across its whole width"),
+    ([700, 0, 300, 1000], "right side of the image, over its whole height"),
+    ([10, 10, 980, 980], "most of the image"),
+])
+def test_the_place_of_a_region_in_words(box, words):
+    assert areas.place(box, (1000, 1000)) == words

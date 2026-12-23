@@ -12,11 +12,14 @@ mask and image into the one file ComfyUI's `LoadImage` node reads.
 from __future__ import annotations
 
 import io
+import json
 import re
+import secrets
+from collections.abc import Callable
 from pathlib import Path
 
 import mcp_canvas
-from PIL import Image, ImageFilter
+from PIL import Image, ImageChops, ImageFilter
 
 RESOURCE_URI = "ui://arthouse/canvas"
 RESOURCE_MIME = mcp_canvas.RESOURCE_MIME
@@ -76,14 +79,76 @@ def kept_strokes(data_dir: Path, sheet_id: str) -> str:
         return ""
 
 
-def save_mask(data_dir: Path, generation_id: str, image_path: str, strokes: str) -> dict:
-    """Draw the page's strokes at the image's size and store the mask. Returns what
-    was stored. Empty strokes are a cleared sheet: the mask is taken away."""
+def _state_path(data_dir: Path, generation_id: str) -> Path:
+    return mask_path(data_dir, generation_id).with_suffix(".json")
+
+
+def _state(data_dir: Path, generation_id: str) -> dict:
+    """The sheet the mask of an image was painted on (`sheet`), a mark of that painting
+    (`painting`), and the generation an edit made with it (`used_by`). Empty when there
+    is no mask, or one from before sheets."""
+    try:
+        state = json.loads(_state_path(data_dir, generation_id).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+def _keep_state(data_dir: Path, generation_id: str, state: dict) -> None:
+    _state_path(data_dir, generation_id).write_text(json.dumps(state), encoding="utf-8")
+
+
+def _forget_mask(data_dir: Path, generation_id: str) -> None:
+    mask_path(data_dir, generation_id).unlink(missing_ok=True)
+    _state_path(data_dir, generation_id).unlink(missing_ok=True)
+
+
+def open_sheet(data_dir: Path, generation_id: str,
+               failed: Callable[[str], bool] = lambda used_by: False) -> str:
+    """The sheet to paint an area of this image on. A mask no edit has used yet, or only
+    one that `failed`, is still being worked on: its own sheet opens again. Otherwise the
+    sheet is a new, empty one, and the mask is taken away."""
+    state = _state(data_dir, generation_id)
+    sheet, used_by = state.get("sheet"), state.get("used_by")
+    if (isinstance(sheet, str) and _ID.match(sheet) and (not used_by or failed(used_by))
+            and mask_path(data_dir, generation_id).is_file()):
+        return sheet
+    _forget_mask(data_dir, generation_id)
+    return f"sheet-{secrets.token_hex(8)}"
+
+
+def painted_mask(data_dir: Path, generation_id: str) -> tuple[Image.Image, dict] | None:
+    """The mask of an image as it is now, with what `mask_used` needs to tell it from one
+    painted later. None when no area is marked."""
+    state = _state(data_dir, generation_id)
+    try:
+        with Image.open(mask_path(data_dir, generation_id)) as img:
+            return img.convert("L"), state
+    except FileNotFoundError:
+        return None
+
+
+def mask_used(data_dir: Path, generation_id: str, state: dict, used_by: str) -> None:
+    """The generation `used_by` was made with the mask `painted_mask` gave with `state`.
+    The mask stays for another try, until the image is opened for painting again. One
+    painted since then is another mask, and is left as not used."""
+    if state and _state(data_dir, generation_id).get("painting") == state.get("painting"):
+        _keep_state(data_dir, generation_id, {**state, "used_by": used_by})
+
+
+def save_mask(data_dir: Path, generation_id: str, image_path: str, strokes: str,
+              sheet_id: str | None = None) -> dict:
+    """Draw the page's strokes at the image's size and store the mask, which becomes
+    the image's whichever sheet it was painted on. Returns what was stored. Empty
+    strokes are a cleared sheet: the mask is taken away, when it came from that sheet.
+    A page opened before sheets had ids gives none: its sheet is the image's id."""
+    sheet = safe_id(sheet_id or generation_id)
     with Image.open(image_path) as img:
         size = img.size
     if not strokes:
-        mask_path(data_dir, generation_id).unlink(missing_ok=True)
-        keep_strokes(data_dir, generation_id, "")
+        if _state(data_dir, generation_id).get("sheet", sheet) == sheet:
+            _forget_mask(data_dir, generation_id)
+        keep_strokes(data_dir, sheet, "")
         return {"mask_path": "", "width": size[0], "height": size[1], "painted_percent": 0.0}
     try:
         mask = mcp_canvas.draw_mask(strokes, size)
@@ -92,10 +157,21 @@ def save_mask(data_dir: Path, generation_id: str, image_path: str, strokes: str)
     path = mask_path(data_dir, generation_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     mask.save(path, format="PNG")
-    keep_strokes(data_dir, generation_id, strokes)
+    _keep_state(data_dir, generation_id, {"sheet": sheet, "painting": secrets.token_hex(8)})
+    keep_strokes(data_dir, sheet, strokes)
     painted = sum(mask.histogram()[THRESHOLD:])
     return {"mask_path": str(path), "width": size[0], "height": size[1],
             "painted_percent": round(100 * painted / (size[0] * size[1]), 1)}
+
+
+def outlined(image: Image.Image, mask: Image.Image) -> Image.Image:
+    """`image` with a line around what `mask` marks, for whoever has to see where it is."""
+    picture = image.convert("RGB")
+    marked = mask.convert("L").resize(picture.size).point(lambda v: 255 if v >= THRESHOLD else 0)
+    width = max(1, round(min(picture.size) / 250))
+    line = ImageChops.subtract(marked.filter(ImageFilter.MaxFilter(2 * width + 1)), marked)
+    picture.paste((255, 0, 255), mask=line)
+    return picture
 
 
 def draw_sketch(strokes: str, size: tuple[int, int]) -> Image.Image:

@@ -66,6 +66,8 @@ _WORDS = re.compile(r"^[a-z][a-z \-]{0,38}[a-z]$|^[a-z]$")
 
 #: Find nothing smaller than this share of the picture: a speck is noise, not a part.
 MIN_REGION_SHARE = 0.00002
+#: How many regions of a painted area are told one by one.
+MAX_PLACES = 6
 #: Work on a copy this large on its long side to find separate regions.
 REGION_SIDE = 320
 
@@ -254,3 +256,31 @@ def regions(mask: Image.Image) -> list[list[int]]:
                                   round((x1 - x0 + 1) / scale), round((y1 - y0 + 1) / scale)]))
     boxes.sort(key=lambda item: -item[0])
     return [box for _, box in boxes]
+
+
+def place(box: list[int], size: tuple[int, int]) -> str:
+    """Where a region is, in words for a prompt: "upper right of the image"."""
+    x, y, w, h = box
+    if w >= 0.8 * size[0] and h >= 0.8 * size[1]:
+        return "most of the image"
+    across = ("left", "", "right")[min(2, int(3 * (x + w / 2) / size[0]))]
+    down = ("upper", "", "lower")[min(2, int(3 * (y + h / 2) / size[1]))]
+    if w >= 0.8 * size[0]:
+        return f"{down or 'middle'} part of the image, across its whole width"
+    if h >= 0.8 * size[1]:
+        return f"{across or 'middle'} side of the image, over its whole height"
+    if not across and not down:
+        return "center of the image"
+    if not across:
+        return f"{down} middle of the image"
+    return f"{down} {across} of the image" if down else f"{across} side of the image"
+
+
+def painted(mask: Image.Image) -> dict[str, Any]:
+    """Where the area the user painted is: its regions, largest first, as `edit` tells
+    of one found by name, and the place of each in words."""
+    mask = mask.convert("L").point(lambda v: 255 if v >= 128 else 0)
+    boxes = regions(mask)
+    return {"where": [place(box, mask.size) for box in boxes[:MAX_PLACES]],
+            "regions": len(boxes), "boxes": boxes[:MAX_PLACES],
+            "marked_percent": round(100 * mask.histogram()[255] / (mask.width * mask.height), 2)}

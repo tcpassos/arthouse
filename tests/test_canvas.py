@@ -100,3 +100,57 @@ def test_a_large_mask_is_softened_quickly():
     assert soft.size == mask.size
     assert soft.getpixel((900, 900)) == 255 and soft.getpixel((100, 100)) == 0
     assert 0 < soft.getpixel((570, 900)) < 255      # just outside the painted edge
+
+
+def test_a_sheet_opens_again_until_an_edit_uses_its_mask(tmp_path):
+    picture = _picture(tmp_path)
+    first = canvas.open_sheet(tmp_path, "gen1")
+    canvas.save_mask(tmp_path, "gen1", picture, "100:400,500", first)
+    assert canvas.open_sheet(tmp_path, "gen1") == first      # asked twice: nothing is lost
+    assert canvas.kept_strokes(tmp_path, first) == "100:400,500"
+
+    _, state = canvas.painted_mask(tmp_path, "gen1")
+    canvas.mask_used(tmp_path, "gen1", state, "edit1")
+    assert canvas.open_sheet(tmp_path, "gen1", lambda used_by: used_by == "edit1") == first
+    assert canvas.mask_path(tmp_path, "gen1").is_file()      # another try has the same area
+    second = canvas.open_sheet(tmp_path, "gen1")
+    assert second != first and canvas.kept_strokes(tmp_path, second) == ""
+    assert not canvas.mask_path(tmp_path, "gen1").exists()
+    # The first page, shown again with the conversation, still has its own drawing.
+    assert canvas.kept_strokes(tmp_path, first) == "100:400,500"
+
+
+def test_the_last_sheet_saved_has_the_mask_and_only_it_takes_it_away(tmp_path):
+    picture = _picture(tmp_path)
+    canvas.save_mask(tmp_path, "gen1", picture, "100:400,500", "one")
+    canvas.save_mask(tmp_path, "gen1", picture, "100:100,100", "two")
+    canvas.save_mask(tmp_path, "gen1", picture, "", "one")
+    assert canvas.mask_path(tmp_path, "gen1").is_file()
+    assert canvas.open_sheet(tmp_path, "gen1") == "two"
+    canvas.save_mask(tmp_path, "gen1", picture, "", "two")
+    assert not canvas.mask_path(tmp_path, "gen1").exists()
+
+
+def test_a_mask_from_before_sheets_does_not_come_back(tmp_path):
+    canvas.save_mask(tmp_path, "gen1", _picture(tmp_path), "100:400,500")
+    canvas._state_path(tmp_path, "gen1").unlink()
+    assert canvas.open_sheet(tmp_path, "gen1") != "gen1"
+    assert not canvas.mask_path(tmp_path, "gen1").exists()
+
+
+def test_the_outline_goes_around_the_area_and_leaves_the_rest():
+    mask = Image.new("L", (800, 800), 0)
+    mask.paste(255, (200, 200, 400, 400))
+    seen = canvas.outlined(Image.new("RGB", (400, 400), (40, 90, 160)), mask)
+    assert seen.getpixel((99, 150)) == (255, 0, 255)
+    assert seen.getpixel((150, 150)) == seen.getpixel((300, 300)) == (40, 90, 160)
+
+
+def test_an_area_painted_while_an_edit_starts_is_not_the_one_it_used(tmp_path):
+    picture = _picture(tmp_path)
+    canvas.save_mask(tmp_path, "gen1", picture, "100:700,900", "one")
+    _, state = canvas.painted_mask(tmp_path, "gen1")
+    canvas.save_mask(tmp_path, "gen1", picture, "100:100,100", "one")
+    canvas.mask_used(tmp_path, "gen1", state, "edit1")
+    assert canvas.open_sheet(tmp_path, "gen1") == "one"
+    assert canvas.mask_path(tmp_path, "gen1").is_file()
