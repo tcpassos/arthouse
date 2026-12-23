@@ -1,6 +1,6 @@
 # arthouse — passagem de bastão
 
-Estado em 23 de dezembro de 2026 (versão 0.22.0). Este arquivo resume o projeto, o que foi feito, o que
+Estado em 23 de dezembro de 2026 (versão 0.23.0). Este arquivo resume o projeto, o que foi feito, o que
 falta e o que é preciso para continuar em outra máquina ou em outra sessão.
 
 ## 1. O que é
@@ -43,10 +43,10 @@ a fonte das regras de pose e de roupa.
 
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
-| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.22.0`; o motor |
+| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.23.0`; o motor |
 | mcp-danbooru (até a 0.1.0, mcp-danbooru-characters) | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru | `main`, fixado pela tag `v0.2.0`; `master` congelada na 0.1.0 para as imagens até a 0.18.1; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
-| comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge (privado) | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.22.0`) |
+| comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge (privado) | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.23.0`) |
 | comfyui-docker | `C:\dev\comfyui-docker` | github.com/tcpassos/comfyui-docker | `master`; a imagem base e, em `chat/`, a imagem do chat, e em `chat/lite/`, só o chat para o PC (`arthouse-chat`) |
 | comfyforge-plugin | — | github.com/tcpassos/comfyforge-plugin (público) | plugin de agente que sobe um pod com os pacotes escolhidos de `models/index.json`; `DEFAULT_REF` em `catalog.mjs` |
 | mcp-canvas | `C:\dev\mcp-canvas` | github.com/tcpassos/mcp-canvas | a página de pintar e desenhar no chat; o arthouse a fixa por commit no `pyproject.toml` |
@@ -61,7 +61,7 @@ mudaram) e o template do chat no Runpod.
 ### Estrutura do arthouse
 
 ```
-.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.22.0)
+.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.23.0)
 .mcp.json                                      registra o arthouse, o mcp-danbooru, o civitai e o huggingface
 skills/generate-image/SKILL.md                 ciclo: pedido, ficha da cena, prompt, render, correção
 skills/generate-video/SKILL.md                 vídeo: qual caminho, o primeiro get_guide, arquivos que faltam
@@ -83,7 +83,7 @@ src/arthouse/locales/                             textos das páginas por idioma
 src/arthouse/render/                              slots.py, client.py, generate.py, library.py, edit.py,
                                                control.py, pnginfo.py, workflow.py, readtext.py (o que o modelo leu)
 src/arthouse/canvas.py                            máscara, desenho e foto vindos do chat (a página é o mcp-canvas)
-tests/                                         1075 testes (`uv run python -m pytest`)
+tests/                                         1230 testes (`uv run python -m pytest`)
 data/                                          ignorado pelo git (imagens, datasets, cópias)
 ```
 
@@ -173,12 +173,12 @@ As imagens geradas pelo plugin instalado ficam em
   de teste do chat (`3ctbupfv6hspgc`) já não existem.
 - **Templates públicos do Runpod**: `9q2fj7ovm4` ("ComfyUI One-Click Deploy", imagem
   `tcpassos/comfyui-cloud:cu130`, volume de 50 GB) e `ga9y5isj3z` ("ComfyUI One-Click
-  Deploy with Chat", imagem `tcpassos/comfyui-cloud-chat:0.22.0`, portas 8080 e 8188,
-  `ARTHOUSE_REF=v0.22.0`, `CONFIG_URL` no config do Anima da mesma tag, sem
+  Deploy with Chat", imagem `tcpassos/comfyui-cloud-chat:0.23.0`, portas 8080 e 8188,
+  `ARTHOUSE_REF=v0.23.0`, `CONFIG_URL` no config do Anima da mesma tag, sem
   `ARTHOUSE_MODEL`, disco do contêiner de 40 GB e volume de 60 GB). O volume fica em
   60 GB por decisão do Tiago de 13/12; o texto do template avisa que vídeo (`wan22` ou `ltx25`,
   cerca de 40 GB cada) pede um pod com 110 GB, e os dois juntos cerca de 150 GB.
-  Regravado para a 0.22.0 no lançamento (item 82, imagem do chat 0.22.0, LLM Qwen4-35B-A3B
+  Regravado para a 0.23.0 no lançamento (item 83, imagem do chat 0.23.0, LLM Qwen4-35B-A3B
   de 3 bits em duas partes, `LLM_PARALLEL` 2, `LLM_CTX` 98304), sem
   `COMFYUI_TOKEN` nem senha no env. O texto do template está em
   `chat/TEMPLATE_README.md` do `comfyui-docker`; o template inteiro pode ser regravado
@@ -1399,6 +1399,22 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     Tiago: **falta ver os dois LLMs no chat de verdade ao lado do ComfyUI**. Imagens:
     `comfyui-cloud-chat:0.22.0` e `arthouse-chat:0.22.0`; a imagem sem chat não mudou.
     Plano e o que não foi testado: `release/0.22.0/`, nos arquivos do projeto.
+
+83. **Versão 0.23.0** (23/12/2026). O vídeo roda sem pedir confirmação, e depois de um
+    rascunho o chat oferece refazer no tamanho maior do pacote (`draft.larger`, #127; o tempo
+    do LTX a 1,5 MP é estimado). Operação `image_at` no LTX 2.5 e no H3: a imagem aparece num
+    momento dentro do clipe (#126). O modelo de um pacote pode ser trocado e apagado pelo
+    chat (`install_file` com `use`, `remove_file`), com a escolha guardada ao lado dos modelos
+    num Global volume (#128, comfyui-docker #43). Correções de edição no chat (#123) e o
+    botão Baixar (#125, mcp-media 0.10.0). **Pacotes próprios** com `ask`, `labels`,
+    `draft.final`, `draft.seconds_params` ou `timeline.multi_keyframe` deixam de carregar, e `ARTHOUSE_DRAFT_SECONDS`
+    não existe mais. Imagens: `comfyui-cloud-chat:0.23.0`, `arthouse-chat:0.23.0` e a base
+    `comfyui-cloud:0.23.0` (`latest` e `cu130` também; `bake-v1` não mudou). Só
+    elas não baixam de novo um modelo apagado: numa imagem antiga com o `ARTHOUSE_REF` novo,
+    ele volta no início seguinte. Lançada sem
+    teste no pod, por decisão do Tiago: **falta ver no pod, com o LLM de verdade, a troca de
+    modelo e a oferta do tamanho maior**. Plano e o que não foi testado: `release/0.23.0/`,
+    nos arquivos do projeto.
 
 ## 6. O que falta
 
