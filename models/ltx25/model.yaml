@@ -110,6 +110,7 @@ library:
   model:
     folder: diffusion_models
     param: model
+    guide: files
     max_mb: 45000
     loaders:
       .gguf:
@@ -126,6 +127,7 @@ library:
   lora:
     folder: loras
     param: loras
+    guide: files
     max_mb: 10240
     insert:
       class_type: LoraLoaderModelOnly

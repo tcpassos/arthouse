@@ -38,9 +38,12 @@ says how one becomes the other. `end` similar ends near it, not on it.
 Write in plain English what happens, not what the image looks like: the image
 already shows that. One prompt describes one clip.
 
-- What moves and how: "she turns her head toward the window and smiles".
-- What the camera does, when it matters: "push in", "the camera pans left",
-  "static shot".
+- What moves, how far and how fast: "she turns her head sharply toward the window",
+  "the flag whips in the wind".
+- What the camera does, when it matters: "the camera pushes in", "pulls out", "pans
+  left", "orbits around her", "follows him from behind", "fixed camera".
+- The image sets the light and the style. To change them, change the image. Wan 2.2
+  makes no sound: leave speech and music out.
 - Keep it to one or two actions. Five seconds is short.
 - No "slowly" or "slow" unless the person wants slow motion: in a test they
   cut the clip's motion about in half.
@@ -50,8 +53,9 @@ clip ended, at its pace. It keeps the LoRAs and the recipe values of the clip it
 continues; pass `loras: []` to go on without them.
 
 ## The values of the recipe
-Leave them alone unless the person asks, or comments on a result. Change one at a
-time.
+
+Leave them alone unless the person asks to change one, or comments on a result the prompt
+cannot fix. Change one at a time.
 
 - `steps`: 4 is what the speed LoRA is made for. 6 or 8 took up to 60% longer and
   looked the same.

@@ -14,7 +14,7 @@ MODELS = srv.PROJECT_ROOT / "models"
 
 #: Bytes `get_guide` gives with a package before any part is asked for. It stays in the
 #: chat's context for good; what only some requests need goes in a part.
-DELIVERED_MAX = {"video": 18_500, "image": 26_000}
+DELIVERED_MAX = {"video": 16_500, "image": 26_000}
 
 
 def _folder(root, guide: str, **parts: str):
@@ -87,6 +87,43 @@ async def test_what_is_always_read_stays_small_and_names_every_part(no_comfyui):
                 continue
             assert f'`get_guide(package="{name}", topic="{topic}")`' in text, (name, topic)
             assert await srv.get_guide(name, topic) == srv._part(pkg, topic)
+
+
+@pytest.mark.asyncio
+async def test_a_part_both_have_comes_whole_the_packages_last(no_comfyui):
+    text = await srv.get_guide("ltx25", "files")
+    both, own = "# Other files for a video model", "# Other files for LTX 2.5"
+    assert text.index(both) < text.index("For `ltx25`. Where it differs") < text.index(own)
+    # Alone, without the note on which one holds.
+    assert await srv.get_guide("wan22", "files") == srv._making_video().parts["files"]
+    # An image model and an extra have only their own.
+    assert "has no part 'files'" in await srv.get_guide("krea2", "files")
+    assert "It has no parts" in await srv.get_guide("angles", "files")
+
+
+@pytest.mark.asyncio
+async def test_a_part_that_is_not_there_says_which_are(no_comfyui, monkeypatch):
+    assert await srv.get_guide("h3", "") == await srv.get_guide("h3")
+    assert await srv.get_guide("h3", "references/speech.md") == await srv.get_guide("h3", "speech")
+    problem = json.loads(await srv.get_guide("h3", "camera"))["problems"][0]
+    assert "no part 'camera'" in problem and "elements, files, speech" in problem
+
+    async def krea(**_):
+        return srv.packages()["krea2"], None
+
+    monkeypatch.setattr(srv, "active_package", krea)
+    problem = json.loads(await srv.get_guide(topic="cuts"))["problems"][0]
+    assert problem.endswith("These have it, with `package`: ltx25.")
+
+
+def test_the_notes_on_files_go_with_the_tools_that_bring_them():
+    pkgs = srv.packages()
+    h3, wan, krea = (pkgs[n] for n in ("h3", "wan22", "krea2"))
+    text = srv._notes_on_files(h3, h3.library["lora"])["guide"]
+    assert "# Other files for a video model" in text and "made for MiniMax H3" in text
+    assert "# Other files for a video model" in srv._notes_on_files(wan, wan.library["model"])["guide"]
+    assert "krea2_darkbrush" in srv._notes_on_files(krea, krea.library["lora"])["guide"]
+    assert srv._notes_on_files(krea, krea.library["model"]) == {}
 
 
 @pytest.mark.asyncio

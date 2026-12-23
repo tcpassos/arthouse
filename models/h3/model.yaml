@@ -109,6 +109,7 @@ library:
   model:
     folder: diffusion_models
     param: model
+    guide: files
     max_mb: 70000
     # Both forms have the same weights by name and shape: only the name tells them apart.
     forms:
@@ -123,6 +124,7 @@ library:
   lora:
     folder: loras
     param: loras
+    guide: files
     max_mb: 2048
     insert:
       class_type: LoraLoaderModelOnly
