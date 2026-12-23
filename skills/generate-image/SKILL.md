@@ -22,12 +22,11 @@ Call `get_guide` before writing any prompt, and again when its text is gone from
 chat. It gives the model's prompt format, and the sizes and params of `render`. When it
 names a part for what the user asks, read that too.
 
-When more than one image model is installed, `get_guide` returns the list of them
-instead, with the order to choose by. Call `get_guide` again with `package`
-set to it, and pass the same `package` to `render` and to every other arthouse tool for
-that image. Say which model you used. When a
-later request suits another model, read its guide first. Everything about tags, prompt
-structure and negative prompts comes from it, never from memory.
+Use the model the user names, even when another suits better: call `get_guide` with
+it as `package`. When they name none and there are several image models, `get_guide`
+returns the list and the order to choose by: call it again with your choice. Pass the
+same `package` to every arthouse tool for that image, and say which model you used.
+Tags, prompt structure and negative prompts come from its guide, never from memory.
 
 ## 2. Decide whether to ask
 

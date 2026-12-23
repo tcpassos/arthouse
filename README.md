@@ -523,12 +523,14 @@ first one declared.
 
 Nothing names the model in arthouse's configuration. arthouse loads every package and
 asks ComfyUI which model files it has: with the files of one package installed, that
-package is used. With more than one, `get_guide` lists them, and the agent passes
-`package` to `get_guide`, `render` and the other tools, choosing by what the user asked
-for. An image package says what it is good at, weak at and which characters it knows by
+package is used. With more than one, the agent passes `package` to `get_guide`, `render`
+and the other tools. A model the user names is the one used, even when another suits the
+request better: `get_guide`'s description names every model, so the agent goes straight
+to that guide. When the user names none, `get_guide` lists them, and the agent chooses by
+what was asked for. An image package says what it is good at, weak at and which characters it knows by
 name (`choose` in `model.yaml`); a video package's line gives its facts (sound, longest
 call, a loop, a clip between two images or through one, how long a draft takes). `get_guide` adds the
-order to choose by, so the rule lives in the server and not in the skills. With no
+order to choose by when none is named, so that order lives in the server and not in the skills. With no
 package installed, `check_environment` lists the files each package needs. Naming a
 `package` also works before a ComfyUI exists, to read what a machine needs. A package
 whose files sit in a Hugging Face repository with terms to accept lists it in `gated`:

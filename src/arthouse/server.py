@@ -90,10 +90,11 @@ and params `render` accepts. Call it again when a summary took its text away. A 
 names the parts it leaves out, each with the call that returns it: read one when the
 request is about it, before you write the prompt. Write every prompt in English, whatever language the
 user writes in; names, tags and words meant to appear written in the picture stay as
-given. When ComfyUI has more than one image model arthouse knows,
-`get_guide` lists them instead: choose the one that suits the request (the one the
-user named, if they named one), call `get_guide` again with `package` set to it, and
-pass the same `package` to the image tools. For a model that uses tags, the tag tools
+given. When the user names a model, use it for what it makes (images or video), even when
+another suits the request better or made the image it starts from: call `get_guide` with
+`package` set to it. When they name none and ComfyUI has more than one image model
+arthouse knows, `get_guide` lists them: choose the one that suits the request and call
+`get_guide` again with it. Pass the same `package` to the image tools. For a model that uses tags, the tag tools
 (checking tags, finding a tag for an idea, looking up a character) come from a separate
 server, mcp-danbooru, as `get_guide` says. Then `render`. `list_library` names the model
 files and LoRAs ComfyUI actually has; pass one of those names in `params`, and do not
@@ -230,16 +231,37 @@ def forget_ready() -> None:
     _ready_era += 1
 
 
+def _models_by_use() -> str:
+    """The name of every package with what it is for, so that the chat knows a model the
+    user names before it has read any list. What is on the disk, never what is ready:
+    the tool list is at the start of every message, and a text that changed with an
+    install would have the LLM read the whole conversation again."""
+    groups: dict[str, list[str]] = {"Image models": [], "Video models": [],
+                                    "Extras, not models": []}
+    for name, pkg in packages().items():
+        use = ("Extras, not models" if pkg.works_on else
+               "Image models" if gen_mod.OPERATION in pkg.operations else "Video models")
+        groups[use].append(f"`{name}` ({pkg.title or name})")
+    return " ".join(f"{use}: {', '.join(names)}." for use, names in groups.items() if names)
+
+
+def _published(tool: MCPTool) -> MCPTool:
+    """A tool as the chat reads it: a lean schema, and on `get_guide` the models by name."""
+    update: dict[str, Any] = {"input_schema": lean_schema(tool.input_schema)}
+    if tool.name == "get_guide":
+        update["description"] = f"{(tool.description or '').rstrip()}\n\n{_models_by_use()}"
+    return tool.model_copy(update=update)
+
+
 class ArthouseServer(MCPServer):
-    """The MCP server, publishing each tool with `lean_schema`, and without the tools
+    """The MCP server, publishing each tool with `_published`, and without the tools
     whose package is not ready (`hidden_tools`). The tool keeps its whole schema: the
     SDK validates calls against that one."""
 
     async def list_tools(self) -> list[MCPTool]:
         _check_ready_soon()
         hidden = hidden_tools()
-        return [tool.model_copy(update={"input_schema": lean_schema(tool.input_schema)})
-                for tool in await super().list_tools() if tool.name not in hidden]
+        return [_published(tool) for tool in await super().list_tools() if tool.name not in hidden]
 
 
 def _version() -> str | None:
@@ -917,14 +939,16 @@ def _fail(exc: Exception) -> list[Any]:
 
 @mcp.tool()
 async def get_guide(package: str | None = None, topic: str | None = None) -> str:
-    """Start here. Returns how to write a prompt for the image model, plus the sizes
-    and params `render` accepts. Read it before writing any prompt, once per model. Read
+    """Start here. Returns how to write a prompt for an image or video model, plus the
+    sizes and params it accepts. Read it before writing any prompt, once per model. Read
     it again when its text is no longer in the conversation, as after a summary. When
     there is more than one image model to choose from, it returns the list instead: call
     it again with `package`.
 
     Args:
-        package: A model name from that list. Omit it when there is one model.
+        package: The model the user named, also when another would suit the request
+            better or made the image it starts from. When they named none, omit it, then
+            pass the one you chose from the list.
         topic: One part of a guide, as that guide names it. Omit it for the guide itself.
     """
     try:
@@ -944,7 +968,15 @@ async def get_guide(package: str | None = None, topic: str | None = None) -> str
     lines = [f"# Model: {pkg.name}", ""]
     if package is not None and len(image_packages()) > 1:
         lines += [(f'This guide is for `{pkg.name}` only. Pass `package: "{pkg.name}"` to '
-                   "`render` and to every other tool that takes it."), ""]
+                   "`render` and to every other tool that takes it. `get_guide` without "
+                   "`package` lists the video models and the extras."), ""]
+        installed = await available()
+        if installed is not None and pkg.name not in installed:
+            lines += [("Its own model file is not installed on this ComfyUI. "
+                       f"{_package_remedy(pkg)} Tell the user before you write a prompt, "
+                       "unless they named another file for it that `list_library` shows."
+                       + (f" Installed here: {', '.join(installed)}; use one only if the "
+                          "user agrees." if installed else "")), ""]
     lines += ["Takes a negative prompt." if pkg.negative
               else "Does NOT take a negative prompt; do not pass one.", ""]
     if pkg.choose is not None and pkg.choose.weak_at:
@@ -1136,7 +1168,7 @@ async def _video_lines() -> list[str]:
 #: or more. The facts each one is chosen by are on its line (`_video_facts`).
 VIDEO_CHOICE = [
     "", "Choose the video model by the first of these that decides:",
-    "1. The model the user named.",
+    "1. The model the user named, even when another suits the request better.",
     ("2. Going on from a video or a scene: its model (each continues only videos at "
      "its own fps). A video the user brought: the model at its fps (two at that fps: go on to 3); "
      "at none, none can continue it: say so, and go on from its last frame as a new "
@@ -2417,7 +2449,7 @@ async def _model_list(reason: str) -> str:
         state = "" if names is None else (" Installed." if name in names else " Not installed.")
         lines.append(f"- `{name}`: {pkg.title or name}. {_choose_line(pkg)}{state}")
     lines += ["", "Choose by the first of these that decides:",
-              "1. The model the user named.",
+              "1. The model the user named, even when another suits the request better.",
               "2. Going on from an earlier image (one more, a series, her again): its model.",
               ("3. What the request needs that only one model has (a LoRA or model file "
                "made for its family)."),
