@@ -98,7 +98,7 @@ async def test_a_control_given_keeps_the_picture_when_the_package_takes_both(wor
 @pytest.mark.asyncio
 async def test_a_characters_own_model_file_and_the_callers_loras_win(world):  # noqa: F811
     fake, _, source = world
-    fake.files += [ROLE_REF, "nova.safetensors"]
+    fake.files += [ROLE_REF, "nova.safetensors", "mira-v1.safetensors"]
     _mira(source.id)
     elements_server.elements("update", name="Mira", model={"file": "nova.safetensors",
                                     "params": {"steps": 30, "cfg": 4.0}})

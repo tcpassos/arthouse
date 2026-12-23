@@ -1390,7 +1390,8 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
         prompt: The full positive prompt, as the model should receive it. A character,
             place or style kept in the elements is written @Name (@[Name With Spaces],
             @Name:variant): its words, image, LoRAs and model file go in by
-            themselves, so write only what the picture shows.
+            themselves, so write only what the picture shows. A style kept as a recipe
+            also brings its steps, cfg and negative.
         negative_prompt: Negative prompt. Only for models that take one (see get_guide).
         seed: Omit for a fresh random seed. Pass the seed of an earlier generation to
             reproduce it or to change one thing while keeping the composition.
@@ -1422,10 +1423,11 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
     if found is None:
         return await render_prompt(prompt, negative_prompt, seed, size, params, scene, package,
                                    control, count, show=_offers_pages(ctx))
-    return await render_prompt(found.prompt, negative_prompt, seed, found.size, found.params,
+    return await render_prompt(found.prompt, found.negative if negative_prompt is None
+                               else negative_prompt, seed, found.size, found.params,
                                found.scene, found.package, found.control, count,
                                show=_offers_pages(ctx), notes=found.notes,
-                               elements=found.elements)
+                               elements=found.elements, brought=found.brought)
 
 
 async def render_prompt(prompt: str, negative_prompt: str | None = None,
@@ -1435,10 +1437,11 @@ async def render_prompt(prompt: str, negative_prompt: str | None = None,
                         control: dict[str, Any] | list[dict[str, Any]] | None = None,
                         count: int = 1, *, show: bool = False,
                         notes: list[str] | None = None,
-                        elements: list[str] | None = None) -> list[Any]:
+                        elements: list[str] | None = None,
+                        brought: list[dict[str, Any]] | None = None) -> list[Any]:
     """`render` with the prompt as the model reads it, no @Name in it: what a scene's
     picture sends, its elements already put in. `notes` go on each generation;
-    `elements` (the mentions that went in) is kept on it."""
+    `elements` (the mentions that went in) and `brought` (their LoRAs) are kept on it."""
     cfg = settings()
     try:
         pkg, _ = await active_package(params, package=package)
@@ -1450,6 +1453,8 @@ async def render_prompt(prompt: str, negative_prompt: str | None = None,
             size, follow = await _follow_all(client, pkg, asked, size)
         if elements:
             follow["record"] = {**follow.get("record", {}), "elements": elements}
+        if brought is not None:
+            follow["record"] = {**follow.get("record", {}), "brought": brought}
         if count > 1:
             return await _render_versions(client, pkg, count, prompt=prompt,
                                           negative_prompt=negative_prompt, seed=seed,
@@ -4894,7 +4899,8 @@ def _elements_with(entry: Any, name: str) -> list[str]:
         return []
 
     def has(e: Any) -> bool:
-        files = (e.models.values() if entry.insert is None else
+        files = ([*e.models.values(), *([e.recipe.file] if e.recipe and e.recipe.file else [])]
+                 if entry.insert is None else
                  [lo.name for lo in [*e.loras, *(x for v in e.variants.values()
                                                  for x in v.loras)]])
         return any(_plain(file) == _plain(name) for file in files)

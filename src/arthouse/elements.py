@@ -40,6 +40,8 @@ ENTRY_FILE = "entry.json"
 TEXT_MAX = 600
 NAME_MAX = 60
 MAX_IMAGES = 8
+#: The view of a picture that only shows a style in a list.
+COVER = "cover"
 MAX_VARIANTS = 12
 KINDS = ("character", "place", "object", "style")
 _ID = re.compile(r"^cast-[0-9a-z-]{4,60}$")
@@ -64,7 +66,8 @@ class ElementError(ValueError):
 
 class Picture(BaseModel):
     model_config = ConfigDict(extra="ignore")
-    #: The copy in the entry's folder, and the generation it was copied from.
+    #: The copy in the entry's folder, and the generation it was copied from. The view
+    #: `COVER` is a style's that no render follows.
     file: str
     view: str = "anchor"
     from_generation: str | None = None
@@ -111,6 +114,23 @@ class Variant(BaseModel):
     angle: Angle | None = None
 
 
+class Recipe(BaseModel):
+    """How the picture a style was taken from was made (see `arthouse.recipes`), for one
+    image package; its LoRAs are the style's own. The values are the ones that ran,
+    the package's defaults included, so a later default does not change the recipe."""
+    model_config = ConfigDict(extra="ignore")
+    package: str
+    #: The image model file, and the values it ran with (steps, cfg, sampler...).
+    file: str | None = None
+    params: dict[str, Any] = Field(default_factory=dict)
+    negative: str = ""
+    #: Where each file (the model's, the LoRAs') can be downloaded again, when known:
+    #: taking a file out of ComfyUI also forgets its link.
+    links: dict[str, str] = Field(default_factory=dict)
+    #: What `render` takes to make that same picture again.
+    repeat: dict[str, Any] = Field(default_factory=dict)
+
+
 class Entry(BaseModel):
     model_config = ConfigDict(extra="ignore")
     id: str
@@ -134,6 +154,8 @@ class Entry(BaseModel):
     #: its portraits and tries, and the scenes it leads (see elements_server.scene_file).
     #: None for a package: the file every render uses.
     models: dict[str, str] = Field(default_factory=dict)
+    #: For a style: how the picture it was taken from was made.
+    recipe: Recipe | None = None
     #: Its words changed and its tags were dropped: the assistant should write new ones.
     tags_stale: bool = False
     #: The entry's `version` when each field last changed ("name", "traits", "look",
@@ -374,7 +396,8 @@ def save(data_dir: Path, entry: Entry) -> None:
 
 def changed_fields(before: Entry, after: Entry) -> list[str]:
     """The fields (as `field_versions` names them) that differ between two versions."""
-    out = [f for f in ("name", "kind", "traits", "look", "made_with", "portrait_model", "models") if
+    out = [f for f in ("name", "kind", "traits", "look", "made_with", "portrait_model", "models",
+                       "recipe") if
            getattr(before, f) != getattr(after, f)]
     if before.pictures[:1] != after.pictures[:1]:
         out.append("picture")
@@ -626,6 +649,8 @@ def used_hash(data_dir: Path, entry: Entry, variant: str | None, package: str | 
     """What a picture made from the entry is made from: change any of it and the picture
     is out of date. Changing another variant does not count."""
     pic = anchor(entry, variant)
+    if pic is not None and entry.kind == "style" and pic.view == COVER:
+        pic = None  # only shown, never followed
     var = entry.variants.get(variant) if variant else None
     stamp = None
     if pic is not None:
@@ -647,6 +672,9 @@ def summary(entry: Entry, *, long: bool = False) -> dict[str, Any]:
                            "pictures": len(entry.pictures)}
     if entry.variants:
         out["variants"] = list(entry.variants)
+    if entry.recipe and entry.kind == "style":
+        out["recipe"] = entry.recipe.model_dump(exclude_defaults=True) if long else (
+            f"{entry.recipe.package}, {entry.recipe.file}")
     if long:
         out.update({"id": entry.id, "version": entry.version, "traits": entry.traits,
                     "look": entry.look, "made_with": entry.made_with,
