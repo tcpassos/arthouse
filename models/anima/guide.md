@@ -339,7 +339,8 @@ on that line, before `render` or `edit`.
 
 - Change something in a picture that exists (a colour, clothes, an object, an expression,
   the background): [instruct](references/instruct.md), before `edit` with `instruct`. Its
-  instruction has a form of its own, that opens with the rating (`safe`) and the count.
+  instruction opens with the picture's own lead tags (quality tags if it had any, its rating,
+  the count), then the change.
 - A period (90s anime, 1985), or art that is not anime (oil painting, watercolour, collage,
   abstract, engraving): [styles](references/styles.md).
 - An explicit scene: [explicit](references/explicit.md).
