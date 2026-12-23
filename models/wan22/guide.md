@@ -54,8 +54,8 @@ continues; pass `loras: []` to go on without them.
 
 ## The values of the recipe
 
-Leave them alone unless the person asks, or comments on a result. Change one at a
-time.
+Leave them alone unless the person asks to change one, or comments on a result the prompt
+cannot fix. Change one at a time.
 
 - `steps`: 4 is what the speed LoRA is made for. 6 or 8 took up to 60% longer and
   looked the same.
