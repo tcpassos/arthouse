@@ -181,13 +181,11 @@ def test_a_sample_it_cannot_use_is_refused(audio, why):
         _check("voice", "speak", {"sample": "a1", "text": "Oi, tudo bem?"}, audio)
 
 
-def test_a_missing_sample_is_named_when_there_is_one():
-    with pytest.raises(workflow_mod.InputProblems) as refused:
+def test_a_missing_sample_is_asked_for_and_none_is_offered():
+    # The only recent audio may be a line of another character.
+    with pytest.raises(workflow_mod.InputProblems, match="sample is required: .*@Name") as refused:
         _check("voice", "speak", {"text": "Oi, tudo bem?"}, _gen(), recent=["a1"])
-    assert refused.value.send["arguments"]["inputs"] == {"sample": "a1", "text": "Oi, tudo bem?"}
-    with pytest.raises(workflow_mod.InputProblems) as refused:  # too short: not offered
-        _check("voice", "speak", {"text": "Oi, tudo bem?"}, _gen(seconds=2.0), recent=["a1"])
-    assert "sample" not in refused.value.send["arguments"]["inputs"]
+    assert refused.value.send["arguments"]["inputs"] == {"text": "Oi, tudo bem?"}
 
 
 # --- the package format ----------------------------------------------------------------

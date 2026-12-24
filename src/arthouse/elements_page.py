@@ -33,7 +33,16 @@ from PIL import Image as PILImage
 from pydantic import ValidationError
 
 from arthouse import elements as elements_mod
-from arthouse import elements_server, images, imports, modelpkg, profiles, scene_server, scenes
+from arthouse import (
+    elements_server,
+    images,
+    imports,
+    modelpkg,
+    profiles,
+    scene_server,
+    scenes,
+    voices,
+)
 from arthouse import elements_work as work
 from arthouse import server as srv
 from arthouse.elements import ElementError, Entry
@@ -48,14 +57,20 @@ PAGE_URI = "ui://arthouse/elements"
 VIEW_URI = "arthouse://elements/view"
 MODELS_URI = "arthouse://elements/models"
 UPLOAD_URI = "arthouse://elements/upload"
+VOICE_UPLOAD_URI = "arthouse://elements/upload-voice"
+AUDIO_URI = "arthouse://elements/audio/{generation_id}"
 #: Start of the name a file the page sends is taken under (see server._take_upload).
 UPLOAD_PREFIX = "elements-"
+VOICE_PREFIX = "elements-voice-"
 #: How many of the latest images the page offers to take a picture from.
 RECENT_MAX = 24
 #: The fields of an entry a save may change, as `field_versions` names them.
-FIELDS = ("name", "kind", "traits", "look", "portrait_model", "loras", "models")
+FIELDS = ("name", "kind", "traits", "look", "portrait_model", "loras", "models",
+          "voice")
 #: Seconds the list of models and LoRAs is kept before ComfyUI is asked again.
 MODELS_TTL = 60.0
+#: The most characters of a line said to test a voice.
+LINE_MAX = 200
 #: The smallest side of a cut, in pixels.
 CROP_MIN = 64
 
@@ -144,6 +159,8 @@ def _in_use(all_scenes: list[Scene], entry: Entry) -> tuple[list[dict[str, Any]]
 
 def _entry_view(data_dir: Path, entry: Entry, all_scenes: list[Scene]) -> dict[str, Any]:
     used, pictures = _in_use(all_scenes, entry)
+    # Before what it makes is read: a voice that ends in between is not taken as failed.
+    doing = _work_state(entry.id)
     return {
         "id": entry.id, "version": entry.version, "field_versions": entry.field_versions,
         "kind": entry.kind, "name": entry.name, "mention": elements_mod.mention(entry),
@@ -161,10 +178,45 @@ def _entry_view(data_dir: Path, entry: Entry, all_scenes: list[Scene]) -> dict[s
         "loras": [lo.model_dump() for lo in entry.loras],
         "models": dict(entry.models),
         "candidates": _candidates(data_dir, entry),
+        **(_voices_view(data_dir, entry) if entry.kind == "character" else {}),
         **({"fits": {k or "": elements_server.fits_aspects(entry, k)
                      for k in (None, *entry.variants)}} if entry.kind == "place" else {}),
-        **_work_state(entry.id),
+        **doing,
     }
+
+
+def _audio_view(gen: gen_mod.Generation | None) -> dict[str, Any]:
+    """Where the page plays an audio from (no `url`: it reads `AUDIO_URI`), its length
+    and its shape."""
+    if gen is None or not gen.images:
+        return {}
+    return {"audio": gen.id, "url": srv._image_url(gen.images[0]),
+            "seconds": gen.duration_seconds, "peaks": voices.shape_of(Path(gen.images[0]))}
+
+
+def _voice_view(entry: Entry) -> dict[str, Any] | None:
+    voice = entry.voice
+    if voice is None:
+        return None
+    out = {"generation_id": voice.from_generation, "says": voice.says, "about": voice.about,
+           "choices": voice.choices.model_dump() if voice.choices else None,
+           "seconds": voice.seconds, "peaks": voice.peaks}
+    try:
+        gen = elements_server.voice_reference(entry)
+        out |= {"audio": gen.id, "url": srv._image_url(gen.images[0])}
+    except ElementError as exc:  # its file is gone: the page still shows there was one
+        logger.warning("%s", exc)
+    return out
+
+
+def _voices_view(data_dir: Path, entry: Entry) -> dict[str, Any]:
+    """The character's voice, and the ones made for the page to choose from."""
+    made = []
+    for one in work.candidates(data_dir, entry.id).get("voices", []):
+        shown = _audio_view(elements_server._gen(one.get("generation_id")))
+        if shown:
+            made.append({**one, **shown})
+    return {"voice": _voice_view(entry), "voices": made}
 
 
 def _angle_view(entry: Entry, var: elements_mod.Variant) -> dict[str, Any]:
@@ -200,6 +252,8 @@ def _work_state(entry_id: str) -> dict[str, Any]:
         gen = elements_server._gen(t.get("generation_id"))
         if gen and gen.images:
             t["url"] = srv._image_url(gen.images[0]) or _data_thumb(Path(gen.images[0]))
+    for t in out["lines"]:
+        t.update(_audio_view(elements_server._gen(t.get("generation_id"))))
     return out
 
 
@@ -280,6 +334,17 @@ async def elements_models() -> str:
         out["angles"] = {"ready": ready, "volume_gb": angles.requirements.volume_gb
                          if angles.requirements else None,
                          "seconds": work.seconds_of_angle()}
+    speaks = srv.packages().get(elements_server.VOICES)
+    if speaks is not None:
+        # Whether a voice can be made here.
+        try:
+            info = await srv._object_info()
+            can: bool | None = not any(
+                workflow_mod.missing(speaks, name, info) for name in
+                (elements_server.VOICE_DESIGN, elements_server.VOICE_SPEAK))
+        except Exception:  # noqa: BLE001  ComfyUI not answering: the page asks again
+            can = None
+        out["voice"] = {"ready": can}
     if installed is not None:
         _models = (time.monotonic(), out)
     return json.dumps(out, ensure_ascii=False)
@@ -329,15 +394,48 @@ async def _model_files(pkg: Any) -> dict[str, Any]:
               description="For the Elements page, not for the assistant: where to send a "
                           "picture the user drops.")
 def elements_upload() -> str:
+    return _upload_url(UPLOAD_PREFIX)
+
+
+@mcp.resource(VOICE_UPLOAD_URI, name="elements-upload-voice", title="Elements voice upload",
+              mime_type="application/json",
+              description="For the Elements page, not for the assistant: where to send a "
+                          "recording the user gives as a voice.")
+def elements_upload_voice() -> str:
+    return _upload_url(VOICE_PREFIX)
+
+
+@mcp.resource(AUDIO_URI, name="elements-audio", title="Elements audio",
+              mime_type="application/json",
+              description="For the Elements page, not for the assistant: an audio whole, "
+                          "where arthouse has no address to play it from.")
+def elements_audio(generation_id: str) -> str:
+    return json.dumps(_audio_whole(generation_id))
+
+
+def _audio_whole(gen_id: str | None) -> dict[str, Any]:
+    gen = elements_server._gen(gen_id)
+    if gen is None or not gen.images or workflow_mod.kind_of(gen) != "audio":
+        return {"error": "no such audio"}
+    url = srv._full_audio(Path(gen.images[0]))
+    return {"url": url} if url else {"error": "the audio cannot be sent"}
+
+
+def _upload_url(prefix: str) -> str:
     cfg = _cfg()
     if not srv._has_public_url():
         return json.dumps({"error": "this arthouse has no public address to send files to"})
-    name = f"{UPLOAD_PREFIX}{secrets.token_hex(6)}.bin"
+    name = f"{prefix}{secrets.token_hex(6)}.bin"
     return json.dumps({"url": f"{cfg.public_url}{images.PREFIX}{name}?key={srv.uploads.open(name)}"})
 
 
 def take_upload(name: str, data: bytes) -> dict[str, Any]:
-    """Keep a picture the user dropped on the page, as a finished generation."""
+    """Keep a file the user dropped on the page, a picture or a voice, as a finished
+    generation."""
+    if name.startswith(VOICE_PREFIX):
+        out = _recording(data)
+        srv.uploads.close(name)
+        return out
     cfg = _cfg()
     if len(data) > imports.MAX_BYTES:
         raise images.UploadRefused(f"a picture up to {imports.MAX_BYTES // 2**20} MB")
@@ -349,6 +447,19 @@ def take_upload(name: str, data: bytes) -> dict[str, Any]:
     srv.uploads.close(name)
     return {"generation_id": gen.id, "url": srv._image_url(gen.images[0]),
             "size": [gen.width, gen.height]}
+
+
+def _recording(data: bytes) -> dict[str, Any]:
+    """Keep a recording the user gave, for the page to play before it is a voice. One
+    that cannot be a voice is answered with a `code`, for the page to say why."""
+    try:
+        gen = srv.save_audio(_cfg(), voices.read(data), says=None,
+                             operation=elements_server.VOICE_REF)
+    except voices.VoiceError as exc:
+        return {"error": str(exc), "code": f"voice_{exc.code}", "seconds": exc.seconds}
+    except OSError as exc:
+        return {"error": f"the recording could not be kept: {exc}"}
+    return {"generation_id": gen.id, **_audio_view(gen)}
 
 
 # --- the tools ----------------------------------------------------------------------------
@@ -407,9 +518,12 @@ async def elements_page(action: str, id: str | None = None, seen: int | None = N
                         generation_id: str | None = None, try_id: int | None = None,
                         keep: bool = False,
                         angle: dict[str, Any] | None = None,
+                        voice: dict[str, Any] | None = None, what: str = "portrait",
+                        data: str | None = None,
                         ctx: Context | None = None) -> CallToolResult:
     """For the Elements page, not for the assistant. `save` creates (no `id`) or changes
-    an entry: `fields` among name, kind, traits, look; `variants` by key, each
+    an entry: `fields` among name, kind, traits, look, voice ({generation_id, says?} or
+    null); `variants` by key, each
     {name?, look?, picture?} or null to delete it; `picture` {generation_id, rect?}
     with rect [x, y, w, h] as fractions of the image. `seen` is the entry's version the
     page read; `keep_mine` the fields to save over a change made since. `remove` takes
@@ -420,12 +534,17 @@ async def elements_page(action: str, id: str | None = None, seen: int | None = N
     Pictures: `portrait` makes `portraits` (1 or 2) busts of the entry or its `variant`,
     from the words in `draft` ({traits, look, variant_look}) and following the image
     `generation_id` (or the part of one: `picture` {generation_id, rect}) when given; `try` makes one picture of `text` with the entry;
-    `cancel` stops the entry's pictures; `drop_try` takes `try_id` off the list (with
+    `cancel` stops one kind of the entry's work (`what`: portrait, try, voice, line); `drop_try` takes `try_id` off the list (with
     `keep`, the picture becomes one of the user's images); `forget` deletes the
     candidate portrait `generation_id`. A `save` with `portraits` asks for them too.
     `angle` makes two pictures of a place's view `variant` from its main picture: with
     `angle` {turn, height, distance, part} it creates the view, named `text`, and with
-    none it makes the view again as it was made."""
+    none it makes the view again as it was made.
+
+    A character's voice: `voice` makes one from `voice` {about, says, choices?} (keeping
+    `generation_id`, the one the page's draft has); `line` says `text` in `voice`
+    {generation_id, says?}; `recording` keeps a file of the user's (`data`, base64) to
+    be a voice; `audio` gives the audio `generation_id` whole."""
     srv.page_ran(ctx, srv.ELEMENTS)
     data_dir = _cfg().data_dir
     try:
@@ -456,7 +575,18 @@ async def elements_page(action: str, id: str | None = None, seen: int | None = N
         if action in ("portrait", "try", "cancel", "drop_try", "forget"):
             return _told(await _pictures(data_dir, action, elements_mod.safe_id(id), portraits,
                                          variant, text, draft or {},
-                                         picture or generation_id, try_id, keep))
+                                         picture or generation_id, try_id, keep, what))
+        if action in ("voice", "line"):
+            return _told(_say(data_dir, action, elements_mod.safe_id(id), voice, text,
+                              generation_id))
+        if action == "recording":
+            try:
+                sound = base64.b64decode(data or "", validate=True)
+            except ValueError:
+                raise ElementError("data is the file in base64") from None
+            return _told(await asyncio.to_thread(_recording, sound))
+        if action == "audio":
+            return _told(_audio_whole(generation_id))
         if action == "angle":
             return _told(_angle(data_dir, elements_mod.safe_id(id), variant, text, angle))
         if action == "view":
@@ -466,12 +596,15 @@ async def elements_page(action: str, id: str | None = None, seen: int | None = N
         if action == "restore":
             return _told(_restore(data_dir, removed or "", scene_ids or []))
         raise ElementError("action is view, save, remove, restore, portrait, angle, try, "
-                           "cancel, drop_try or forget")
+                           "cancel, drop_try, forget, voice, line, recording or audio")
     except work.WorkRefused as exc:
         return _told({"status": "error", "error": str(exc), "code": exc.code}, error=True)
     except _Refused as exc:
         return _told({"status": "error", "error": str(exc), "code": exc.code, **exc.more},
                      error=True)
+    except voices.VoiceError as exc:
+        return _told({"status": "error", "error": str(exc), "code": f"voice_{exc.code}",
+                      "seconds": exc.seconds}, error=True)
     except (ElementError, SceneError, OSError) as exc:
         return _told({"status": "error", "error": str(exc)}, error=True)
 
@@ -574,6 +707,7 @@ def _save(data_dir: Path, entry_id: str | None, seen: int | None, fields: dict[s
         had = elements_mod.same_variant_names(entry)  # older clashes block nothing else
         conflicts: list[dict[str, Any]] = []
         wanted: dict[str, Any] = {}
+        sound: bytes | None = None
         for field, value in fields.items():
             if field == "name":
                 value = elements_mod.check_name(value)
@@ -591,6 +725,10 @@ def _save(data_dir: Path, entry_id: str | None, seen: int | None, fields: dict[s
             elif field == "models":
                 if not isinstance(value, dict):
                     raise ElementError("models is {package: file}")
+            elif field == "voice":
+                if value is not None and fields.get("kind", entry.kind) != "character":
+                    raise ElementError("only a character has a voice")
+                value, sound = _voice_in(data_dir, entry, value)
             else:
                 value = _text(value, field)
             now = getattr(entry, field)
@@ -599,6 +737,7 @@ def _save(data_dir: Path, entry_id: str | None, seen: int | None, fields: dict[s
             if _conflict(entry, seen, field, keep_mine):
                 conflicts.append({"field": field, "now": [lo.model_dump() for lo in now]
                                   if field == "loras" else dict(now) if field == "models"
+                                  else _voice_view(entry) if field == "voice"
                                   else now})
             wanted[field] = value
         changes: dict[str, dict[str, Any] | None] = {}
@@ -646,6 +785,9 @@ def _save(data_dir: Path, entry_id: str | None, seen: int | None, fields: dict[s
             r for s in all_scenes
             if (r := _renamed_scene(scenes.load(data_dir, s.id), old_name, entry)) is not None]
         written: list[Path] = []
+        if sound is not None and entry.voice is not None:
+            entry.voice.file = elements_mod.keep_voice(data_dir, entry, sound)
+            written.append(elements_mod.voice_path(data_dir, entry, entry.voice))
         # A recipe's cover is replaced by a cover; a picture the style follows, by one too.
         covered = entry.kind == "style" and entry.recipe is not None and (
             not entry.pictures or entry.pictures[0].view == elements_mod.COVER)
@@ -746,6 +888,81 @@ def _loras_in(value: Any) -> list[elements_mod.Lora]:
                                  strength=round(strength, 2),
                                  trigger=str(lo.get("trigger") or "")[:200]))
     return out
+
+
+# --- the voice ------------------------------------------------------------------------
+
+def _voice_in(data_dir: Path, entry: Entry, value: Any
+              ) -> tuple[elements_mod.Voice | None, bytes | None]:
+    """The voice a save asks for, and its sound when it is another one: the entry's own
+    comes back as it is, with other words when the user corrected them."""
+    if value is None:
+        return None, None
+    gen_id, says = _voice_asked(value)
+    now = entry.voice
+    if now is not None and now.from_generation == gen_id:
+        return now.model_copy(update={"says": says} if says else {}), None
+    made = next((v for v in work.candidates(data_dir, entry.id).get("voices", [])
+                 if v.get("generation_id") == gen_id), {})
+    return elements_server.voice_from(gen_id, says=says, choices=_choices(made.get("choices")))
+
+
+def _voice_asked(value: Any) -> tuple[str, str | None]:
+    if not isinstance(value, dict) or not isinstance(value.get("generation_id"), str):
+        raise ElementError("voice is {generation_id, says?} or null")
+    says = " ".join(str(value.get("says") or "").split())
+    if len(says) > elements_mod.TEXT_MAX:
+        raise _Refused(f"what a voice says has up to {elements_mod.TEXT_MAX} characters",
+                       "too_long", field="voice")
+    return value["generation_id"], says or None
+
+
+def _choices(value: Any) -> elements_mod.VoiceChoices | None:
+    if not value:
+        return None
+    try:
+        return elements_mod.VoiceChoices.model_validate(value)
+    except ValidationError:  # a page of another version: the words are what counts
+        return None
+
+
+def _say(data_dir: Path, action: str, entry_id: str, voice: dict[str, Any] | None,
+         text: str | None, keep: str | None) -> dict[str, Any]:
+    """Ask for a new voice, or for a line said in the one the page shows."""
+    entry = elements_mod.load(data_dir, entry_id)
+    if entry.kind != "character":
+        raise ElementError("only a character has a voice")
+    if action == "voice":
+        given = voice or {}
+        about, says = _text(given.get("about"), "about"), _text(given.get("says"), "says")
+        if not about or not says:
+            raise ElementError("voice is {about, says, choices?}")
+        choices = _choices(given.get("choices"))
+        work.prune_voices(data_dir, entry.id, keep)
+        item = work.Item(kind=work.VOICE, entry_id=entry.id, voice={
+            "about": about, "says": says, "choices": choices.model_dump() if choices else None})
+    else:
+        words = " ".join(str(text or "").split())
+        if not words:
+            raise ElementError("say the line (`text`)")
+        if len(words) > LINE_MAX:
+            raise ElementError(f"a test line takes up to {LINE_MAX} characters")
+        gen_id, says = _voice_asked(voice)
+        if says:
+            _note_words(gen_id, says)
+        item = work.Item(kind=work.LINE, entry_id=entry.id, text=words,
+                         voice={"generation_id": gen_id, "says": says})
+    work.ask([item])
+    return {"status": "done", "id": entry.id,
+            "entry": _entry_view(data_dir, entry, scenes.recent(data_dir, limit=10_000))}
+
+
+def _note_words(gen_id: str, says: str) -> None:
+    """Keep what a recording given on the page says, before it is a saved voice."""
+    gen = elements_server._gen(gen_id)
+    if gen is not None and gen.operation == elements_server.VOICE_REF and gen.transcript != says:
+        gen.transcript = says
+        gen_mod.save_generation(_cfg().generations_dir, gen)
 
 
 # --- pictures -----------------------------------------------------------------------------
@@ -860,7 +1077,7 @@ def _image_model_or_refuse() -> None:
 async def _pictures(data_dir: Path, action: str, entry_id: str, count: int,
                     variant: str | None, text: str | None, draft: dict[str, Any],
                     picture: str | dict[str, Any] | None, try_id: int | None,
-                    keep: bool) -> dict[str, Any]:
+                    keep: bool, what: str = "portrait") -> dict[str, Any]:
     generation_id = picture if isinstance(picture, str) else None
     if action == "portrait":
         _portraits(data_dir, entry_id, variant, count or 2, draft, picture)
@@ -879,7 +1096,9 @@ async def _pictures(data_dir: Path, action: str, entry_id: str, count: int,
         work.ask([work.Item(kind=work.TRY, entry_id=entry.id, variant=variant, text=words,
                             draft=draft)])
     elif action == "cancel":
-        await work.cancel(entry_id)
+        if what not in work.CANCELS:
+            raise ElementError(f"what is one of: {', '.join(work.CANCELS)}")
+        await work.cancel(entry_id, what)
     elif action == "drop_try":
         if try_id is None:
             raise ElementError("give try_id")

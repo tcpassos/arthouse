@@ -4,7 +4,7 @@ For a character who must sound the same in every clip. The model's own speech ha
 voice each time.
 
 1. Get the line from the `voice` package: `get_guide(package="voice")`. The same sample for
-   every line of the character.
+   every line of the character: `"@Mira"` when they have a voice in the elements.
 2. Run `h3.image_to_video`, `text_to_video`, `first_last` or `extend` with the line's
    generation_id in `speech`, and the length (`seconds`, or `add_seconds`) at least half a
    second longer than the line.

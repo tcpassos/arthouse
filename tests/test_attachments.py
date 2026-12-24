@@ -167,7 +167,7 @@ MESSAGES = {
 
 
 def test_the_pictures_of_the_branch_in_the_order_they_were_attached():
-    every, latest = attachments.chat_images(_chat(MESSAGES), USER_MSG)
+    every, latest = attachments.chat_files(_chat(MESSAGES), USER_MSG)
     assert every == [FILE_A, FILE_B] and latest == [FILE_B]
     assert attachments.pick(every, latest, "last") == FILE_B
     assert attachments.pick(every, latest, "1") == FILE_A
@@ -177,18 +177,18 @@ def test_the_pictures_of_the_branch_in_the_order_they_were_attached():
 
 def test_last_is_the_latest_in_the_conversation_when_this_message_has_none():
     messages = {**MESSAGES, "m5": {"id": "m5", "role": "user", "parentId": USER_MSG}}
-    every, latest = attachments.chat_images(_chat(messages), "m5")
+    every, latest = attachments.chat_files(_chat(messages), "m5")
     assert latest == [] and attachments.pick(every, latest, "last") == FILE_B
 
 
 def test_no_picture_and_odd_histories():
     with pytest.raises(attachments.AttachmentError, match="no picture"):
-        attachments.pick(*attachments.chat_images(_chat({}), USER_MSG), "last")
+        attachments.pick(*attachments.chat_files(_chat({}), USER_MSG), "last")
     loop = {"a": {"role": "user", "parentId": "b", "files": [_file(FILE_A)]},
             "b": {"role": "user", "parentId": "a"}}
-    assert attachments.chat_images(_chat(loop), "a")[0] == [FILE_A]
+    assert attachments.chat_files(_chat(loop), "a")[0] == [FILE_A]
     bad = {"a": {"role": "user", "parentId": None, "files": [_file("../../etc/passwd")]}}
-    assert attachments.chat_images(_chat(bad), "a") == ([], [])
+    assert attachments.chat_files(_chat(bad), "a") == ([], [])
 
 
 @pytest.mark.parametrize("headers", [
@@ -294,7 +294,8 @@ async def test_import_image_takes_the_picture_attached_in_the_chat(world, monkey
     transport = _open_webui(_chat(MESSAGES), {FILE_B: _png((900, 600))}, seen)
     real = attachments.fetch_from_open_webui
     monkeypatch.setattr(attachments, "fetch_from_open_webui",
-                        lambda url, req, which: real(url, req, which, transport=transport))
+                        lambda url, req, which, **kw: real(url, req, which,
+                                                                       transport=transport, **kw))
     headers = {"x-arthouse-chat-id": CHAT, "x-arthouse-user-message-id": USER_MSG,
                "authorization": "Bearer user-jwt"}
     told = _summary(await server.import_image(attachment="last", package="anima",

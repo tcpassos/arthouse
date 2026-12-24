@@ -1965,7 +1965,7 @@ async def _start_workflow(pkg: ModelPackage, name: str, inputs: dict[str, Any]) 
     info = await srv._object_info(client)
     try:
         values, notes = workflow_mod.check(
-            pkg, name, inputs, lookup=lambda gid: gen_mod.load_generation(cfg.generations_dir, gid),
+            pkg, name, inputs, lookup=srv._lookup,
             recent=srv._recent_media, files=workflow_mod.offered(pkg, info))
     except workflow_mod.InputProblems as exc:
         raise SceneError("; ".join(exc.problems)) from None

@@ -3,13 +3,19 @@
 A voice is a short audio, the sample. Every line said with the same sample comes out in
 the same voice, so a character sounds the same in every video.
 
-1. **Make the voice once**, with `voice.design`: `voice` describes it in English, `text` is a
-   passage of two or three sentences in the language the character speaks. Play it for the
-   person. If it is not right, run it again without `seed`, or change the description.
-2. **Say a line** with `voice.speak`: `sample` is the generation_id of the voice the person
-   chose, `text` is the line. Use that same sample for every line of that character, not
-   the audio of another line. One audio for each clip, about 4 to 12 seconds.
-3. **Make the video** with `h3`: pass the line's generation_id as `speech`. Read
+1. **Look for the voice first.** A character of the elements may have one: `elements`
+   list with their name shows `voice`. Then `sample` is `"@Mira"`, and you go to step 3.
+2. **Make the voice once**, with `voice.design`: `voice` describes it, always in English
+   (another language is hardly followed), `text` is a passage of two or three sentences in
+   the language the character speaks. Play it for the person. If it is not right, run it
+   again without `seed`, or change the description. When they choose one and the character
+   is in the elements, offer to keep it there: `elements` update with `name` and that
+   generation_id. On the page `elements_studio` opens, the person can do all this by hand.
+3. **Say a line** with `voice.speak`: `text` is the line, `sample` is `"@Mira"`, or the
+   generation_id of the voice for someone who is not in the elements. The same sample for
+   every line of that character, never the audio of another line. One audio for each clip,
+   about 4 to 12 seconds.
+4. **Make the video** with `h3`: pass the line's generation_id as `speech`. Read
    `get_guide(package="h3")` first. Other video models here do not take a ready line.
 
 You cannot hear the audio: play it, and do not say how it sounds.
@@ -24,6 +30,12 @@ You cannot hear the audio: play it, and do not say how it sounds.
 Age, man or woman, pitch, texture, pace, mood: `A young man, light, energetic and playful
 voice`. A thin, shaky, very old voice came out robotic: ask for `rough` or `tired` instead.
 
+## A recording of the person's
+`import_audio` brings in 3 to 30 seconds (10 to 20 is best) of one person speaking, with no
+music or noise, and the exact words in `says`: ask for them, you cannot hear it. Its
+generation_id is a voice like the ones of `voice.design`.
+
 ## Whose voice
-Only invented voices, made with `voice.design`: a recording cannot be brought in. Do not
-make a voice to pass for a real person: refuse, and offer an invented one.
+Invented voices, the person's own, or one of somebody who allowed it: ask before bringing
+a recording in. Do not make or copy a voice to pass for a real person: refuse, and offer
+an invented one.
