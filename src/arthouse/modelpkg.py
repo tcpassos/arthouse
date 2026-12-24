@@ -167,6 +167,9 @@ class ParamSpec(BaseModel):
     #: Where the words an `audio` input says go (see `Output.transcript`). An audio
     #: whose words arthouse does not know is refused.
     transcript_slot: Any = None
+    #: For an `audio` input that is the voice to speak in: it also takes the mention of a
+    #: character of the elements ("@Mira"), whose voice it then is.
+    voice_sample: bool = False
     #: For a param of `allowed` values: what some of them put in other slots. A
     #: workflow of a package continues a video with the value that made it.
     sets: dict[str, Preset] | None = None
@@ -213,6 +216,8 @@ class ParamSpec(BaseModel):
             raise ValueError("'min_seconds' and 'max_seconds' are for a param of type video or audio")
         if self.type != "audio" and (self.within, self.quoted_in, self.transcript_slot) != (None,) * 3:
             raise ValueError("'within', 'quoted_in' and 'transcript_slot' are for a param of type audio")
+        if self.voice_sample and self.transcript_slot is None:
+            raise ValueError("'voice_sample' is for an audio param with a 'transcript_slot'")
         if self.wires is not None and (self.type not in MEDIA or self.required):
             raise ValueError("'wires' is for an image, video or audio param that is not required")
         return self

@@ -131,6 +131,35 @@ class Recipe(BaseModel):
     repeat: dict[str, Any] = Field(default_factory=dict)
 
 
+class VoiceChoices(BaseModel):
+    """The choices on the page a voice was described with, to show them again."""
+    model_config = ConfigDict(extra="ignore")
+    who: Literal["", "woman", "man"] = ""
+    age: Literal["", "young", "mature", "old"] = ""
+    pitch: Literal["", "high", "deep"] = ""
+    husky: bool = False
+    pace: Literal["", "slow", "quick"] = ""
+    way: list[Literal["calm", "cheerful", "serious", "gentle", "lively"]] = Field(
+        default_factory=list, max_length=5)
+
+
+class Voice(BaseModel):
+    """How a character sounds: a short audio and the words it says, which a voice model
+    says every line in the voice of. One per character, whatever the look."""
+    model_config = ConfigDict(extra="ignore")
+    #: The copy in the entry's folder, its exact words and its length.
+    file: str
+    says: str = Field(min_length=1, max_length=TEXT_MAX)
+    seconds: float
+    #: The description it was made from, in English; "" for a recording.
+    about: str = Field(default="", max_length=TEXT_MAX)
+    #: None for a voice described in words.
+    choices: VoiceChoices | None = None
+    from_generation: str | None = None
+    #: The shape of the audio, to draw (see `voices.peaks`).
+    peaks: list[float] = Field(default_factory=list)
+
+
 class Entry(BaseModel):
     model_config = ConfigDict(extra="ignore")
     id: str
@@ -156,10 +185,12 @@ class Entry(BaseModel):
     models: dict[str, str] = Field(default_factory=dict)
     #: For a style: how the picture it was taken from was made.
     recipe: Recipe | None = None
+    #: For a character: the voice their lines are said in.
+    voice: Voice | None = None
     #: Its words changed and its tags were dropped: the assistant should write new ones.
     tags_stale: bool = False
     #: The entry's `version` when each field last changed ("name", "traits", "look",
-    #: "variant:<key>"), so a page that read an older version is refused only for a
+    #: "voice", "variant:<key>"), so a page that read an older version is refused only for a
     #: field someone else changed since.
     field_versions: dict[str, int] = Field(default_factory=dict)
     created_at: float = Field(default_factory=time.time)
@@ -397,7 +428,7 @@ def save(data_dir: Path, entry: Entry) -> None:
 def changed_fields(before: Entry, after: Entry) -> list[str]:
     """The fields (as `field_versions` names them) that differ between two versions."""
     out = [f for f in ("name", "kind", "traits", "look", "made_with", "portrait_model", "models",
-                       "recipe") if
+                       "recipe", "voice") if
            getattr(before, f) != getattr(after, f)]
     if before.pictures[:1] != after.pictures[:1]:
         out.append("picture")
@@ -442,6 +473,19 @@ def copy_picture(data_dir: Path, entry: Entry, source: str, *, view: str,
     name = f"{_slug(view)}-{secrets.token_hex(3)}{suffix}"
     shutil.copyfile(src, where / name)
     return Picture(file=name, view=view, from_generation=from_generation)
+
+
+def keep_voice(data_dir: Path, entry: Entry, sound: bytes) -> str:
+    """Write a voice (FLAC, see `voices.flac`) in the entry's folder; its file name."""
+    where = folder(data_dir, entry.id)
+    where.mkdir(parents=True, exist_ok=True)
+    name = f"voice-{secrets.token_hex(3)}.flac"
+    (where / name).write_bytes(sound)
+    return name
+
+
+def voice_path(data_dir: Path, entry: Entry, voice: Voice) -> Path:
+    return folder(data_dir, entry.id) / Path(voice.file).name
 
 
 def picture_path(data_dir: Path, entry: Entry, picture: Picture) -> Path:
@@ -686,6 +730,9 @@ def summary(entry: Entry, *, long: bool = False) -> dict[str, Any]:
                                  "new tags for them")
         if entry.loras:
             out["loras"] = [lo.model_dump() for lo in entry.loras]
+        if entry.voice and entry.kind == "character":
+            out["voice"] = {"about": entry.voice.about or "a recording",
+                            "says": entry.voice.says, "seconds": entry.voice.seconds}
         if entry.models:
             out["models"] = dict(entry.models)
         if entry.variants:
