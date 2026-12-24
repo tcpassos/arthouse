@@ -1,6 +1,6 @@
 # arthouse — passagem de bastão
 
-Estado em 23 de dezembro de 2026 (versão 0.23.0). Este arquivo resume o projeto, o que foi feito, o que
+Estado em 24 de dezembro de 2026 (versão 0.24.0). Este arquivo resume o projeto, o que foi feito, o que
 falta e o que é preciso para continuar em outra máquina ou em outra sessão.
 
 ## 1. O que é
@@ -43,10 +43,10 @@ a fonte das regras de pose e de roupa.
 
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
-| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.23.0`; o motor |
-| mcp-danbooru (até a 0.1.0, mcp-danbooru-characters) | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru | `main`, fixado pela tag `v0.2.0`; `master` congelada na 0.1.0 para as imagens até a 0.18.1; tags e personagens do Danbooru |
+| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.24.0`; o motor |
+| mcp-danbooru (até a 0.1.0, mcp-danbooru-characters) | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru | `main`, fixado pela tag `v0.3.0`; `master` congelada na 0.1.0 para as imagens até a 0.18.1; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
-| comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge (privado) | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.23.0`) |
+| comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge (privado) | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.24.0`) |
 | comfyui-docker | `C:\dev\comfyui-docker` | github.com/tcpassos/comfyui-docker | `master`; a imagem base e, em `chat/`, a imagem do chat, e em `chat/lite/`, só o chat para o PC (`arthouse-chat`) |
 | comfyforge-plugin | — | github.com/tcpassos/comfyforge-plugin (público) | plugin de agente que sobe um pod com os pacotes escolhidos de `models/index.json`; `DEFAULT_REF` em `catalog.mjs` |
 | mcp-canvas | `C:\dev\mcp-canvas` | github.com/tcpassos/mcp-canvas | a página de pintar e desenhar no chat; o arthouse a fixa por commit no `pyproject.toml` |
@@ -61,7 +61,7 @@ mudaram) e o template do chat no Runpod.
 ### Estrutura do arthouse
 
 ```
-.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.23.0)
+.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.24.0)
 .mcp.json                                      registra o arthouse, o mcp-danbooru, o civitai e o huggingface
 skills/generate-image/SKILL.md                 ciclo: pedido, ficha da cena, prompt, render, correção
 skills/generate-video/SKILL.md                 vídeo: qual caminho, o primeiro get_guide, arquivos que faltam
@@ -173,13 +173,14 @@ As imagens geradas pelo plugin instalado ficam em
   de teste do chat (`3ctbupfv6hspgc`) já não existem.
 - **Templates públicos do Runpod**: `9q2fj7ovm4` ("ComfyUI One-Click Deploy", imagem
   `tcpassos/comfyui-cloud:cu130`, volume de 50 GB) e `ga9y5isj3z` ("ComfyUI One-Click
-  Deploy with Chat", imagem `tcpassos/comfyui-cloud-chat:0.23.0`, portas 8080 e 8188,
-  `ARTHOUSE_REF=v0.23.0`, `CONFIG_URL` no config do Anima da mesma tag, sem
+  Deploy with Chat", imagem `tcpassos/comfyui-cloud-chat:0.24.0`, portas 8080 e 8188,
+  `ARTHOUSE_REF=v0.24.0`, `CONFIG_URL` no config do Anima da mesma tag, sem
   `ARTHOUSE_MODEL`, disco do contêiner de 40 GB e volume de 60 GB). O volume fica em
   60 GB por decisão do Tiago de 13/12; o texto do template avisa que vídeo (`wan22` ou `ltx25`,
   cerca de 40 GB cada) pede um pod com 110 GB, e os dois juntos cerca de 150 GB.
-  Regravado para a 0.23.0 no lançamento (item 83, imagem do chat 0.23.0, LLM Qwen4-35B-A3B
-  de 3 bits em duas partes, `LLM_PARALLEL` 2, `LLM_CTX` 98304), sem
+  Regravado para a 0.24.0 no lançamento (item 84, imagem do chat 0.24.0), sem as variáveis
+  `LLM_*` e `MMPROJ_*`: o LLM vem do bloco `chat` do config, ou do padrão da imagem
+  (Qwen4-35B-A3B de 3 bits, `LLM_PARALLEL` 2, `LLM_CTX` 98304). Também sem
   `COMFYUI_TOKEN` nem senha no env. O texto do template está em
   `chat/TEMPLATE_README.md` do `comfyui-docker`; o template inteiro pode ser regravado
   pela API GraphQL do Runpod (`saveTemplate`).
@@ -1416,6 +1417,20 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     modelo e a oferta do tamanho maior**. Plano e o que não foi testado: `release/0.23.0/`,
     nos arquivos do projeto.
 
+84. **Versão 0.24.0** (24/12/2026). O chat não tem mais um modelo fixo chamado "arthouse":
+    qualquer LLM ligado no Open WebUI recebe as ferramentas e as instruções
+    (comfyui-docker #50), e o LLM do pod pode vir do bloco `chat` do config
+    (comfyui-docker #45, comfyforge #43). Estilo guardado como receita de uma imagem
+    (`elements` com `recipe_from`, #140). Os guias têm partes em `references/`, lidas só
+    quando o pedido precisa (#135 a #137), e o do H3 usa os campos da MiniMax (#134). O
+    chat acompanha um render enquanto o ComfyUI estiver com ele (#131), e o modelo que a
+    pessoa nomeia é o usado (#141). Apagar um modelo num Global volume ficou rápido (#130).
+    `Dockerfile` do arthouse para um ComfyUI fora do contêiner (#142) e pacotes cujo modelo
+    é uma pasta de arquivos (#143; nenhum pacote usa ainda). mcp-danbooru 0.3.0, com
+    `browse_tags`. **Testada antes do lançamento** num pod com A40, com os arquivos novos
+    por cima da imagem 0.23.0: o que foi visto e o que não foi está na issue #48 do
+    comfyui-docker.
+
 ## 6. O que falta
 
 ### Depende de decisão sua
@@ -1457,7 +1472,7 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
    `setup-environment` (14/12): a `latest` publicada em 14/12 foi construída com o
    Dockerfile que tira o CRLF (commit de 01/12). Se um pod novo entrar em loop com
    `exec /usr/local/bin/comfy-entrypoint failed`, o contorno volta no plugin comfyforge.
-8. **Pontos fracos conhecidos**: a busca de tags é por palavras, não por significado; a
+8. **Pontos fracos conhecidos**: a
    roupa das fichas é genérica para vários personagens; o negativo não tem efeito com o
    Anima-Turbo em CFG 1.
 
