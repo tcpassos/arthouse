@@ -353,7 +353,7 @@
       "name": "h3_ref",
       "title": "MiniMax H3 from references",
       "description": "Video with stereo sound (speech, music, effects) made from the pictures of up to 3 characters, places and objects of the elements, with no start image, 5 to 10 seconds a call. Its licence excludes the EU, the UK, South Korea and the US.",
-      "status": "experimental",
+      "status": "tested",
       "operations": [
         "elements_to_video"
       ],

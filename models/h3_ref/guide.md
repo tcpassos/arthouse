@@ -10,7 +10,7 @@ named in its prompt as `@Name`. There is no start image: do not make one, and pa
   clips, no element with a picture. Use the workflow of another package.
 - Someone new: `render` their picture, keep it with `elements` (`add`), then come here.
 
-5 seconds is the length tested to keep everyone alike; up to 10. One shot, no cuts.
+5 to 10 seconds, in one shot with no cuts: give 10 seconds three or four actions in a row.
 `aspect` sets the proportions. Offer `megapixels` 1.0 after a draft.
 
 ## Who goes in
