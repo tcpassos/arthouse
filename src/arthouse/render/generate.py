@@ -113,6 +113,24 @@ class Generation(BaseModel):
     created_at: float = Field(default_factory=time.time)
 
 
+#: The files a workflow makes, by extension, with the type each is served as. What is
+#: neither a video nor an audio is an image.
+VIDEO_TYPES = {".mp4": "video/mp4", ".webm": "video/webm"}
+#: What ComfyUI's own nodes save an audio as.
+AUDIO_TYPES = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".opus": "audio/ogg"}
+
+
+def kind_of_file(name: str) -> str:
+    """"image", "video" or "audio", by the file's extension."""
+    suffix = Path(name).suffix.lower()
+    return "video" if suffix in VIDEO_TYPES else "audio" if suffix in AUDIO_TYPES else "image"
+
+
+def kind_of(gen: Generation) -> str:
+    """"image", "video" or "audio": what the file of a finished generation is."""
+    return kind_of_file(gen.images[0]) if gen.images else "image"
+
+
 def random_seed() -> int:
     """A fresh seed in the classic 32-bit range: below every common seed widget's max
     (some cap far under 2**63) and still ~4.3 billion values."""
@@ -237,9 +255,10 @@ def list_generations(generations_dir: Path, *, query: str | None = None,
             "height": gen.height,
             "params": gen.params,
             "scene": _first_line(gen.scene),
-            **({"duration_seconds": gen.duration_seconds, "fps": gen.fps,
-                "video_path": gen.images[0]} if gen.duration_seconds is not None
-               else {"image_path": gen.images[0] if gen.images else None}),
+            **({"duration_seconds": gen.duration_seconds}
+               if gen.duration_seconds is not None else {}),
+            **({"fps": gen.fps} if gen.fps is not None else {}),
+            f"{kind_of(gen)}_path": gen.images[0] if gen.images else None,
         }
         for gen in found[:limit]
     ]

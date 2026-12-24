@@ -32,8 +32,11 @@ from arthouse.render.client import (
     ComfyTimeout,
 )
 from arthouse.render.generate import (
+    VIDEO_TYPES,
     Generation,
     RenderInputError,
+    kind_of,
+    kind_of_file,
     load_generation,
     new_generation_id,
     random_seed,
@@ -44,7 +47,8 @@ from arthouse.render.generate import (
 logger = logging.getLogger(__name__)
 
 TOOL = "run_workflow"
-VIDEO_TYPES = {".mp4": "video/mp4", ".webm": "video/webm"}
+#: A kind of file as a message names it.
+A_KIND = {"image": "an image", "video": "a video", "audio": "an audio"}
 #: A model file among a run's values: what the time one run took is compared by.
 _MODEL_SUFFIXES = (".safetensors", ".gguf")
 #: The inputs a workflow takes through its `slots`, by the name the caller uses.
@@ -58,12 +62,6 @@ class InputProblems(RenderInputError):
         super().__init__("; ".join(problems))
         self.problems = problems
         self.send = send
-
-
-def kind_of(gen: Generation) -> str:
-    """"video" or "image": what the file of a finished generation is."""
-    return "video" if gen.images and Path(gen.images[0]).suffix.lower() in VIDEO_TYPES \
-        else "image"
 
 
 def inputs_of(pkg: ModelPackage, name: str) -> dict[str, ParamSpec]:
@@ -112,7 +110,7 @@ def describe(name: str, spec: ParamSpec, preferred: Any = None) -> str:
     """One line on an input: its type, its limits, its default (`preferred`, the value
     a call that leaves it out gets where it can run, in place of the default)."""
     if spec.type in ("image", "video"):
-        what = f"the generation_id of {'an image' if spec.type == 'image' else 'a video'}"
+        what = f"the generation_id of {A_KIND[spec.type]}"
     elif spec.allowed:
         what = "one of " + ", ".join(str(one) for one in spec.allowed)
     elif spec.min is not None and spec.max is not None:
@@ -284,8 +282,8 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
             elif gen.status != "done" or not gen.images:
                 problems.append(f"{key}: {gen.id} failed and has no file")
             elif kind_of(gen) != spec.type:
-                problems.append(f"{key}: {gen.id} is {'an image' if kind_of(gen) == 'image' else 'a video'}; "
-                                f"this input takes {'an image' if spec.type == 'image' else 'a video'}")
+                problems.append(f"{key}: {gen.id} is {A_KIND[kind_of(gen)]}; "
+                                f"this input takes {A_KIND[spec.type]}")
             elif (limit := _over_limit(spec, gen)):
                 problems.append(f"{key}: {gen.id} {limit}")
             else:
@@ -554,6 +552,10 @@ _NO_FILE = (
     "and seed as the run before. Change one of them.")
 
 
+#: Ends the error of a failure that is in the package, not in the run.
+NO_USE_REPEATING = "Running it again gives the same: tell the person, and stop."
+
+
 async def finish(client: ComfyClient, gen: Generation, generations_dir: Path, images_dir: Path,
                  *, timeout: float, poll: float = 1.0,
                  op: Operation | None = None,
@@ -581,9 +583,23 @@ async def finish(client: ComfyClient, gen: Generation, generations_dir: Path, im
         gen.status, gen.error = "failed", _NO_FILE
         save_generation(generations_dir, gen)
         return gen
-    data = await client.download(refs[0])
+    if op is not None and op.output is not None:
+        # The file it says it makes, whatever else its node saved beside it.
+        ref = next((one for one in refs if kind_of_file(one["filename"]) == op.output.type), None)
+    else:
+        ref = refs[0]
+    if ref is None:
+        gen.status = "failed"
+        gen.error = (f"the workflow says it makes {A_KIND[op.output.type]}, and ComfyUI saved "
+                     f"{refs[0]['filename']}, which arthouse does not take as one. The file is "
+                     f"in ComfyUI's output folder. {NO_USE_REPEATING}")
+        save_generation(generations_dir, gen)
+        return gen
+    name = ref["filename"]
+    kind = kind_of_file(name)
+    data = await client.download(ref)
     images_dir.mkdir(parents=True, exist_ok=True)
-    target = images_dir / f"{gen.id}{Path(refs[0]['filename']).suffix.lower()}"
+    target = images_dir / f"{gen.id}{Path(name).suffix.lower()}"
     # In one step: two calls may collect the same run, and one may be reading the file.
     part = target.with_name(f".{target.name}.{secrets.token_hex(4)}.part")
     try:
@@ -593,7 +609,12 @@ async def finish(client: ComfyClient, gen: Generation, generations_dir: Path, im
     finally:
         part.unlink(missing_ok=True)
     gen.images.append(str(target))
-    if target.suffix in VIDEO_TYPES:
+    if kind == "audio":
+        try:
+            gen.duration_seconds = await asyncio.to_thread(video.audio_seconds, target)
+        except video.VideoError as exc:  # the audio is still the result
+            logger.warning("no length for %s: %s", gen.id, exc)
+    elif kind == "video":
         try:
             info, sheet = await asyncio.to_thread(video.read, target)
         except video.VideoError as exc:  # the video is still the result
@@ -606,7 +627,7 @@ async def finish(client: ComfyClient, gen: Generation, generations_dir: Path, im
             gen.sheet = str(sheet_file)
         if tag is not None:
             try:
-                await tag(gen, refs[0], data)
+                await tag(gen, ref, data)
             except Exception:     # the video is saved: its metadata must not undo that
                 logger.exception("could not add the metadata to %s", target.name)
     else:

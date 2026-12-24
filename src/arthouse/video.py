@@ -1,4 +1,5 @@
 """What arthouse reads from a video it saved: its length and size, and a contact sheet.
+From an audio, its length.
 
 A language model cannot watch a video, and not every chat shows the player of
 `play_video`. The contact sheet is what both get to look at: four small frames along
@@ -84,6 +85,22 @@ def read(path: Path) -> tuple[VideoInfo, bytes]:
     buffer = io.BytesIO()
     sheet.save(buffer, format="JPEG", quality=85)
     return info, buffer.getvalue()
+
+
+def audio_seconds(path: Path) -> float:
+    """How long an audio file is, by what it decodes to: a file written as a stream does
+    not always say."""
+    import av
+
+    try:
+        with av.open(str(path)) as container:
+            stream = container.streams.audio[0]
+            seconds = sum(frame.samples / frame.sample_rate for frame in container.decode(stream))
+    except (av.FFmpegError, IndexError, OSError) as exc:
+        raise VideoError(f"{path.name} could not be read as an audio: {exc}") from None
+    if not seconds:
+        raise VideoError(f"{path.name} has no sound")
+    return round(seconds, 2)
 
 
 def has_audio(path: Path) -> bool:

@@ -891,14 +891,14 @@ async def _finish_noting(client: ComfyClient, gen: Generation, *args: Any,
         return _note_silence(gen)
 
 
-def _makes_image(gen: Generation) -> bool:
-    """Whether the generation is (or, still running, will be) an image: a workflow run
-    by run_workflow says what it makes."""
-    if gen.workflow and gen.status == "running":
+def _makes(gen: Generation) -> str:
+    """"image", "video" or "audio": what the generation is or, with no file yet, was to
+    be: a workflow run by run_workflow says what it makes."""
+    if gen.workflow and not gen.images:
         pkg = packages().get(gen.model)
         op = pkg.workflows().get(gen.workflow) if pkg is not None else None
-        return op is not None and op.output is not None and op.output.type == "image"
-    return workflow_mod.kind_of(gen) == "image"
+        return op.output.type if op is not None and op.output is not None else "video"
+    return workflow_mod.kind_of(gen)
 
 
 async def _finish_workflow_noting(client: ComfyClient, gen: Generation, *args: Any,
@@ -1323,7 +1323,8 @@ def _scene_part(gen_id: str) -> tuple[str, str] | None:
 
 def _example(pkg: ModelPackage, name: str) -> str:
     """A call of one workflow with its required inputs, each said in words."""
-    said = {"text": "what happens in the clip", "image": "the generation_id of an image",
+    makes = pkg.workflows()[name].output.type
+    said = {"text": "what happens in the clip" if makes == "video" else "the text it asks for", "image": "the generation_id of an image",
             "video": "the generation_id of a video"}
     inputs = {key: said.get(spec.type, spec.type)
               for key, spec in workflow_mod.inputs_of(pkg, name).items() if spec.required}
@@ -1854,11 +1855,19 @@ def _draft_offer(gen: Generation) -> str | None:
             f"`{key}` {_number(larger)}.")
 
 
+#: An audio, where the chat shows MCP App pages, and where it does not.
+_AUDIO_NEXT_PLAYER = ("Call play_video with this generation_id: it plays the audio in the chat. "
+                      "You have not heard it: do not say how it sounds.")
+_AUDIO_NEXT = ("Give the person the link or the path to listen to the audio. You have not heard "
+               "it: do not say how it sounds.")
+
+
 async def _workflow_report(gen: Generation, *, with_inputs: bool = False,
                            first: bool = False, player: bool = False) -> list[Any]:
     """Tool result for a workflow run by `run_workflow`. `first` is the call that
     started it, which always sends the caller on to `get_generation`. `player` is
-    whether the chat shows MCP App pages: a finished video then goes to `play_video`."""
+    whether the chat shows MCP App pages: a finished video or audio then goes to
+    `play_video`."""
     summary: dict[str, Any] = {
         "generation_id": gen.id, "status": gen.status,
         "workflow": f"{gen.model}.{gen.workflow}", "seed": gen.seed, "params": gen.params,
@@ -1880,12 +1889,14 @@ async def _workflow_report(gen: Generation, *, with_inputs: bool = False,
         summary["next"] = _CALL_AGAIN if first else await _follow_next(gen)
     elif gen.status == "failed":
         summary["error"] = gen.error
-        summary["send"] = workflow_mod.call_of(gen)
+        if not (gen.error or "").endswith(workflow_mod.NO_USE_REPEATING):
+            summary["send"] = workflow_mod.call_of(gen)
     else:
         key = workflow_mod.kind_of(gen)
         if gen.duration_seconds is not None:
-            summary.update(duration_seconds=gen.duration_seconds, fps=gen.fps,
-                           width=gen.width, height=gen.height)
+            summary["duration_seconds"] = gen.duration_seconds
+        if key == "video" and gen.duration_seconds is not None:
+            summary.update(fps=gen.fps, width=gen.width, height=gen.height)
         summary[f"{key}_path"] = gen.images[0]
         url = _image_url(gen.images[0])
         if url:
@@ -1901,10 +1912,13 @@ async def _workflow_report(gen: Generation, *, with_inputs: bool = False,
             draft = _draft_offer(gen)
             if draft:
                 summary["draft"] = draft
+        elif key == "audio":
+            summary["next"] = (_AUDIO_NEXT_PLAYER if player and (url or _audio_fits(Path(gen.images[0])))
+                               else _AUDIO_NEXT)
     result: list[Any] = [json.dumps(summary, ensure_ascii=False, indent=2)]
     shown = None
     if gen.status == "done":
-        shown = gen.sheet if workflow_mod.kind_of(gen) == "video" else gen.images[0]
+        shown = {"image": gen.images[0], "video": gen.sheet}.get(workflow_mod.kind_of(gen))
     if shown:
         preview = _preview(shown)
         if preview is not None:
@@ -2097,7 +2111,7 @@ async def run_workflow(workflow: str | None = None,
         apart_from_scene: True only when the user asks for a separate video that
             continues a piece of a scene, instead of making the scene longer.
 
-    Returns a JSON summary with the generation_id and where the video (or image) is. A slow run
+    Returns a JSON summary with the generation_id and where the file it made is. A slow run
     comes back as "running": collect it with get_generation, never run it again. A
     refusal lists every problem and, in `send`, the corrected call: send that.
     """
@@ -5710,7 +5724,7 @@ def list_generations(query: str | None = None, limit: int = 20) -> str:
     page, total = gen_mod.list_generations(
         settings().generations_dir, query=query, limit=_clamp(limit, GENERATION_LIMIT))
     for item in page:
-        for kind in ("image", "video"):
+        for kind in workflow_mod.A_KIND:
             url = _image_url(item.get(f"{kind}_path"))
             if url:
                 item[f"{kind}_url"] = url
@@ -5804,7 +5818,7 @@ PLAYER_URI = "ui://arthouse/player"
 
 
 @mcp.resource(PLAYER_URI, name="player", title="Video player, image comparison and gallery",
-              description="A page that plays a finished video, compares finished "
+              description="A page that plays a finished video or audio, compares finished "
                           "images, or shows them, in the conversation.",
               mime_type=mcp_media.RESOURCE_MIME)
 def player_page() -> str:
@@ -5925,9 +5939,9 @@ def _number(value: float) -> str:
 @mcp.tool(meta={"ui": {"resourceUri": PLAYER_URI}, "ui/resourceUri": PLAYER_URI},
           structured_output=False)
 def play_video(generation_id: str, ctx: Context | None = None) -> CallToolResult:
-    """Show a finished video in the chat, with a player (play, frame by frame, slow
-    motion, loop). Call it when run_workflow or get_generation says so, or when the user
-    asks to see a video again."""
+    """Show a finished video or audio in the chat, with a player (play, frame by frame,
+    slow motion, loop). Call it when run_workflow or get_generation says so, or when the
+    user asks to see or hear one again."""
     def told(text: str, *, error: bool = False) -> CallToolResult:
         return CallToolResult(is_error=error, content=[TextContent(type="text", text=text)])
 
@@ -5938,18 +5952,19 @@ def play_video(generation_id: str, ctx: Context | None = None) -> CallToolResult
         gen = None
     if gen is None:
         return told(f"no generation '{generation_id}'", error=True)
-    if _makes_image(gen):
-        return told(f"generation '{gen.id}' is an image, not a video", error=True)
+    kind = _makes(gen)
+    if kind == "image":
+        return told(f"generation '{gen.id}' is an image, not a video or an audio", error=True)
     if gen.status == "running":
         return told(json.dumps({
             "status": "running", "generation_id": gen.id,
-            "next": "The video is not ready yet. Call get_generation with this generation_id "
+            "next": f"The {kind} is not ready yet. Call get_generation with this generation_id "
                     "to collect it, then play_video."}))
     if gen.status != "done" or not gen.images:
-        return told(f"generation '{gen.id}' has no video: it failed", error=True)
-    if workflow_mod.kind_of(gen) != "video":
-        return told(f"generation '{gen.id}' is an image, not a video", error=True)
+        return told(f"generation '{gen.id}' has no {kind}: it failed", error=True)
     url = _image_url(gen.images[0])
+    if kind == "audio":
+        return _play_audio(gen, url, pages=ctx is None or _offers_pages(ctx))
     if not url:
         return told(json.dumps({
             "status": "no player", "generation_id": gen.id, "video_path": gen.images[0],
@@ -5980,6 +5995,53 @@ def play_video(generation_id: str, ctx: Context | None = None) -> CallToolResult
              "link. If the person says it does not load, call play_video again." +
              _unless_seen(ctx, MEDIA, f"give them the link to watch it: {url}")
              + (f" {draft}" if (draft := _draft_offer(gen)) else ""))
+    return CallToolResult(content=[TextContent(type="text", text=text)], meta=meta)
+
+
+def _audio_fits(path: Path) -> bool:
+    """Whether an audio file is small enough to go whole in a result, as a `data:` URL
+    (four characters for every three bytes)."""
+    try:
+        return path.stat().st_size * 4 // 3 < mcp_media.FULL_MAX - 100
+    except OSError:
+        return False
+
+
+def _full_audio(path: Path) -> str | None:
+    """A whole audio file as a `data:` URL for the page, or None when it does not fit."""
+    if not _audio_fits(path):
+        return None
+    try:
+        return mcp_media.full_url(path.read_bytes(), gen_mod.AUDIO_TYPES[path.suffix.lower()])
+    except (OSError, ValueError):
+        return None
+
+
+def _play_audio(gen: Generation, url: str | None, *, pages: bool) -> CallToolResult:
+    """The player with an audio: from its address or, where arthouse has none (on the
+    person's own computer), from the result itself. The words always say where the file
+    is: a chat that plays nothing still leaves the person a way to hear it."""
+    path = Path(gen.images[0])
+    if not path.is_file():
+        return CallToolResult(is_error=True, content=[TextContent(
+            type="text", text=f"the audio of '{gen.id}' is no longer at {path}")])
+    where = {"audio_path": str(path), **({"audio_url": url} if url else {})}
+    full = _full_audio(path) if pages and not url else None
+    if not (pages and (url or full)):
+        why = ("This chat shows no player." if not pages else
+               "arthouse has no public address here, and the audio is too long to send to the chat.")
+        return CallToolResult(content=[TextContent(type="text", text=json.dumps({
+            "status": "no player", "generation_id": gen.id, **where,
+            "next": f"{why} Give the person the {'link' if url else 'path'} to listen to it."}))])
+    config = mcp_media.audio_config(
+        url, full=full, title=_workflow_title(gen), subtitle=f"seed {gen.seed}, {gen.id}",
+        download=images.download_url(url) if url else None, filename=path.name,
+        details=_read_details(gen))
+    text, meta = mcp_media.tool_result(
+        config, status="playing", generation_id=gen.id, **where,
+        next="The audio is in the chat with a player. Say so in a sentence, without pasting "
+             "where it is. You have not heard it: do not say how it sounds. If the person says "
+             f"it does not play, give them the {'link' if url else 'path'} to listen to it.")
     return CallToolResult(content=[TextContent(type="text", text=text)], meta=meta)
 
 
@@ -6054,8 +6116,8 @@ def compare_images(generation_ids: list[str], labels: list[str] | None = None,
             gen = None
         if gen is None:
             return told(f"no generation '{gen_id}'", error=True)
-        if not _makes_image(gen):
-            return told(f"generation '{gen.id}' is a video, not an image", error=True)
+        if (kind := _makes(gen)) != "image":
+            return told(f"generation '{gen.id}' is {workflow_mod.A_KIND[kind]}, not an image", error=True)
         if gen.status == "running":
             return told(json.dumps({
                 "status": "running", "generation_id": gen.id,
@@ -6290,26 +6352,36 @@ _MEDIA_FIELDS = {
 }
 
 
+#: What a detail that is another generation's says of this one, by kind (keys literal, as above).
+_FROM_SOURCE = {
+    "image": lambda id: i18n.words("media.from_source_picture", id=id),
+    "video": lambda id: i18n.words("media.from_source_video", id=id),
+    "audio": lambda id: i18n.words("media.from_source_audio", id=id)}
+_SETTINGS_FROM_SOURCE = {
+    "image": lambda id: i18n.words("media.settings_from_source_picture", id=id),
+    "video": lambda id: i18n.words("media.settings_from_source_video", id=id),
+    "audio": lambda id: i18n.words("media.settings_from_source_audio", id=id)}
+
+
 def _read_details(gen: Generation) -> list[dict[str, Any]] | None:
     """What the model read for `gen`, for the media page to show on request (none when
     it read nothing). The page knows nothing of prompts: the names are given here, in
     every language arthouse has, and the page shows the user's."""
-    video = workflow_mod.kind_of(gen) == "video"
+    kind = workflow_mod.kind_of(gen)
     out = []
     for t in _read(gen):
         note = note_title = None
         if t.source:
             note = i18n.words("media.from_source")
-            note_title = (i18n.words("media.from_source_video", id=t.source) if video
-                          else i18n.words("media.from_source_picture", id=t.source))
+            note_title = _FROM_SOURCE[kind](t.source)
         out.append(mcp_media.detail(t.text, _MEDIA_TITLES[t.kind](), note=note, note_title=note_title))
-    settings_detail = _settings_detail(gen, video)
+    settings_detail = _settings_detail(gen, kind)
     if settings_detail:
         out.append(settings_detail)
     return out or None
 
 
-def _settings_detail(gen: Generation, video: bool) -> dict[str, Any] | None:
+def _settings_detail(gen: Generation, kind: str) -> dict[str, Any] | None:
     """The settings `gen` was made with (model, LoRAs, sampler, seed) and its size, for
     the media page's "Settings" tab. When it ran no model of its own (a cut-out, a plain
     upscale, a smoother video), the model and sampler are those of the generation it came
@@ -6340,8 +6412,7 @@ def _settings_detail(gen: Generation, video: bool) -> dict[str, Any] | None:
     note = note_title = None
     if origin is not gen:
         note = i18n.words("media.from_source")
-        note_title = (i18n.words("media.settings_from_source_video", id=origin.id) if video
-                      else i18n.words("media.settings_from_source_picture", id=origin.id))
+        note_title = _SETTINGS_FROM_SOURCE[kind](origin.id)
     return mcp_media.detail_fields(fields[:mcp_media.DETAIL_FIELDS_MAX], i18n.words("media.settings"),
                                    note=note, note_title=note_title)
 
@@ -6474,8 +6545,9 @@ def show_images(generation_ids: list[str], labels: list[str] | None = None,
             gen = None
         if gen is None:
             return told(f"no generation '{gen_id}'", error=True)
-        if not _makes_image(gen):
-            return told(f"generation '{gen.id}' is a video, not an image: use play_video", error=True)
+        if (kind := _makes(gen)) != "image":
+            return told(f"generation '{gen.id}' is {workflow_mod.A_KIND[kind]}, not an image: "
+                        "use play_video", error=True)
         if gen.status == "running":
             return told(json.dumps({
                 "status": "running", "generation_id": gen.id,
@@ -6649,12 +6721,14 @@ def _done_generation(generation_id: str, *, editable: bool = False) -> Generatio
             f"from ({gen.source_id}), then cut that out")
     if gen.status != "done" or not gen.images:
         raise canvas.MaskError(f"generation '{generation_id}' has no image yet")
-    if workflow_mod.kind_of(gen) == "video":
+    kind = workflow_mod.kind_of(gen)
+    if kind != "image":
         takes = [name for name, (pkg, op) in _workflows().items()
-                 if any(spec.type == "video" for spec in pkg.workflow_params(op).values())]
+                 if any(spec.type == kind for spec in pkg.workflow_params(op).values())]
         raise canvas.MaskError(
-            f"generation '{generation_id}' is a video, and this tool works on an image"
-            + (f". run_workflow takes a video in: {', '.join(takes)}" if takes else ""))
+            f"generation '{generation_id}' is {workflow_mod.A_KIND[kind]}, and this tool works on "
+            "an image" + (f". run_workflow takes {workflow_mod.A_KIND[kind]} in: {', '.join(takes)}"
+                          if takes else ""))
     return gen
 
 

@@ -185,6 +185,6 @@ async def test_an_old_video_with_no_recorded_run_has_no_settings_and_lends_none(
                                       source_id=picture)
     upscaled = _image(128, prompt="a cat", prompt_id="p3", operation="upscale", source_id=picture,
                       run={"files": [], "samplers": []}, width=128, height=128)
-    assert server._settings_detail(video, True) is None
-    rows = server._settings_detail(server.gen_mod.load_generation(server.settings().generations_dir, upscaled), False)
+    assert server._settings_detail(video, "video") is None
+    rows = server._settings_detail(server.gen_mod.load_generation(server.settings().generations_dir, upscaled), "image")
     assert {"label": {"en": "Size", "pt-BR": "Tamanho"}, "value": "128 \u00d7 128"} in rows["fields"]
