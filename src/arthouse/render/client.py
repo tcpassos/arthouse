@@ -41,6 +41,10 @@ class ComfyUnreachable(ComfyError):
     """ComfyUI did not answer at the configured URL."""
 
 
+class UnknownModelFolder(ComfyError):
+    """ComfyUI has no model folder of that name (a custom node may bring it)."""
+
+
 class ComfyUnauthorized(ComfyError):
     """ComfyUI (or the proxy in front of it) refused the credentials."""
 
@@ -367,7 +371,8 @@ class ComfyClient:
         """File names ComfyUI will load from one model folder (`GET /models/<folder>`)."""
         response = await self._request("GET", f"/models/{folder}", timeout=30.0)
         if response.status_code != 200:
-            raise ComfyError(
+            kind = UnknownModelFolder if response.status_code == 404 else ComfyError
+            raise kind(
                 f"ComfyUI at {self.base_url} answered HTTP {response.status_code} to "
                 f"/models/{folder}")
         try:

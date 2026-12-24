@@ -297,6 +297,11 @@ prompt uses no `$prompt` node: the instruction goes there anyway.
   the params and requirements that change with it. Name a variant after its file.
 - `custom_nodes`: for each custom-node repository in `comfyforge.json`, the node types
   it provides, so `check_environment` can say what to install when one is missing.
+- `model_folder`: for a model that comes as a folder of files, which its node takes by
+  name (`{node, input, name, folder}`, with `folder` from ComfyUI's `models` on, such as
+  `tts/VoxCPM/VoxCPM2`). In `comfyforge.json` each file is an entry with that folder as
+  its `category`, a link at a fixed revision and its `sha256`. Put last the weight
+  file the node looks for, so an install that stops halfway never looks whole to it. Leave out `.py` files: arthouse does not install them.
 - `suggestions`: starter prompts for a chat's empty screen.
 - `gated`: the Hugging Face repositories (`owner/name`) of the package's files that
   ask each account to accept their terms. Without that the files never download;
