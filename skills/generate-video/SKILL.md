@@ -37,8 +37,9 @@ character for the video model: it goes on the image model. A LoRA the user bring
 the video model goes on it as the guide's "Other files for the model" says.
 
 ## Before the first clip
-1. Call `get_guide`. Its "Video" part lists the packages that can make video here,
-   and with more than one, the order to choose by: follow it. Its "Extras" part lists
+1. The user named a video model: go to 2 with it, whatever made the start image.
+   Otherwise call `get_guide`: its "Video" part lists the video packages here
+   and the order to choose by. Its "Extras" part lists
    tools that work on a clip already made (`video`: smoother, larger, cut, joined):
    they never make a clip, so never pick one as the video model. When there is none, say
    that this machine has no video model and stop. When it

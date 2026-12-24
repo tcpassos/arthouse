@@ -165,7 +165,7 @@ async def test_with_two_models_installed_the_caller_chooses(comfy, tmp_path):
         assert guide.count(" Installed.") == 2
         assert "Knows by name: anime, manga and game characters" in guide
         assert "`krea2`: Krea 2. Good at:" in guide and "Knows nobody by name." in guide
-        assert "1. The model the user named." in guide
+        assert "1. The model the user named, even when another suits the request better." in guide
         refused = json.loads(await _call(session, "render", prompt="a lighthouse"))
         assert refused["status"] == "error"
         assert "more than one image model: anima, krea2" in refused["error"]
