@@ -9,6 +9,8 @@ same text. But not every generation read its prompt:
   sharper or smoother video) read nothing. Some keep their source's prompt as a note,
   and the text shown is then the one of the generation they came from, said as such.
 - A cut-out runs on ComfyUI without the image model, and reads nothing either.
+- A workflow that follows the elements' pictures read `prompt_sent`: the caller's prompt
+  with who is in which picture.
 - A workflow without a text slot (interpolate, upscale a video) keeps an empty prompt.
 """
 from __future__ import annotations
@@ -18,7 +20,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from arthouse import modelpkg
-from arthouse.render.generate import Generation
+from arthouse.render.generate import Generation, read_prompt
 
 #: How far back through `source_id` a generation that read nothing looks for one that read.
 MAX_HOPS = 8
@@ -55,9 +57,9 @@ def own_texts(gen: Generation, presets: Presets | None = None) -> list[ReadText]
     # A cut-out, and an upscale by an upscale model alone (no strength), run no sampler.
     plain_upscale = gen.operation == "upscale" and gen.strength is None
     if (not gen.prompt_id or gen.operation == modelpkg.CUTOUT or plain_upscale
-            or not gen.prompt.strip()):
+            or not read_prompt(gen)):
         return []
-    out = [ReadText("prompt", gen.prompt.strip())]
+    out = [ReadText("prompt", read_prompt(gen))]
     negative = (gen.negative_prompt or "").strip()
     if negative and _negative_counts(gen, presets(gen) if presets else {}):
         out.append(ReadText("negative", negative))

@@ -51,6 +51,12 @@ def _default(pkg: ModelPackage, param: str) -> str | None:
     return default if isinstance(default, str) else None
 
 
+def _makes(pkg: ModelPackage) -> list[str]:
+    """The kinds of file the package makes: "image", "video", "audio"."""
+    kinds = {op.output.type for op in pkg.workflows().values() if op.output is not None}
+    return sorted(kinds | ({"image"} if "generate" in pkg.operations else set()))
+
+
 def _main(pkg: ModelPackage) -> list[dict]:
     """The kinds of file that make up the package's model, which a person may replace
     with a file of their own (a fine-tune, a merged checkpoint). LoRAs are not here:
@@ -115,6 +121,7 @@ def build_index(models_dir: Path) -> dict:
             "status": pkg.status,
             **({"works_on": pkg.works_on} if pkg.works_on else {}),
             "operations": sorted(pkg.operations),
+            "makes": _makes(pkg),
             "library": sorted(pkg.library),
             "controls": list(pkg.controls),
             "vocabulary": pkg.vocabulary,

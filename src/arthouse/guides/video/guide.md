@@ -4,10 +4,9 @@
 1. **Start from an image.** Use the image the user means: one made in this
    conversation, or one they bring with `import_image`. When there is none, make it
    first with the generate-image skill (with @Name for someone in the elements). Its
-   framing becomes the video's. The one
-   exception: a package whose guide lists `text_to_video` makes a clip from
-   the prompt alone; use it when the person asks for a video without a picture, or
-   when no image model is installed.
+   framing becomes the video's. No start image for one clip with elements that have
+   pictures, in a package that follows them; nor with `text_to_video` (the prompt
+   alone), when the person wants none or no image model is installed.
 2. **One prompt per clip.** Say what happens in the next few seconds: what moves,
    how, and what the camera does. Do not describe what the image already shows, unless
    it comes inside the clip and not at its start: then describe the scene too.

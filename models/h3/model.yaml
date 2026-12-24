@@ -105,7 +105,8 @@ params:
 
 library:
   # Another H3 fl2va build (the templates' int8, fp8, bf16) from Comfy-Org's folder.
-  # The ref2va builds are another model and do not fit these graphs.
+  # The ref2va builds are another model and do not fit these graphs: h3_ref runs them. A
+  # hybrid (fl2va with the reference part of ref2va in it) does both, by its authors.
   model:
     folder: diffusion_models
     param: model
@@ -115,7 +116,9 @@ library:
     forms:
       own: [fl2va, fl2v]
       other: [ref2va, ref2v]
-      help: It is made to follow reference pictures, which these workflows do not send.
+      both: [hybrid]
+      both_in: h3_ref
+      help: It is made to follow reference pictures, which these workflows do not send. The package `h3_ref` runs it.
   # A LoRA goes on after the turbo one, which stays on. The 57 H3 files looked at on
   # Civitai (23/12/2026) have 2 to 900 MB, but for some turbo ones of 2.4 GB, which
   # have no place beside the package's own. Measured (RTX 3070, 23/12/2026,

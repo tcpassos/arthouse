@@ -618,3 +618,38 @@ async def test_a_single_file_that_is_replaced_hands_over_its_place(pod):
     out = json.loads(await server.remove_file("checkpoint", aio, package="wan22", confirm=True))
     assert out["status"] == "deleted"
     assert all("Smooth" in new for new in removed.read(pod).values())
+
+
+# ----- one file for two packages ---------------------------------------------------------
+
+async def test_a_hybrid_in_use_offers_the_other_package(pod, monkeypatch):
+    put(pod, EROS)
+    out = await use(EROS)
+    assert out["status"] == "ok" and "other_form" not in out
+    assert 'package="h3_ref"' in out["also_runs_in"] and EROS in out["also_runs_in"]
+    there = json.loads(await server.use_file("model", EROS, package="h3_ref"))
+    assert there["in_use"] == EROS and there["params"]["speed_lora"] == 0
+    # chosen in both: nothing left to offer
+    assert "also_runs_in" not in there and "also_runs_in" not in await use(EROS)
+    # one file, two packages: it cannot be deleted while either uses it
+    await use()
+    assert (await delete(EROS))["status"] == "refused"
+
+
+async def test_a_file_whose_page_says_hybrid_is_not_of_the_other_form(pod, monkeypatch):
+    name = "dasiwa_ref2va_int8.safetensors"
+    put(pod, name)
+    monkeypatch.setattr(pages, "read", lambda *a, **k: {**PAGE, "version": "v4 Hybrid"})
+    monkeypatch.setattr(server, "_page_key", lambda *a: "civitai:77")
+    out = await use(name)
+    assert "other_form" not in out and "h3_ref" in out["also_runs_in"]
+
+
+async def test_a_model_page_that_lists_every_form_makes_no_file_a_hybrid(pod, monkeypatch):
+    name = "minimax_ref2va_int8.safetensors"
+    put(pod, name)
+    monkeypatch.setattr(pages, "read", lambda *a, **k: {
+        **PAGE, "model": "H3 FL2VA / REF2VA / Hybrid", "version": "ref2va int8"})
+    monkeypatch.setattr(server, "_page_key", lambda *a: "civitai:77")
+    out = await use(name)
+    assert "ref2va" in out["other_form"] and "also_runs_in" not in out

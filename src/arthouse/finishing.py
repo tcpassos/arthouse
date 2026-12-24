@@ -211,6 +211,7 @@ def _parents(gen: Generation) -> list[str]:
     for value in (gen.params or {}).values():
         values = value if isinstance(value, list) else [value]
         ids += [v for v in values if isinstance(v, str) and v]
+    ids += [r["from_generation"] for r in gen.references or [] if r.get("from_generation")]
     return ids
 
 

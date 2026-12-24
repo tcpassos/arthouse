@@ -204,7 +204,7 @@ def _splice(graph: dict, insert: Any, into: Any, items: list[dict[str, Any]]) ->
         readers += [(other, key) for other, node in graph.items() if other != node_id
                     for key, value in (node.get("inputs") or {}).items() if value == first]
     for item in items:
-        new_id = _fresh_id(graph)
+        new_id = fresh_id(graph)
         graph[new_id] = {
             "class_type": insert.class_type,
             "_meta": {"title": insert.class_type},
@@ -244,7 +244,7 @@ def _wire(graph: dict, into: Any) -> slots.Target:
     return node_id, into.input
 
 
-def _fresh_id(graph: dict) -> str:
+def fresh_id(graph: dict) -> str:
     numeric = [int(key) for key in graph if str(key).isdigit()]
     candidate = max(numeric, default=0) + 1
     while str(candidate) in graph:

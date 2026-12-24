@@ -1,0 +1,144 @@
+# MiniMax H3 from references: a clip with stereo sound made from the pictures of the
+# elements named in the prompt (@Name), with no start image.
+#
+# The graph is h3's text_to_video with the reference build of the model (ref2va) and
+# ComfyUI's own MiniMaxH3ReferenceToVideo node (v0.47 or newer). It ships without a
+# picture: each element's one is added to the graph for the run (`references`).
+#
+# It shares four of its five files with h3 (the text encoder, the two VAEs and the turbo
+# LoRA): beside h3 it adds 16.0 GB; alone it takes 37.0 GB.
+#
+# Licence: the one of h3 (see models/h3/model.yaml): read it before use. It does not
+# cover use, nor the videos made, in the European Union, the United Kingdom, South Korea
+# or the United States.
+#
+# Measured on an RTX 3070 8 GB with 32 GB of RAM (24/12/2026, 0.4 MP, one picture of
+# each element, no LLM beside it): 5 seconds in 2 min 13 s to 2 min 57 s, 10 seconds in 6
+# minutes. One person judged the clips without knowing how each was made: 6 of 6 right at
+# 5 seconds (one person, two people in a place, a photo of a person), and the only one of 10 seconds
+# wrong (a cardigan changed colour between two shots, with no mark at the cut).
+# Beside it, h3 from a start image: 2 of 2 with one person, 0 of 2 with two; h3 from the
+# text alone: 0 of 2. Not rendered: objects with a picture, speech, 1 MP, a hybrid file.
+name: h3_ref
+title: MiniMax H3 from references
+description: Video with stereo sound (speech, music, effects) made from the pictures of up to 3 characters, places and objects of the elements, with no start image, 5 to 10 seconds a call. Its licence excludes the EU, the UK, South Korea and the US.
+status: experimental
+
+base_models:
+  civitai: [MiniMax H3]
+  huggingface: [MiniMaxAI/MiniMax-H3, Comfy-Org/MiniMax-H3]
+
+requirements:
+  min_vram_gb: 8
+  ran_on:
+    - {vram_gb: 8, ram_gb: 32}
+  full_vram_gb: 24  # estimated from the size of the files, not measured
+  container_disk_gb: 20
+  volume_gb: 60
+  comfyforge_config: comfyforge.json
+
+# What the chat writes. The other fields of MiniMax's reference form (who is in which
+# picture, what is kept of each) are arthouse's: see `references` below.
+prompt_fields: [summary, detailed_description, overall_soundscape, non_diegetic_music]
+
+params:
+  model: {slot: "1.unet_name", default: minimax_h3_ref2va_pruned_w6a8.safetensors}
+  megapixels:
+    slot: {class_type: ResizeImageMaskNode, title: picture size, input: resize_type.megapixels}
+    default: 0.4
+    min: 0.2
+    max: 1.0
+    help: Size of the picture in millions of pixels. 1.0 is the model's own size, about 3 times slower than 0.4.
+  # h3's recipe: the same turbo LoRA and steps gave the clips above.
+  steps:
+    slot: "8.steps"
+    default: 8
+    min: 4
+    max: 40
+    cap: {max: 12, param: speed_lora, value: 0.0,
+          help: "More steps are for a checkpoint that is not distilled: set speed_lora to 0 too."}
+  sampler:
+    slot: "7.sampler_name"
+    default: res_multistep
+    allowed: [res_multistep, euler, euler_ancestral, lcm, er_sde]
+  speed_lora:
+    slot: "5.strength_model"
+    default: 1.0
+    min: 0
+    max: 1.5
+    bypass: {value: 0.0, input: model}
+    help: Strength of the turbo LoRA. 0 for a checkpoint that already has a turbo merged in.
+
+library:
+  model:
+    folder: diffusion_models
+    param: model
+    guide: files
+    max_mb: 70000
+    forms:
+      own: [ref2va, ref2v]
+      other: [fl2va, fl2v]
+      both: [hybrid]
+      both_in: h3
+      help: It is made to start from an image or a prompt, not to follow reference pictures. The package `h3` runs it.
+
+# The reference build at another size: h3's own times by size (264 s and 706 s for 10
+# seconds on an A40) are taken for it, not measured here.
+draft:
+  size_param: megapixels
+  larger: 1.0
+  larger_times: 3
+
+operations:
+  elements_to_video:
+    workflow: elements_to_video.json
+    description: >-
+      A clip with sound made from the pictures of the elements named in the prompt
+      (@Name), with no image to start from.
+    slots: {positive: "15.prompt", seed: "9.noise_seed"}
+    # MiniMax's reference form, as in the clips measured above. The model takes up to 9
+    # pictures; 3 is the most tried.
+    references:
+      loader: {class_type: LoadImage, input: image}
+      into: {class_type: MiniMaxH3ReferenceToVideo, input: "ref_images.ref_image_{i}"}
+      max: 3
+      name: "<Subject {n}>"
+      define: "<Subject {n}> is {look}, shown in <Picture {n}>."
+      keep:
+        character: "<Subject {n}> (appears in [Shot 1]): fully_preserved - the face, hair, distinguishing marks, clothes and drawing or photographic style are kept from every angle; the pose and the background of the reference picture are not copied."
+        place: "<Subject {n}> (appears in [Shot 1]): fully_preserved - the architecture, furniture, materials, colours and light are kept; the point of view changes with the camera."
+        object: "<Subject {n}> (appears in [Shot 1]): fully_preserved - the shape, parts, materials, colours and markings are kept from every angle; the background of the reference picture is not copied."
+      text:
+        - {before: "summary:", put: "subject_definitions:\n{define}\n\n"}
+        - {after: "summary:", put: "\n[reference generation] "}
+        - {before: "detailed_description:", put: "retention_analysis:\n{keep}\n\n"}
+      needs: ["[Shot 1]"]
+      reserved: ["<Subject", "<Picture", "[Shot 2]", "[reference generation]",
+                 "subject_definitions:", "retention_analysis:"]
+      # The clips measured had whole nouns ("a young adult woman with..."). A list of traits,
+      # which is how the elements are often kept, is not rendered yet.
+      listed: {character: "a character with {look}", place: "a place: {look}", object: "an object: {look}"}
+      words_before: "overall_soundscape:"
+    params:
+      aspect:
+        slot: "35.aspect_ratio"
+        default: "16:9 (Widescreen)"
+        allowed: ["16:9 (Widescreen)", "9:16 (Portrait Widescreen)", "1:1 (Square)",
+                  "4:3 (Standard)", "3:4 (Portrait Standard)", "3:2 (Photo)",
+                  "2:3 (Portrait Photo)", "21:9 (Ultrawide)"]
+        help: Proportions of the picture.
+      seconds:
+        slot: "13.value"
+        default: 5
+        min: 5
+        max: 10
+        help: Length of the clip. 5 is the length that kept everyone alike in tests.
+      # As in h3 (nodes 70 to 79): see models/h3/model.yaml. Not rendered here yet.
+      speech:
+        slot: "70.audio"
+        type: audio
+        help: "A ready line, for a voice that stays the same: read the topic voice."
+        wires: {"10.latent_image": "79.0", "18.audio": "75.0"}
+        within: {param: seconds, spare: 0.3}
+        quoted_in: ["<d>", "</d>"]
+    output: {node: "20", type: video}

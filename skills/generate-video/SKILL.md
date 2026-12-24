@@ -31,9 +31,9 @@ told from still frames.
   keeps the faces as drawn; any other by SeedVR2. Pass `look` only for an uploaded
   video, or when the user says the result looks wrong.
 
-Who is in the video and where comes from its first image (or, with `text_to_video`,
-from the prompt). Do not look for a LoRA of a
-character for the video model: it goes on the image model. A LoRA the user brings for
+Who is in the video and where comes from its first image (or the elements' pictures,
+or the prompt, as the workflow says). A LoRA of a
+character goes on the image model, never on the video one. A LoRA the user brings for
 the video model goes on it as the guide's "Other files for the model" says.
 
 ## Before the first clip
