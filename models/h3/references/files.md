@@ -10,6 +10,7 @@ LoRA: don't add another. If the page's strength looks overdone, lower it.
 needs `speed_lora` 0, with its page's steps and sampler. A ref2va file does not fit these
 workflows: it is for the package `h3_ref`. A "hybrid" is, by its authors, one file for both:
 `use_file` in each package. `10Eros_Max_8stepTurbo_v1.0_hybrid-int8_HQ.safetensors` (licences
-of MiniMax H3, LTX 2.3 and Krea 2: see its page) ran here from a start image, with `speed_lora` 0, `sampler` `lcm` and 8 steps: right
-with one person, 2 of 2; with two, 0 of 2, from a start image that already drew one of them
-wrong. Check the start image against their pictures first.
+of MiniMax H3, LTX 2.3 and Krea 2: see its page) ran here from a start image, with
+`speed_lora` 0, `sampler` `lcm` and 8 steps: right with one person, 2 of 2; with two, 0 of 2,
+from a start image that already drew one of them wrong. Check the start image against their
+pictures first.
