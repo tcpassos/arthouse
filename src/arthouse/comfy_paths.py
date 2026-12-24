@@ -11,11 +11,15 @@ them. Any doubt leaves things as they were: no folder, and nothing installed.
 
 The route is ComfyUI's internal one, which it says may change; a ComfyUI without it
 is simply not discovered.
+
+A folder the person configured is checked too (`reads`): one that has none of the files
+ComfyUI lists is another ComfyUI's, or a mount that is empty.
 """
 from __future__ import annotations
 
 import ipaddress
 import logging
+import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,6 +43,9 @@ KEEP_FOR = 300.0
 PROOF_KINDS = ("checkpoints", "loras", "diffusion_models", "vae", "text_encoders")
 #: How many listed files of a kind are looked for on disk.
 PROOF_SAMPLE = 5
+#: Kinds ComfyUI also reads from a second folder of an older name: a file there is
+#: installed too.
+FOLDER_ALIASES = {"diffusion_models": ("unet",), "text_encoders": ("clip",)}
 
 
 @dataclass(frozen=True)
@@ -56,6 +63,14 @@ class Found:
 
 #: url -> (when it was asked, what was found or None).
 _cache: dict[str, tuple[float, Found | None]] = {}
+#: (url, models folder) -> (when it was asked, what `reads` said).
+_checked: dict[tuple[str, Path], tuple[float, bool | None]] = {}
+
+
+def under(folder: Path, name: str) -> Path:
+    """Where the file `name`, as ComfyUI lists it, is under `folder`. A ComfyUI on Windows
+    writes subfolders with a backslash, also to an arthouse on Linux (in a container)."""
+    return folder / name.replace("\\", "/")
 
 
 def is_local(url: str) -> bool:
@@ -90,15 +105,89 @@ def discover(url: str, *, auth: str = "",
     return found
 
 
+def reads(url: str, models: Path, *, auth: str = "",
+          transport: httpx.BaseTransport | None = None) -> bool | None:
+    """Whether the ComfyUI at `url` reads the configured folder `models`: True when it
+    names that folder or lists a file that is there, False when it lists files and none
+    is. None when it does not say (it does not answer, or has no files yet).
+
+    Blocking, and slow for a wrong folder: call it off the event loop, and use
+    `last_said` elsewhere. Only a yes is remembered, so a corrected folder counts at
+    once; a ComfyUI that stopped answering does not change what it said before."""
+    url = url.rstrip("/")
+    now = time.monotonic()
+    known = _checked.get((url, models))
+    if known is not None and known[1] and now - known[0] < KEEP_FOR:
+        return True
+    try:
+        with _http(url, auth, transport) as http:
+            # Elsewhere the same path is another disk's (two containers may both use it).
+            said = (is_local(url) and _names(http, models)) or _lists_from(http, models)
+    except (httpx.HTTPError, ValueError, TypeError, OSError) as exc:
+        logger.info("ComfyUI at %s did not say whether it reads %s: %s", url, models, exc)
+        said = None
+    if said is None:
+        return known[1] if known is not None else None
+    if not said:
+        logger.warning("none of the files the ComfyUI at %s lists is in %s", url, models)
+    _checked[(url, models)] = (now, said)
+    return said
+
+
+def _names(http: httpx.Client, models: Path) -> bool:
+    """Whether ComfyUI names a kind's folder directly in `models` as one it searches, as
+    paths of this disk. A ComfyUI that has not the route, or runs elsewhere, does not."""
+    response = http.get("/internal/folder_paths")
+    try:
+        folders = _folders(response.json()) if response.status_code == 200 else {}
+    except (ValueError, TypeError):
+        return False
+    here = {models, models.resolve()}
+    return any(folder.parent in here or folder.parent.resolve() in here
+               for kind in PROOF_KINDS for folder in folders.get(kind, ()))
+
+
+def _lists_from(http: httpx.Client, models: Path) -> bool | None:
+    """Whether any file ComfyUI lists is in its kind's folder in `models`. The first
+    names are looked for one by one, which nearly always settles it; then each folder
+    is listed once, since the person's first files may be in another folder ComfyUI
+    also reads."""
+    listed: dict[str, set[str]] = {}
+    for kind in PROOF_KINDS:
+        names = _listed(http, kind)
+        places = [models / each for each in (kind, *FOLDER_ALIASES.get(kind, ()))]
+        if any(under(place, name).is_file() for name in names[:PROOF_SAMPLE] for place in places):
+            return True
+        for place in places if names else ():
+            listed[str(place)] = {name.replace("\\", "/") for name in names}
+    for place, wanted in listed.items():
+        for at, _, files in os.walk(place, followlinks=True):  # as ComfyUI does
+            inside = Path(at).relative_to(place)
+            if any((inside / file).as_posix() in wanted for file in files):
+                return True
+    return False if listed else None
+
+
+def last_said(url: str, models: Path) -> bool | None:
+    """What `reads` said when last asked, without asking."""
+    known = _checked.get((url.rstrip("/"), models))
+    return known[1] if known is not None else None
+
+
 def forget() -> None:
     _cache.clear()
+    _checked.clear()
+
+
+def _http(url: str, auth: str, transport: httpx.BaseTransport | None) -> httpx.Client:
+    # Never through a proxy when the address is this computer's: the header is ComfyUI's.
+    return httpx.Client(base_url=url, timeout=httpx.Timeout(TIMEOUT, connect=1.0),
+                        headers={"Authorization": auth} if auth else {}, transport=transport,
+                        trust_env=not is_local(url))
 
 
 def _ask(url: str, auth: str, transport: httpx.BaseTransport | None) -> Found | None:
-    headers = {"Authorization": auth} if auth else {}
-    # Never through a proxy: the address is this computer's, and the header ComfyUI's.
-    with httpx.Client(base_url=url, timeout=httpx.Timeout(TIMEOUT, connect=1.0),
-                      headers=headers, transport=transport, trust_env=False) as http:
+    with _http(url, auth, transport) as http:
         response = http.get("/internal/folder_paths")
         if response.status_code != 200:
             return None
@@ -188,17 +277,16 @@ def _proven(http: httpx.Client, folders: dict[str, tuple[Path, ...]]) -> bool:
         where = folders.get(kind)
         if not where:
             continue
-        response = http.get(f"/models/{quote(kind)}")
-        if response.status_code != 200:
-            continue
-        names = response.json()
-        if not isinstance(names, list):
-            continue
-        names = [n for n in names if isinstance(n, str) and n][:PROOF_SAMPLE]
-        if not names:
-            continue
-        listed_any = True
-        if any((folder / name).is_file() for name in names for folder in where):
+        names = _listed(http, kind)[:PROOF_SAMPLE]
+        listed_any = listed_any or bool(names)
+        if any(under(folder, name).is_file() for name in names for folder in where):
             return True
     return not listed_any and all(
         folder.is_dir() for kind in ("checkpoints", "loras") for folder in folders.get(kind, ())[:1])
+
+
+def _listed(http: httpx.Client, kind: str) -> list[str]:
+    """The files ComfyUI lists of a kind; none when it does not know the kind."""
+    response = http.get(f"/models/{quote(kind)}")
+    names = response.json() if response.status_code == 200 else None
+    return [n for n in names if isinstance(n, str) and n] if isinstance(names, list) else []

@@ -51,10 +51,11 @@ def _no_pages_from_the_internet(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _no_comfyui_folders(request, monkeypatch):
-    """No test asks a real ComfyUI on this computer where its folders are: none is found,
-    unless a test module sets `ASKS_COMFYUI_FOLDERS = True`."""
+    """No test asks a real ComfyUI on this computer about its folders: none is found, and a
+    configured one is not checked, unless a test module sets `ASKS_COMFYUI_FOLDERS = True`."""
     from arthouse import comfy_paths
 
     comfy_paths.forget()
     if not getattr(request.module, "ASKS_COMFYUI_FOLDERS", False):
         monkeypatch.setattr(comfy_paths, "discover", lambda *a, **k: None)
+        monkeypatch.setattr(comfy_paths, "reads", lambda *a, **k: None)

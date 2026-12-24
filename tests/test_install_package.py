@@ -199,6 +199,92 @@ async def test_a_link_that_is_not_a_plain_https_repository_is_refused(comfy, url
     assert json.loads(await server.install_node(url, confirm=True))["status"] == "refused"
 
 
+# --- ComfyUI's models folder without its custom_nodes (arthouse in a container) -----------
+
+KJ = "https://github.com/kijai/ComfyUI-KJNodes"
+
+
+@pytest.fixture
+def only_models(comfy, monkeypatch):
+    """`comfy` without its custom_nodes folder, and what its ComfyUI says it loaded."""
+    (comfy / "custom_nodes").rmdir()
+    info: dict[str, dict] = {}
+
+    async def object_info(client=None):
+        return info
+    monkeypatch.setattr(server, "_object_info", object_info)
+    return info
+
+
+async def test_the_files_go_in_and_the_missing_nodes_are_named(only_models, comfy, monkeypatch):
+    _host(monkeypatch, _safetensors(4096))
+    fake = _git(monkeypatch, FakeGit())
+    report = json.loads(await server.install_package("wan22"))
+    assert report["status"] == "not started" and report["models"]
+    assert report["custom_nodes"] == [] and "restart" not in report
+    assert [n["url"] for n in report["custom_nodes_to_add"]] == [KJ]
+    assert report["custom_nodes_to_add"][0]["ref"] and "themselves" in report["custom_nodes_note"]
+    report = json.loads(await server.install_package("wan22", confirm=True))
+    assert report["status"] == "running" and report["custom_nodes_to_add"]
+    job = _wait("package:wan22")
+    assert job.status == "done" and not fake.calls
+    # Only the node is left: said the same way, and no job starts.
+    monkeypatch.setattr(jobs, "_jobs", {})
+    report = json.loads(await server.install_package("wan22", confirm=True))
+    assert report["status"] == "custom nodes missing" and not jobs._jobs
+    assert [n["url"] for n in report["custom_nodes_to_add"]] == [KJ] and "restart" not in report
+
+
+async def test_nodes_are_named_when_only_an_optional_file_is_left(only_models, comfy, monkeypatch):
+    async def refused(*a, **kw):
+        return {"status": "no key"}
+    monkeypatch.setattr(server, "_ask_key", refused)
+
+    def size_of(url):
+        raise install.InstallError("the host refused it")
+    monkeypatch.setattr(install, "size_of", size_of)
+    for model in server._addons()["areas"]["models"]:
+        if not model.get("optional"):
+            path = comfy / "models" / model["category"] / model["url"].rsplit("/", 1)[-1]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x")
+    report = json.loads(await server.install_package("areas", confirm=True))
+    assert report["skipped"] and len(report["custom_nodes_to_add"]) == 2
+
+
+async def test_nodes_are_not_called_missing_when_comfyui_is_down(only_models, monkeypatch):
+    async def down(client=None):
+        raise server.ComfyError("down")
+    monkeypatch.setattr(server, "_object_info", down)
+    _host(monkeypatch, _safetensors(4096))
+    note = json.loads(await server.install_package("wan22"))["custom_nodes_note"]
+    assert "did not answer" in note and "missing" not in note
+
+
+async def test_install_node_says_why_it_cannot(only_models):
+    report = json.loads(await server.install_node(KJ, confirm=True))
+    assert report["status"] == "refused" and "custom_nodes" in report["custom_nodes"][0]["cannot"]
+
+
+@pytest.mark.parametrize("loaded", ["by its node types", "by its folder"])
+async def test_a_node_comfyui_loaded_is_not_missing(only_models, comfy, monkeypatch, loaded):
+    _host(monkeypatch, _safetensors(4096))
+    if loaded == "by its folder":  # the registry writes it in lower case
+        only_models["SetNode"] = {"python_module": "custom_nodes.comfyui-kjnodes"}
+    else:
+        only_models.update({name: {} for name in server.packages()["wan22"].custom_nodes[KJ]})
+    report = json.loads(await server.install_package("wan22"))
+    assert report["status"] == "not started" and "custom_nodes_to_add" not in report
+
+
+async def test_a_comfyui_that_does_not_answer_has_no_known_nodes(only_models, monkeypatch):
+    async def down(client=None):
+        raise server.ComfyError("down")
+    monkeypatch.setattr(server, "_object_info", down)
+    lacking = await server._missing_nodes({"nodes": [{"url": KJ}]})
+    assert [n["url"] for n in lacking] == [KJ] and "did not answer" in lacking[0]["unsure"]
+
+
 async def test_a_ref_or_subdir_that_could_be_an_option_is_refused(comfy, monkeypatch):
     fake = _git(monkeypatch, FakeGit())
     for extra in ({"ref": "--upload-pack=x"}, {"subdir": "../.."}):
@@ -218,8 +304,9 @@ async def test_without_a_shared_disk_the_tools_say_why(monkeypatch, tmp_path):
     monkeypatch.setenv("ARTHOUSE_COMFYUI_URL", "https://pod.example")
     monkeypatch.setattr(server, "_settings", None)
     answer = await server.install_package("video")
-    assert "another machine" in answer and "Do not download" in answer
-    assert "ARTHOUSE_COMFYUI_MODELS_DIR" not in answer
+    # An address does not say which: a cloud pod, or this computer seen from a container.
+    assert "If that ComfyUI is on another machine" in answer and "Do not download" in answer
+    assert "in a container" in answer and "ARTHOUSE_COMFYUI_MODELS_DIR" in answer
 
 
 def test_the_python_that_runs_comfyui_is_read_from_its_process(tmp_path):

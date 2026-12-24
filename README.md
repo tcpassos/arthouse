@@ -292,7 +292,7 @@ fill the image gaps.
 | `list_library` | List the files ComfyUI can load for one library kind (models, LoRAs) |
 | `list_generations` | List earlier renders, newest first, to find one by id |
 | `install_file` | Download a `.safetensors` file by link (huggingface.co, civitai.com, civitai.red) into ComfyUI's folder for a library kind. A model file must have the default model's weight layout, or it is refused. A Civitai version with several files is answered with the list, saying which suit. A large file goes on in the background, and `use` switches to it once it is there. Only when arthouse shares ComfyUI's disk (`ARTHOUSE_COMFYUI_MODELS_DIR`) |
-| `install_package` | Install a package ComfyUI lacks: the model files and custom nodes of the package's own list. Describes first (size, room on the disk, each repository) and runs in the background once called with `confirm`; `check_environment` shows it under `installing`. Same shared disk as `install_file` |
+| `install_package` | Install a package ComfyUI lacks: the model files and custom nodes of the package's own list. Describes first (size, room on the disk, each repository) and runs in the background once called with `confirm`; `check_environment` shows it under `installing`. Same shared disk as `install_file`. Where arthouse has the models folder but not `custom_nodes`, it installs the files and names the custom nodes ComfyUI lacks |
 | `install_node` | Install a custom node from its repository (https, with an optional `ref` and `subdir`) in the `custom_nodes` folder beside ComfyUI's `models`, with its requirements, and restart ComfyUI when it is idle. Describes first, runs with `confirm`. Never replaces a node |
 | `use_file` | Make an installed file (such as another version of the image model) the one every later render uses; with no name, back to the package default. Stored in the data directory (or `ARTHOUSE_MODEL_STATE_DIR`) |
 | `remove_file` | Delete a model file from ComfyUI's disk, such as a package's own model after another took its place. Describes first (size, where it can be had again, who uses it), deletes with `confirm`. Never a file in use, nor one a package needs. Where the machine is set up from a config.json, the file is noted in `.replaced.json` in the models folder, and the comfyui-cloud image does not download it again while its replacement is there. Same shared disk as `install_file` |
@@ -326,7 +326,7 @@ All through environment variables.
 | `ARTHOUSE_IMPORT_DIRS` | empty | More folders `import_image(path=...)` may read pictures from, separated by `:` (`;` on Windows). Over stdio only |
 | `ARTHOUSE_PUBLIC_URL` | empty | Address the HTTP server is reached at from outside. When set, results carry a signed `image_url`. Requests that name it (`Host`, `Origin`) pass the MCP SDK's DNS rebinding check when arthouse is bound to loopback behind a proxy |
 | `ARTHOUSE_SIGNING_KEY` | empty | Secret the image URLs are signed with. Unset, the token signs them. Set it to the old token to change the token without breaking the links already handed out |
-| `ARTHOUSE_COMFYUI_MODELS_DIR` | empty | ComfyUI's `models` folder, when arthouse runs on the same disk (e.g. `/workspace/models`). Turns on `install_file`, `install_package` and `install_node`, and lets arthouse identify the files there on Civitai by their hash. Unset, and with ComfyUI at a local address, arthouse asks that ComfyUI where its folders are (`/internal/folder_paths`) and uses them when the files it lists are on this disk; otherwise installing is not available |
+| `ARTHOUSE_COMFYUI_MODELS_DIR` | empty | ComfyUI's `models` folder, when arthouse runs on the same disk (e.g. `/workspace/models`). Turns on `install_file`, `install_package` and `install_node`, and lets arthouse identify the files there on Civitai by their hash. Unset, and with ComfyUI at a local address, arthouse asks that ComfyUI where its folders are (`/internal/folder_paths`) and uses them when the files it lists are on this disk; otherwise installing is not available. When set, it is checked against the files ComfyUI lists: a folder that has none of them is not used, and `check_environment` says so |
 | `ARTHOUSE_PAGES` | empty | `on` or `off` forces arthouse's pages (comparison, gallery, player, canvas, scene editor) for every client of this process; `on` also trusts that they appear, so results leave out the way in words. Empty: pages when the client says it shows them (MCP Apps); until a page of that kind has run on the connection, each result also says what to do in words if no page appears |
 | `ARTHOUSE_COMFYUI_OUTPUT_DIR` | empty | ComfyUI's `output` folder, when arthouse runs on the same disk (e.g. `/workspace/output`). The image ComfyUI saved there gets the same Civitai metadata as arthouse's copy, and so does a video. Unset, and with ComfyUI at a local address, arthouse uses the folder ComfyUI's command line names, or `output` beside its `models`. Either way a file there is only rewritten when it is the same file arthouse received |
 | `ARTHOUSE_SCRATCH_DIR` | empty | A folder on a local disk for downloads into an object store (a Runpod Global volume): each file is put together there and copied over in one pass, so it needs room for the largest file. Unset, a download is written beside its destination. The chat image sets it when its models are on a Global volume |
@@ -414,6 +414,24 @@ ComfyUI's own port need not be exposed at all. The alternative to a token is bin
 A client on another machine has no `skills/` folder to read, so each skill is also an MCP
 resource with the same text, `skill://<name>/SKILL.md` (for example
 `skill://generate-image/SKILL.md`).
+
+The repository's `Dockerfile` builds an image that serves over HTTP, for a ComfyUI that
+runs outside the container. On the same computer:
+
+```bash
+docker build -t arthouse .
+docker run -d --name arthouse -p 127.0.0.1:8765:8765 -v arthouse-data:/data \
+  --add-host host.docker.internal:host-gateway \
+  -e ARTHOUSE_HTTP_TOKEN -e ARTHOUSE_PUBLIC_URL=http://localhost:8765 \
+  -e ARTHOUSE_COMFYUI_URL=http://host.docker.internal:8188 \
+  -v /path/to/ComfyUI/models:/comfyui/models -e ARTHOUSE_COMFYUI_MODELS_DIR=/comfyui/models \
+  arthouse
+```
+
+The last volume and variable are optional: without them arthouse renders, and does not
+install models or read their files. Custom nodes are added in ComfyUI itself. On Linux,
+ComfyUI has to listen on an address the container reaches (`--listen`), and the
+container's user (id 1000) needs to write in the models folder.
 
 Behind a plain-HTTP port the token travels in clear; put the endpoint behind HTTPS
 (the Runpod proxy URL is HTTPS) or a tunnel.
