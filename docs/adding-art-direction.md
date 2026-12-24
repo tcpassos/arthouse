@@ -15,7 +15,7 @@ model gets every direction.
 
 ```markdown
 ---
-when: A mood or drama, a flat or dull picture
+when: A mood the picture should carry, quiet or strong (tender, sad, tense), more drama, a flat or dull picture
 sheet: [Light]
 status: experimental
 ---
