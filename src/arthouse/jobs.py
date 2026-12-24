@@ -31,6 +31,8 @@ class Job:
     finished: float | None = None
     #: What to do when it ends, which a later call may still change.
     then: dict[str, Any] = field(default_factory=dict)
+    #: Reported for as long as arthouse runs, not only for `KEEP`: nobody waited for it.
+    keep: bool = False
 
     def step(self, doing: str) -> None:
         self.doing = doing
@@ -89,9 +91,10 @@ def running(prefix: str, but: str | None = None) -> bool:
 
 
 def reports() -> list[dict[str, Any]]:
-    """Every running job, and those that ended within `KEEP`."""
+    """Every running job, and those that ended within `KEEP` or are kept."""
     now = time.time()
     with _lock:
-        for key in [k for k, j in _jobs.items() if j.finished and now - j.finished > KEEP]:
+        for key in [k for k, j in _jobs.items() if j.finished and not j.keep
+                    and now - j.finished > KEEP]:
             del _jobs[key]
         return [job.report() for job in _jobs.values()]

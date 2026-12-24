@@ -254,8 +254,19 @@ def _fresh_id(graph: dict) -> str:
 
 def file_installed(files: list[str], wanted: str) -> bool:
     """True when `wanted` is one of `files`, ignoring case and slash direction."""
-    target = wanted.replace("\\", "/").casefold()
-    return any(name.replace("\\", "/").casefold() == target for name in files)
+    return listed_as(files, wanted) is not None
+
+
+def same_file(one: str, other: str) -> bool:
+    """Whether two names are of one file, ignoring case and slash direction."""
+    return one.replace("\\", "/").casefold() == other.replace("\\", "/").casefold()
+
+
+def listed_as(files: list[str], wanted: str) -> str | None:
+    """`wanted` as ComfyUI spells it in `files`, which is how a workflow has to name it (a
+    ComfyUI on Windows lists `sub\\x.safetensors`). None when it is not one of them."""
+    return next((name for name in files if name == wanted), None) or next(
+        (name for name in files if same_file(name, wanted)), None)
 
 
 def narrow(files: list[str], query: str | None, limit: int) -> tuple[list[str], int]:
