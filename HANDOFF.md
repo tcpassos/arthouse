@@ -47,14 +47,15 @@ a fonte das regras de pose e de roupa.
 | mcp-danbooru (até a 0.1.0, mcp-danbooru-characters) | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru | `main`, fixado pela tag `v0.3.0`; `master` congelada na 0.1.0 para as imagens até a 0.18.1; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
 | comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge (privado) | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.24.0`) |
-| comfyui-docker | `C:\dev\comfyui-docker` | github.com/tcpassos/comfyui-docker | `master`; a imagem base e, em `chat/`, a imagem do chat, e em `chat/lite/`, só o chat para o PC (`arthouse-chat`) |
+| comfyui-docker | `C:\dev\comfyui-docker` | github.com/tcpassos/comfyui-docker | `master`; a imagem base do ComfyUI na nuvem. Até a 0.24.0, a pasta `chat/` tinha as imagens do chat |
+| arthouse-chat | `C:\dev\arthouse-chat` | github.com/tcpassos/arthouse-chat (público, MIT) | `main`; a imagem do chat no pod (`comfyui-cloud-chat`, sobre uma versão fixa da base) e, em `lite/`, só o chat para o PC (`arthouse-chat`). O site lê `presets/` direto da `main` |
 | comfyforge-plugin | — | github.com/tcpassos/comfyforge-plugin (público) | plugin de agente que sobe um pod com os pacotes escolhidos de `models/index.json`; `DEFAULT_REF` em `catalog.mjs` |
 | mcp-canvas | `C:\dev\mcp-canvas` | github.com/tcpassos/mcp-canvas | a página de pintar e desenhar no chat; o arthouse a fixa por commit no `pyproject.toml` |
 | mcp-media | `C:\dev\mcp-media` | github.com/tcpassos/mcp-media | `main`; o player de vídeo (`play_video`), a comparação (`compare_images`) e a galeria (`show_images`) no chat; o arthouse o fixa por commit no `pyproject.toml` |
 
 Ao subir a versão do arthouse, propagar à mão: a tag da imagem do chat no Docker Hub
-(construir ou re-etiquetar; o `chat/Dockerfile` não fixa versão do arthouse),
-`chat/README.md` e `chat/TEMPLATE_README.md` do `comfyui-docker`, `ARTHOUSE_REF` no
+(construir ou re-etiquetar), `ARTHOUSE_REF` e `DANBOORU_REF` nos dois Dockerfiles,
+`README.md` e `TEMPLATE_README.md` do `arthouse-chat`, `ARTHOUSE_REF` no
 comfyforge, a `DEFAULT_REF` do `catalog.mjs` do comfyforge-plugin (quando os pacotes
 mudaram) e o template do chat no Runpod.
 
@@ -182,7 +183,7 @@ As imagens geradas pelo plugin instalado ficam em
   `LLM_*` e `MMPROJ_*`: o LLM vem do bloco `chat` do config, ou do padrão da imagem
   (Qwen4-35B-A3B de 3 bits, `LLM_PARALLEL` 2, `LLM_CTX` 98304). Também sem
   `COMFYUI_TOKEN` nem senha no env. O texto do template está em
-  `chat/TEMPLATE_README.md` do `comfyui-docker`; o template inteiro pode ser regravado
+  `TEMPLATE_README.md` do `arthouse-chat`; o template inteiro pode ser regravado
   pela API GraphQL do Runpod (`saveTemplate`).
 - **Pod criado para uso do dono**: os templates públicos não trazem chaves, então copiar
   só as variáveis deles deixa o pod sem acesso à conta do Civitai e do Hugging Face.

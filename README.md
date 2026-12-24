@@ -15,7 +15,7 @@ on a cloud GPU.
 ## Examples
 
 Every picture and clip here was rendered with arthouse and its packages, on the
-[chat image](https://github.com/tcpassos/comfyui-docker/tree/master/chat). The screenshots
+[chat image](https://github.com/tcpassos/arthouse-chat). The screenshots
 under "In the chat" are the pages the chat opens, in English.
 
 **Images**
@@ -156,14 +156,14 @@ Any ComfyUI arthouse can reach will do: one on your own computer, or one on a re
 machine. For a cloud GPU these are ready to use, and none is required:
 [`tcpassos/comfyui-cloud`](https://github.com/tcpassos/comfyui-docker) is ComfyUI for a
 pod that installs a list of models and custom nodes on boot, and its
-chat image, [`tcpassos/comfyui-cloud-chat`](https://github.com/tcpassos/comfyui-docker/tree/master/chat), adds Open WebUI,
+chat image, [`tcpassos/comfyui-cloud-chat`](https://github.com/tcpassos/arthouse-chat), adds Open WebUI,
 a local LLM and arthouse. [comfyforge.app](https://comfyforge.app) builds that list,
 and can start from the packages in `models/index.json`. The
 [comfyforge plugin](https://github.com/tcpassos/comfyforge-plugin) lets an agent bring
 up such a pod and hand its address to arthouse. The chat image with `CHAT=off` is also
 ComfyUI and arthouse ready on a pod, without the chat: your own MCP client reaches its
 `/mcp` with a token (see [Serving over HTTP](#serving-over-http)). For the same chat on
-your own computer, [`tcpassos/arthouse-chat`](https://github.com/tcpassos/comfyui-docker/tree/master/chat/lite)
+your own computer, [`tcpassos/arthouse-chat`](https://github.com/tcpassos/arthouse-chat/tree/main/lite)
 is a light image that talks to such a pod and to an LLM you choose.
 
 ## Supported models
@@ -374,7 +374,7 @@ again.
 
 In the chat image on Runpod, the models can go on a Global volume and the data on a
 small Network volume (see
-[the chat image](https://github.com/tcpassos/comfyui-docker/tree/master/chat)). Downloads land on the
+[the chat image](https://github.com/tcpassos/arthouse-chat)). Downloads land on the
 pod's container disk before they are copied to the Global volume, and the image keeps a
 copy of the models on that disk, because ComfyUI reads weights from a Global volume
 several times slower. Give such a pod a container disk of its models plus the largest
@@ -657,7 +657,7 @@ tool it has not used, or leave `HF_TOKEN` unset.
 
 Each skill folder also has an `integration.json` (the tools the skill needs, the token
 variable, starter prompts). The chat image
-([comfyui-cloud-chat](https://github.com/tcpassos/comfyui-docker/tree/master/chat))
+([comfyui-cloud-chat](https://github.com/tcpassos/arthouse-chat))
 reads it to register the same server limited to those tools, and runs the Civitai one
 inside the pod.
 
