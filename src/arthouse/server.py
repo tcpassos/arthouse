@@ -53,6 +53,7 @@ from arthouse import (
     jobs,
     modelpkg,
     pages,
+    poses,
     profiles,
     removed,
     roles,
@@ -733,6 +734,8 @@ def _report(gen: Generation, *, with_inputs: bool = False, compare: bool = False
             summary["area"] = gen.area
     if gen.control:
         summary["control"] = gen.control
+    if gen.pose:
+        summary["pose"] = gen.pose
     if gen.notes:
         summary["notes"] = gen.notes
     if gen.sides:
@@ -755,7 +758,10 @@ def _report(gen: Generation, *, with_inputs: bool = False, compare: bool = False
         summary["error"] = gen.error
     else:
         url = _image_url(gen.images[0])
-        if gen.operation == IMPORT:
+        if gen.operation == gen_mod.POSE:
+            summary["operation"] = gen.operation
+            summary.update(pose_server.about(gen))
+        elif gen.operation == IMPORT:
             summary["next"] = _IMPORT_NEXT if gen.model else _IMPORT_VIDEO_NEXT
         elif gen.operation == BOARD:
             summary["next"] = _BOARD_NEXT + (" " + _SHOW_NEXT if show and not url else "")
@@ -1510,20 +1516,21 @@ async def render_prompt(prompt: str, negative_prompt: str | None = None,
         client = _client()
         follow: dict[str, Any] = {}
         asked = control_mod.parse_all(control, pkg.controls)
-        if asked:
-            size, follow = await _follow_all(client, pkg, asked, size)
-        if elements:
-            follow["record"] = {**follow.get("record", {}), "elements": elements}
-        if brought is not None:
-            follow["record"] = {**follow.get("record", {}), "brought": brought}
-        if count > 1:
-            return await _render_versions(client, pkg, count, prompt=prompt,
-                                          negative_prompt=negative_prompt, seed=seed,
-                                          size=size, params=merged or None, scene=scene,
-                                          more_notes=notes or [], **follow)
-        gen = await _start(client, pkg, cfg.generations_dir, prompt=prompt,
-                                  negative_prompt=negative_prompt, seed=seed, size=size,
-                                  params=merged or None, scene=scene, **follow)
+        with poses.held(item["generation_id"] for item in asked):
+            if asked:
+                size, follow = await _follow_all(client, pkg, asked, size)
+            if elements:
+                follow["record"] = {**follow.get("record", {}), "elements": elements}
+            if brought is not None:
+                follow["record"] = {**follow.get("record", {}), "brought": brought}
+            if count > 1:
+                return await _render_versions(client, pkg, count, prompt=prompt,
+                                              negative_prompt=negative_prompt, seed=seed,
+                                              size=size, params=merged or None, scene=scene,
+                                              more_notes=notes or [], **follow)
+            gen = await _start(client, pkg, cfg.generations_dir, prompt=prompt,
+                                      negative_prompt=negative_prompt, seed=seed, size=size,
+                                      params=merged or None, scene=scene, **follow)
         gen.notes = [*(gen.notes or []), *(notes or []),
                      *_trigger_notes(pkg, gen.params, prompt)]
         if gen.notes:
@@ -1545,6 +1552,9 @@ async def _start(client: ComfyClient, pkg: ModelPackage, generations_dir: Path,
     if notes:
         gen.notes = [*(gen.notes or []), *notes]
         gen_mod.save_generation(generations_dir, gen)
+    controls = gen.control if isinstance(gen.control, list) else [gen.control or {}]
+    for pose_id in {gen.pose, *(item.get("generation_id") for item in controls)} - {None}:
+        poses.used(settings().data_dir, pose_id, gen.id)
     return gen
 
 
@@ -1647,12 +1657,14 @@ async def _follow(client: ComfyClient, pkg: ModelPackage, asked: dict[str, Any],
     source = _done_generation(asked["generation_id"])
     if source.operation == BOARD:
         raise RenderInputError(_BOARD_REFUSED)
-    drawing = source.operation == SKETCH
-    asked = control_mod.settle(asked, pkg.controls, drawing=drawing)
+    drawing, pose = source.operation == SKETCH, source.operation == gen_mod.POSE
+    asked = control_mod.settle(asked, pkg.controls, drawing=drawing, pose=pose)
     spec = pkg.controls[asked["kind"]]
+    if pose:
+        pose_server.check_people(source, spec.people)
     sizes = pkg.operation(gen_mod.OPERATION).sizes
     size = _follow_size(pkg, source, size)
-    for folder, file in spec.files():
+    for folder, file in spec.files(ready=drawing or pose):
         if not library.file_installed(await client.model_files(folder), file):
             raise RenderInputError(
                 f"control '{asked['kind']}' needs the file {file} in ComfyUI's {folder} "
@@ -1660,7 +1672,8 @@ async def _follow(client: ComfyClient, pkg: ModelPackage, asked: dict[str, Any],
     other = None
     if control_mod.second(spec):
         other = _done_generation(asked["second_generation_id"])
-        refused = {SKETCH: "a drawing", BOARD: "a board", modelpkg.CUTOUT: "a cut-out"}
+        refused = {SKETCH: "a drawing", BOARD: "a board", modelpkg.CUTOUT: "a cut-out",
+                   gen_mod.POSE: "a pose"}
         if other.operation in refused:
             raise RenderInputError(f"control '{asked['kind']}': the second image is "
                                    f"{refused[other.operation]}; pass a picture of who goes "
@@ -1670,7 +1683,9 @@ async def _follow(client: ComfyClient, pkg: ModelPackage, asked: dict[str, Any],
         data = await asyncio.to_thread(control_mod.drawn, source.images[0], sizes[size],
                                        spec.thin_drawing)
     else:
-        data = await asyncio.to_thread(control_mod.fitted, source.images[0], sizes[size])
+        followed = str(poses.guide_path(settings().images_dir, source.id, spec.guide)) \
+            if pose else source.images[0]
+        data = await asyncio.to_thread(control_mod.fitted, followed, sizes[size])
     name = await client.upload_image(f"arthouse-{source.id}-{secrets.token_hex(3)}.png", data)
     second_name = None
     if other is not None:
@@ -1679,21 +1694,28 @@ async def _follow(client: ComfyClient, pkg: ModelPackage, asked: dict[str, Any],
             await asyncio.to_thread(control_mod.whole, other.images[0], sizes[size]))
     operation = pkg.operation(gen_mod.OPERATION)
     return size, {"edit": lambda graph: control_mod.apply(graph, spec, name, asked["strength"],
-                                                          drawing=drawing, operation=operation,
+                                                          ready=drawing or pose,
+                                                          operation=operation,
                                                           second_name=second_name),
                   "record": {"control": asked}}
 
 
 def _follow_size(pkg: ModelPackage, source: Generation, size: str | None) -> str:
     """The size a render that follows `source` is made at: `size` when given (checked),
-    else the followed image's own size when this model has it, else the nearest shape."""
+    else the followed image's own size when this model has it, else the nearest shape. A
+    pose is never cropped to another shape: the user framed it."""
     sizes = pkg.operation(gen_mod.OPERATION).sizes
     if size is None:
         ratio = source.width / source.height
-        return source.size if sizes.get(source.size) == (source.width, source.height) else min(
+        size = source.size if sizes.get(source.size) == (source.width, source.height) else min(
             sizes, key=lambda name: abs(sizes[name][0] / sizes[name][1] - ratio))
     if size not in sizes:
         raise RenderInputError(f"unknown size '{size}'. Allowed: {', '.join(sizes)}")
+    if source.operation == gen_mod.POSE and not pose_server.same_shape(source, sizes[size]):
+        raise RenderInputError(
+            f"the pose was made for a picture of {source.width}x{source.height}, and '{size}' "
+            f"has another shape: call edit_pose(generation_id=\"{source.id}\", "
+            f"size=\"{size}\", package=\"{pkg.name}\") for the user to frame it again")
     return size
 
 
@@ -1706,7 +1728,8 @@ def given_controls(pkg: ModelPackage, asked: list[dict[str, Any]],
     for item in asked:
         source = _done_generation(item["generation_id"])
         kinds.append(control_mod.settle(item, pkg.controls,
-                                        drawing=source.operation == SKETCH)["kind"])
+                                        drawing=source.operation == SKETCH,
+                                        pose=source.operation == gen_mod.POSE)["kind"])
         size = _follow_size(pkg, source, size)
     sizes = pkg.operation(gen_mod.OPERATION).sizes
     if size is None:
@@ -1798,7 +1821,8 @@ def _recent_media(kind: str) -> list[str]:
     for row in page:
         gen = gen_mod.load_generation(cfg.generations_dir, row["generation_id"])
         if (gen and gen.status == "done" and gen.images and workflow_mod.kind_of(gen) == kind
-                and gen.operation not in INTERNAL_OPERATIONS):
+                and gen.operation not in INTERNAL_OPERATIONS
+                and gen.operation != gen_mod.POSE):
             found.append(gen.id)
     return found
 
@@ -2322,6 +2346,7 @@ async def check_environment(wait_seconds: int = 0, package: str | None = None) -
                 return json.dumps(report, ensure_ascii=False, indent=2)
             await asyncio.sleep(5)
     report["areas"] = _area_report(info)
+    report["poses"] = pose_server.report(info)
     names = await available()
     if target is None and names is not None and len(names) == 1:
         target = known[names[0]]
@@ -2435,6 +2460,11 @@ async def _package_report(pkg: ModelPackage, installed: set[str] | None) -> dict
         absent = sorted({node["class_type"] for node in told.nodes.values()} - installed)
         if absent:
             detail.setdefault("edits_unavailable", {})[modelpkg.INSTRUCT] = absent
+        absent = sorted({node["class_type"] for node in told.pose.nodes.values()}
+                        - installed) if told.pose is not None else []
+        if absent:
+            detail.setdefault("edits_unavailable", {})[
+                f"{modelpkg.INSTRUCT} with a pose"] = absent
     if pkg.cutout():
         absent = sorted(set(edit_mod.CUTOUT_NODES) - installed)
         if absent:
@@ -2648,6 +2678,8 @@ async def _weight_report(pkg: ModelPackage) -> tuple[list[dict[str, Any]], str |
     pieces = {f"control:{kind}": control for kind, control in pkg.controls.items()}
     if pkg.instruct():
         pieces[f"edit:{modelpkg.INSTRUCT}"] = pkg.instruct()
+        if pkg.instruct().pose is not None:
+            pieces[f"edit:{modelpkg.INSTRUCT} with a pose"] = pkg.instruct().pose
     if pkg.cutout():
         pieces[f"edit:{modelpkg.CUTOUT}"] = pkg.cutout()
     if "upscale" in pkg.edits() and pkg.edit("upscale").upscaler:
@@ -2755,6 +2787,8 @@ def _edit_lines(pkg: ModelPackage, finds: dict[str, str] | None = None) -> list[
             f"- `{modelpkg.INSTRUCT}`: change it as a written `instruction` says (\"Change the "
             "car's paint to matte blue.\") and keep the rest, with no area marked. No "
             f"`strength`. Images up to {told.max_pixels / 1e6:.1f} megapixels.")
+        if told.pose is not None:
+            lines.append(_POSE_CHANGE)
     if cut:
         lines.append(
             f"- `{modelpkg.CUTOUT}`: cut the subject out of its background. The result is "
@@ -2779,6 +2813,13 @@ def _import_lines(pkg: ModelPackage) -> list[str]:
             "like any other. It has no prompt: when you `edit` it, pass a full `prompt`",
             "describing it as it should be, from what you see."]
 
+
+_POSE_CHANGE = (
+    "  To change the pose of the one person in it, call `edit_pose` with the picture: the user "
+    "poses a mannequin that starts as that person. Then `instruct` again, with the `pose_id` as "
+    "`pose` and one sentence saying the new pose as you see it (\"She kneels on her left "
+    "knee, right arm raised.\"). Very detailed clothes can change a little: say so when "
+    "it happens.")
 
 _CONTROL_HELP = {
     "lines": "keeps the outlines of the earlier image: same pose and composition, "
@@ -2835,6 +2876,14 @@ def _control_lines(pkg: ModelPackage) -> list[str]:
                   "and pass the `sketch_id` it returned as that `generation_id`, with no `kind`.",
                   "A drawing has its own default strength; pass `strength` only when the user",
                   "asks."]
+    posed = {kind: control for kind, control in pkg.controls.items() if control.guide}
+    if posed:
+        kind, control = next(iter(posed.items()))
+        lines += [("For an exact pose, the user can make it on a mannequin: call `edit_pose`, wait "
+                   "for them to save it, and pass the `pose_id` it returned as that "
+                   f"`generation_id`, with no `kind` (`{kind}` follows it)"
+                   + (", for up to two people." if control.people > 1 else ", for one person.")
+                   + " Say in the prompt what they do as well.")]
     return lines
 
 
@@ -5868,7 +5917,7 @@ def player_page() -> str:
 #: so the canvas, which also reads its text, works there and the media pages do not).
 #: The media pages ask arthouse for nothing (all they show comes in the tool result),
 #: so they never count as seen: their results always keep the way in words.
-MEDIA, CANVAS, TIMELINE, ELEMENTS = "media", "canvas", "timeline", "elements"
+MEDIA, CANVAS, TIMELINE, ELEMENTS, POSES = "media", "canvas", "timeline", "elements", "poses"
 
 #: Where each kind of page ran: it asked arthouse for something of its own (an app-only
 #: tool, or data only that page reads, never its HTML). A chat program that says it
@@ -6673,6 +6722,8 @@ def make_board(generation_ids: list[str], labels: list[str] | None = None,
             return _error_result(str(exc))
         if gen.operation == SKETCH:
             return _error_result(f"generation '{gen.id}' is a drawing, not a finished image")
+        if gen.operation == gen_mod.POSE:
+            return _error_result(f"generation '{gen.id}' is a pose, not a finished image")
         if gen.operation == BOARD:
             return _error_result(f"generation '{gen.id}' is a board: use the images it was made from")
         gens.append(gen)
@@ -6748,9 +6799,16 @@ def _done_generation(generation_id: str, *, editable: bool = False) -> Generatio
                 "the Done button)"
                 if generation_id in _open_sketches else
                 ": the picture has not arrived yet. Ask the user to choose it on the page"
-                if generation_id in _open_imports else ""))
+                if generation_id in _open_imports else
+                ": the pose has not been saved yet. Ask the user to finish it on the page and "
+                "save it there"
+                if poses.load(settings().data_dir, generation_id) is not None else ""))
     if editable and gen.operation == SKETCH:
         raise canvas.MaskError("this is a drawing: follow it with `render` and `control`")
+    if editable and gen.operation == gen_mod.POSE:
+        raise canvas.MaskError("this is a pose, not a picture: pass it as `pose` to `edit` with "
+                               "the picture whose person takes it, or follow it with `render` "
+                               "and `control`")
     if editable and gen.operation == BOARD:
         raise canvas.MaskError(_BOARD_REFUSED)
     if editable and gen.operation == modelpkg.CUTOUT:
@@ -6879,8 +6937,8 @@ _open_sketches: dict[str, tuple[str, str]] = {}
                 "ui/resourceUri": canvas.RESOURCE_URI}, structured_output=False)
 async def sketch(size: str | None = None, package: str | None = None,
                  ctx: Context | None = None) -> CallToolResult:
-    """Let the user draw what the next image should follow: a pose, a layout, the
-    outline of a thing. Shows a blank sheet in the chat with a pen. Only for models
+    """Let the user draw what the next image should follow: a layout, the outline of a
+    thing, a rough pose (`edit_pose` has a mannequin for a precise one). Shows a blank sheet in the chat with a pen. Only for models
     whose guide has "Following an earlier image". Call it, wait for the user to say
     they are done, then call `render` with `control: {"generation_id": <sketch_id>}`
     and a prompt that says what the lines are.
@@ -7231,14 +7289,43 @@ def _before_instruct(source: Generation, kept: dict[str, Any]) -> dict[str, Any]
     return {**kept, **{k: v for k, v in source.replaced_params.items() if k in kept}}
 
 
+async def check_instruct(client: ComfyClient, pkg: ModelPackage, source: Generation, *,
+                         posed: bool = False) -> None:
+    """Raise unless this ComfyUI can change `source` by an instruction, `posed` with a pose
+    too: the image is not too large, and the files and nodes are there."""
+    spec = pkg.instruct()
+    if source.width * source.height > spec.max_pixels:
+        raise RenderInputError(
+            f"this image is {source.width}x{source.height}, and '{modelpkg.INSTRUCT}' takes up "
+            f"to {spec.max_pixels} pixels." + (
+                f" It was enlarged from {source.source_id}: change that one, then upscale "
+                "the result." if source.operation == "upscale" and source.source_id else ""))
+    pieces = [(f"'{modelpkg.INSTRUCT}'", spec.files(), spec.nodes)]
+    if posed:
+        pieces.append((f"'{modelpkg.INSTRUCT}' with a pose", spec.pose.files(), spec.pose.nodes))
+    for what, files, _ in pieces:
+        for folder, file in files:
+            if not library.file_installed(await client.model_files(folder), file):
+                raise RenderInputError(
+                    f"{what} needs the file {file} in ComfyUI's {folder} folder, "
+                    "and it is not there (check_environment has the link)")
+    installed = set(await client.node_types())
+    for what, _, nodes in pieces:
+        absent = sorted({node["class_type"] for node in nodes.values()} - installed)
+        if absent:
+            raise RenderInputError(
+                f"{what} needs nodes ComfyUI does not have: {', '.join(absent)} "
+                "(check_environment says how to get them)")
+
+
 async def _instruct(pkg: ModelPackage, source: Generation, instruction: str | None,
                     prompt: str | None, negative_prompt: str | None, seed: int | None,
                     strength: float | None, params: dict[str, Any],
-                    asked: dict[str, Any]) -> Generation:
+                    asked: dict[str, Any], pose: str | None = None) -> Generation:
     """Change `source` as `instruction` says. The image is made again at its own size
     with the earlier one as reference; `prompt` only describes the result. `params`
     are the image's own with the caller's `asked` over them; the package's instruct
-    params go between the two."""
+    params go between the two. `pose` names a pose of the user's for its person."""
     cfg = settings()
     spec = pkg.instruct()
     if spec is None:
@@ -7252,37 +7339,28 @@ async def _instruct(pkg: ModelPackage, source: Generation, instruction: str | No
         raise RenderInputError(f"'{modelpkg.INSTRUCT}' has no strength: say in the "
                                "instruction how far the change goes")
     size = (source.width, source.height)
-    if size[0] * size[1] > spec.max_pixels:
-        raise RenderInputError(
-            f"this image is {size[0]}x{size[1]}, and '{modelpkg.INSTRUCT}' takes up to "
-            f"{spec.max_pixels} pixels." + (
-                f" It was enlarged from {source.source_id}: change that one, then upscale "
-                "the result." if source.operation == "upscale" and source.source_id else ""))
     client = _client()
-    for folder, file in spec.files():
-        if not library.file_installed(await client.model_files(folder), file):
-            raise RenderInputError(
-                f"'{modelpkg.INSTRUCT}' needs the file {file} in ComfyUI's {folder} folder, "
-                "and it is not there (check_environment has the link)")
-    absent = sorted({node["class_type"] for node in spec.nodes.values()}
-                    - set(await client.node_types()))
-    if absent:
-        raise RenderInputError(
-            f"'{modelpkg.INSTRUCT}' needs nodes ComfyUI does not have: {', '.join(absent)} "
-            "(check_environment says how to get them)")
-    data = await asyncio.to_thread(control_mod.fitted, source.images[0], size)
-    name = await client.upload_image(f"arthouse-{source.id}-{secrets.token_hex(3)}.png", data)
-    operation = pkg.operation(gen_mod.OPERATION)
-    gen = await _start(
-        client, pkg, cfg.generations_dir, prompt=prompt or source.prompt,
-        negative_prompt=(source.negative_prompt if negative_prompt is None
-                         else negative_prompt) if pkg.negative else None,
-        seed=seed, params=params or None, scene=source.scene, operation=modelpkg.INSTRUCT,
-        edit=lambda graph: edit_mod.instruct(graph, operation, spec, name,
-                                             instruction.strip(), size),
-        record={"size": source.size, "width": size[0], "height": size[1],
-                "source_id": source.id, "instruction": instruction.strip(),
-                "replaced_params": replaced or None})
+    with poses.held([pose] if pose is not None else []):
+        guide = pose_server.for_change(pkg, source, params, pose) if pose is not None else None
+        await check_instruct(client, pkg, source, posed=pose is not None)
+        data = await asyncio.to_thread(control_mod.fitted, source.images[0], size)
+        name = await client.upload_image(f"arthouse-{source.id}-{secrets.token_hex(3)}.png", data)
+        guide_name = None
+        if guide is not None:
+            guide_name = await client.upload_image(
+                f"arthouse-{pose}-{secrets.token_hex(3)}.png",
+                await asyncio.to_thread(control_mod.fitted, str(guide), size))
+        operation = pkg.operation(gen_mod.OPERATION)
+        gen = await _start(
+            client, pkg, cfg.generations_dir, prompt=prompt or source.prompt,
+            negative_prompt=(source.negative_prompt if negative_prompt is None
+                             else negative_prompt) if pkg.negative else None,
+            seed=seed, params=params or None, scene=source.scene, operation=modelpkg.INSTRUCT,
+            edit=lambda graph: edit_mod.instruct(graph, operation, spec, name,
+                                                 instruction.strip(), size, guide_name),
+            record={"size": source.size, "width": size[0], "height": size[1],
+                    "source_id": source.id, "instruction": instruction.strip(), "pose": pose,
+                    "replaced_params": replaced or None})
     _identify_files(pkg, gen.params)
     return await _finish_noting(client, gen, cfg.generations_dir, cfg.images_dir,
                                 timeout=cfg.render_wait, **_tagging(pkg))
@@ -7422,7 +7500,8 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
                params: dict[str, Any] | None = None,
                instruction: str | None = None,
                sides: list[Literal["left", "right", "top", "bottom"]] | None = None,
-               area: str | None = None, package: str | None = None,
+               area: str | None = None, pose: str | None = None,
+               package: str | None = None,
                ctx: Context | None = None) -> list[Any]:
     """Change an earlier image, with the model that made it (or `package`), by one of the operations
     `get_guide` lists for that model under "Changing an earlier image": follow what it
@@ -7456,6 +7535,8 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
             repainted and keeps its outline; for one of several, a new shape or a new
             thing, use `mark_area` or `instruct`. The result's `area.regions` counts
             the separate parts that changed.
+        pose: For `instruct`, to change a person's pose: the `pose_id` `edit_pose` gave,
+            once the user saved it. The `instruction` still says the new pose in words.
         package: Another image model to change it with, when the user asks for one.
             Read its get_guide first. Nothing the image was made with carries over: pass
             a full `prompt` written for that model (`cutout` and the plain `upscale`
@@ -7485,6 +7566,8 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
             raise RenderInputError("'area' is for the operation 'inpaint'")
         if area is not None:
             areas_mod.clean(area)
+        if pose is not None and operation != modelpkg.INSTRUCT:
+            raise RenderInputError(f"'pose' is for the operation '{modelpkg.INSTRUCT}'")
         if operation == modelpkg.CUTOUT:
             return _report(await _cutout(pkg, source, strength), compare=_offers_pages(ctx),
                            show=_offers_pages(ctx))
@@ -7514,7 +7597,7 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
                 "should be, written the way get_guide says")
         if operation == modelpkg.INSTRUCT:
             return _report(compare=_offers_pages(ctx), show=_offers_pages(ctx), gen=await _instruct(pkg, source, instruction, prompt, negative_prompt, seed,
-                                           strength, merged, params or {}))
+                                           strength, merged, params or {}, pose))
         if instruction is not None:
             raise RenderInputError(f"'instruction' is for the operation '{modelpkg.INSTRUCT}'")
         if operation == modelpkg.EXPAND:
@@ -7675,8 +7758,8 @@ def _let_the_editor_load(public_url: str) -> None:
 # Run as `python -m arthouse.server` this module is `__main__`: the scene module must
 # find this one, not load a second copy with an `mcp` of its own.
 sys.modules.setdefault("arthouse.server", sys.modules[__name__])
-# Each registers its tools on `mcp`: the scenes, the elements, then the Elements page.
-from arthouse import elements_server, elements_page, scene_server  # noqa: E402,F401
+# Each registers its tools on `mcp`: the scenes, the elements, the Elements page, the poses.
+from arthouse import elements_server, elements_page, pose_server, scene_server  # noqa: E402,F401
 
 
 def main() -> None:

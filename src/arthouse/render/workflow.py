@@ -41,6 +41,7 @@ from arthouse.render.client import (
 )
 from arthouse.render.generate import (
     AUDIO_TYPES,
+    POSE,
     VIDEO_TYPES,
     Generation,
     RenderInputError,
@@ -322,6 +323,9 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
                                 f"not {given.strip()}")
             elif gen is None:
                 problems.append(f"{key}: no generation with id {given!r}")
+            elif gen.operation == POSE:
+                problems.append(f"{key}: {given!r} is a pose on a mannequin, not a picture: "
+                                "make the picture with it first (`render` or `edit`)")
             elif gen.status == "running":
                 waiting = waiting or gen.id
                 problems.append(f"{key}: {gen.id} is still rendering; collect it first")

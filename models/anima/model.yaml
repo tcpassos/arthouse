@@ -164,6 +164,32 @@ operations:
           strength: 1.0
           ref_end: 1.0
           ref_megapixels: 1.0
+    # The pose of a mannequin (`edit_pose`) for the person in the image: toyxyz's LLLite
+    # for shaded 3D bodies (trained on Anima Base v1.0, under its non-commercial licence),
+    # by ComfyUI's own nodes, on the wire after the edit adapter.
+    # Measured on an RTX 3070 (Turbo, 8 steps, cfg 1, 9 to 11 s an image): with one arm
+    # moved in nine pictures with a background, two seeds each, the pose came right in 18
+    # of 18, the character in 18 and the place in 17; with a whole new pose (a squat, a
+    # leap, a kick) in 16 of 16, clothes and place in 14, the two misses on very detailed
+    # clothes. The instruction alone missed the pose in 6 of 18. The outline of the
+    # mannequin through the `pose` control in its place lost the picture.
+    pose:
+      folder: model_patches
+      file: anima_3dpose_6200.safetensors
+      guide: mesh
+      nodes:
+        patch:
+          class_type: ModelPatchLoader
+          inputs: {name: $file}
+        apply:
+          class_type: AnimaLLLiteApply
+          inputs:
+            model: $model
+            model_patch: [patch, 0]
+            image: $image
+            strength: $strength
+            start_percent: 0.0
+            end_percent: 1.0
 
 # Folders ComfyUI can list. `model` fills the param above. `lora` is a list of
 # {name, strength} spliced onto the sampler only when a render passes one. The
@@ -297,10 +323,13 @@ controls:
     # from the side are followed limb by limb, where depth lost the run even at 1;
     # the same at 0.6, 1 and 1.5. The adapter's line-art converter (Img2Pose) adds a
     # step and no gain. A drawing made with `sketch` was not tried: no
-    # drawing_strength.
+    # drawing_strength. The outline of the mannequin of `edit_pose` is followed as well as
+    # a picture (RTX 3070, Turbo, 8 steps): 6 of 6 poses, two people included.
     folder: loras
     file: anima-role-ref-kv-v3.1.safetensors
     strength: 1.0
+    guide: line
+    people: 2
     nodes:
       apply:
         class_type: AnimaRoleRefKVApply

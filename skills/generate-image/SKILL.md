@@ -321,11 +321,11 @@ the operations `get_guide` lists (`package` only to change to another model):
   and when they say it is there call `get_generation` with the id to see it. Then use the `generation_id` with `edit`, or with `render` and
   `control`, as for an image you rendered. It has no prompt: for `edit`, write one
   that describes the image as it should be, from what you see.
-- **"Let me draw the pose" / "I'll sketch where things go":** when `get_guide` has
-  "Following an earlier image", call `sketch` (with the `size` the image should have),
-  ask the user to draw and to say what the drawing is, then `render` with that size
-  and `control: {"generation_id": <sketch_id>}`. The prompt has to name what the lines
-  are: a rough drawing says where things are, not what they are.
+- **"Change her pose" / "let me pose it":** when `get_guide` lists `edit_pose`, call it,
+  with the `generation_id` when it is someone in a picture, and follow its `next`.
+- **"Let me draw the pose" / "I'll sketch where things go":** call `sketch` (at the
+  `size` the image will have), ask what it is, then `render` with that size
+  and `control: {"generation_id": <sketch_id>}`; the prompt names what the lines are.
 - If the model has no such operation, or `mark_area` reports that the chat cannot
   show it and no `area` can be found, say so and offer a new render instead.
 

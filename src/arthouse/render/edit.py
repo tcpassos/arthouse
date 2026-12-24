@@ -240,11 +240,15 @@ def expanded(image_path: str, pads: tuple[int, int, int, int]) -> bytes:
 
 
 def instruct(graph: dict, operation: Any, spec: Any, image_name: str, instruction: str,
-             size: tuple[int, int]) -> None:
+             size: tuple[int, int], guide_name: str | None = None) -> None:
     """Rewire the filled `generate` graph in place to change the uploaded image
     `image_name` as `instruction` says. `spec` is the package's `Instruct`. The image
     is made again from nothing at its own `size`, with the earlier one as reference,
-    so the size slots are set here and the prompt slot takes the instruction."""
+    so the size slots are set here and the prompt slot takes the instruction.
+    `guide_name` is the uploaded guide of a pose, which `spec.pose` follows."""
     for name, value in (("width", size[0]), ("height", size[1]), ("positive", instruction)):
         slots.apply(graph, slots.resolve(graph, name, operation.slots[name]), value)
     control.apply(graph, spec, image_name, 1.0, operation=operation)
+    if guide_name is not None:
+        control.apply(graph, spec.pose, guide_name, spec.pose.strength, ready=True,
+                      operation=operation)

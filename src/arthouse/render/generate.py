@@ -31,6 +31,8 @@ from arthouse.render.client import (
 )
 
 OPERATION = "generate"
+#: The `operation` of a pose the user made on a mannequin (`edit_pose`, `arthouse.poses`).
+POSE = "pose"
 logger = logging.getLogger(__name__)
 
 
@@ -83,6 +85,8 @@ class Generation(BaseModel):
     #: replaced for this run (a cfg made for the edit file). A later change of this
     #: image takes them back.
     replaced_params: dict[str, Any] | None = None
+    #: For `instruct`: the pose (its generation) the person was given.
+    pose: str | None = None
     #: For `inpaint` with `area`: the part that was found instead of painted, which
     #: detector found it, and how many separate regions it found.
     area: dict[str, Any] | None = None
