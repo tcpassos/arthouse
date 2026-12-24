@@ -106,7 +106,7 @@ async def _comfyui_up() -> None:
 async def _one(asked: Wanted) -> None:
     from arthouse import server as srv
 
-    name, variant = asked.name, asked.variant
+    name = asked.name
     listed = srv.packages().get(name)
     if (wrong := mistaken(asked, listed)) or listed is None:
         _failed(asked, wrong)
