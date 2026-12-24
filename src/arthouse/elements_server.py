@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import hashlib
 import json
 import logging
 import re
@@ -219,8 +218,7 @@ def voice_reference(entry: Entry) -> gen_mod.Generation:
                            "elements update and its generation_id")
     cfg = _cfg()
     # One copy per voice, found again after a restart.
-    mark = hashlib.sha256(f"{entry.id}|{voice.file}|{voice.says}".encode()).hexdigest()[:12]
-    gen_id = f"voice-{mark}"
+    gen_id = f"voice-{elements_mod.voice_mark(entry)}"
     known = _gen(gen_id)
     if known is not None and Path(known.images[0]).is_file():
         return known
@@ -391,6 +389,20 @@ def fix_blocks(scene: Scene, blocks: Any) -> list[str]:
                 if last.get("words") and places.get(last["id"]):
                     fixed[-1] = {**last, "variant": None}  # by its words: no view
             item["who"] = fixed
+        speech = item.get("speech")
+        if isinstance(speech, dict) and isinstance(speech.get("who"), str):
+            # (One taken out of the elements since goes on: the scene says what is wrong.)
+            if all(e.id != speech["who"] for e in everyone) and all(
+                    b.speech is None or b.speech.who != speech["who"] for b in scene.blocks):
+                speaker, _ = _by_name(speech["who"], everyone)
+                item["speech"] = speech = {**speech, "who": speaker.id}
+            # Who speaks is in the block: put there when the call left them out.
+            seen = item.get("who")
+            if not isinstance(seen, list):
+                kept = by_id.get(str(item.get("id")))
+                seen = [w.model_dump() for w in kept.who] if kept is not None else []
+            if all(w.get("id") != speech["who"] for w in seen):
+                item["who"] = [*seen, {"id": speech["who"], "variant": None}]
         start = item.get("start")
         if isinstance(start, str) and start in found and start not in own:
             entry, look = found[start]
@@ -1543,6 +1555,27 @@ def video_text(scene: Scene, block: scenes.Block, start: str, before: str | None
     about = ". ".join(w.strip().rstrip(".") for w in words if w and w.strip())
     text = scenes.with_words(text, about, before) if about else text.rstrip(".")
     return _SPOKEN.sub(lambda _m: next(spoken), text)
+
+
+def spoken_text(scene: Scene, block: scenes.Block, start: str, timeline: Any) -> str:
+    """`video_text` of a block with its line of speech in it, said by whoever says it.
+    Beside someone else, who speaks is also described: a name alone does not tell the
+    model which of the people in the picture it is."""
+    if block.speech is None or not timeline.speech:
+        return video_text(scene, block, start, timeline.words_before)
+    entry = elements_mod.load(_cfg().data_dir, block.speech.who)
+    name = first = elements_mod.mention(entry)
+    others = {w.id for w in block.who} - {entry.id}
+    if others and start != "text" and any(
+            e.id in others and e.kind == "character" for e in elements_mod.entries(_cfg().data_dir)):
+        look = next((w.variant for w in block.who if w.id == entry.id), None)
+        about = elements_mod.describe(entry, look)
+        first = f"{name} ({about})" if about else name
+    said = (timeline.speech.replace("{who}", first, 1).replace("{who}", name)
+            .replace("{text}", block.speech.text))
+    return video_text(scene, block.model_copy(update={
+        "prompt": scenes.with_words(block.prompt.strip(), said, timeline.words_before)}),
+        start, timeline.words_before)
 
 
 def _targets(scene: Scene, block: str | None, prompt: str | None) -> list[scenes.Block]:

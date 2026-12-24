@@ -171,7 +171,8 @@ textarea:focus{border-color:var(--ac);outline:none}
 .bt .pg{height:4px;border-radius:4px;background:var(--b3);margin-top:6px;overflow:hidden;max-width:240px}
 .bt .pg i{display:block;height:100%;background:var(--ac)}
 .b1{border:0;background:var(--ac2);color:#fff;border-radius:11px;padding:10px 18px;font-size:14px;font-weight:600;min-height:44px;white-space:nowrap}
-.b1:hover{background:var(--ac)}
+.b1{transition:opacity .15s .15s}.b1:disabled{opacity:.45;cursor:default}
+.b1:hover:not(:disabled){background:var(--ac)}
 .b1.ghostb{background:var(--b3);color:var(--tx)}
 .bt{position:relative}.fin{position:relative}.fin:empty{display:none}
 .spec{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:var(--mu);font-size:13px;font-weight:600;min-height:44px;padding:0 10px;border-radius:10px}.spec:hover,.spec[aria-expanded=true]{color:var(--tx);background:var(--b2)}
@@ -203,7 +204,7 @@ textarea:focus{border-color:var(--ac);outline:none}
 .blk.drawing .film{animation:pul 1.1s ease-in-out infinite alternate}
 @keyframes pul{from{opacity:.25}to{opacity:.7}}
 .wh{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap}
-.where{display:flex;flex-direction:column;gap:6px}
+.where{display:flex;flex-direction:column}
 .wsel{display:flex;align-items:center;gap:10px;border:0;background:var(--b2);border-radius:10px;padding:5px 12px 5px 5px;min-height:44px;color:var(--tx);text-align:left;align-self:flex-start;max-width:100%}
 .wsel:hover{background:var(--b3)}
 .wsel i{width:56px;height:32px;border-radius:7px;background:var(--b3) center/cover;flex:none;display:grid;place-items:center;color:var(--mu)}
@@ -250,11 +251,13 @@ textarea:focus{border-color:var(--ac);outline:none}
 .menu2 .out{color:var(--mu)}
 /* the panel takes the monitor column's height; start, end and their pictures go under the monitor */
 .top{align-items:stretch}
-.ins{height:0!important;min-height:100%}
+@media(min-width:601px){.ins{height:0!important;min-height:100%}}
+@media(max-width:600px){.ins{height:auto!important}}
 .ins.more{-webkit-mask-image:linear-gradient(#000 calc(100% - 36px),transparent);mask-image:linear-gradient(#000 calc(100% - 36px),transparent)}
 .ins>.grow{flex:1 1 auto;display:flex;flex-direction:column;min-height:90px}
 .ins>.grow textarea{flex:1;height:auto;min-height:64px}
 .ins .h .vers.pace .lab{display:none}
+.ww{display:flex;flex-wrap:wrap;gap:10px 28px}.ww>*{min-width:0;max-width:100%}.ww .wsel{margin:-2px 0 0 -5px;max-width:calc(100% + 5px)}
 .hint:empty{min-height:0;margin:0}
 .lane{height:100px}
 .mw{display:flex;flex-direction:column;gap:10px}
@@ -295,6 +298,44 @@ textarea:focus{border-color:var(--ac);outline:none}
 .moved{position:absolute;inset:0;z-index:30;display:grid;place-items:center;background:rgba(15,15,18,.94);font-weight:600;color:var(--mu);font-size:13px;border-radius:14px;text-align:center;padding:20px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 
+/* a line of speech in a block: who says it, the words, and hearing it */
+.sy{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:12px}
+.sy .syb{grid-area:2/1/auto/-1}
+#sy-m{grid-area:1/2;text-align:right}
+.syb{display:flex;align-items:flex-start;gap:4px;background:var(--b1);border:1px solid var(--ln);border-radius:10px;padding:4px}
+.syb:focus-within:has(textarea:focus){border-color:var(--ac)}
+.syw{display:flex;align-items:center;gap:5px;height:32px;padding:0 6px 0 3px;border:0;border-radius:7px;background:none;color:var(--mu);flex:none;transition:background-color .12s ease-out}
+span.syw{padding:0 3px}
+.syb.off{background:none;border-style:dashed}.syb.off textarea{padding-left:7px;cursor:default}
+button.syw:hover,.syw[aria-expanded=true]{background:var(--b3);color:var(--tx)}
+.syw i{width:26px;height:26px;border-radius:7px;background:var(--b3) center/cover;display:grid;place-items:center;font-style:normal;font-size:12px;font-weight:600;color:var(--tx)}
+.syb textarea{flex:1;min-width:0;height:32px;min-height:32px;max-height:95px;border:0;background:none;border-radius:6px;padding:6px 6px 5px;line-height:21px;overflow-y:auto;scrollbar-width:thin}
+.syb textarea:focus{outline:none}
+.syb textarea::placeholder{color:var(--mu);opacity:1}
+.syb button:focus-visible{outline-offset:0}
+.sya:empty{display:none}
+.sya{display:flex;align-items:center;gap:2px;flex:none;height:32px}
+.sya .tm{font-size:12px;color:var(--mu);font-variant-numeric:tabular-nums;padding:0 4px;white-space:nowrap}
+.sya button{width:32px;height:32px;border:0;border-radius:50%;background:none;color:var(--mu);display:grid;place-items:center;transition:background-color .12s ease-out,color .12s ease-out,transform .12s ease-out}
+.sya button:active:not(:disabled):not([aria-disabled=true]){transform:scale(.94)}
+.sya button[aria-disabled=true]{cursor:default}
+.sya button:hover:not(:disabled):not([aria-disabled=true]){background:var(--b3);color:var(--tx)}
+.sya button.go{background:var(--b3);color:var(--tx)}.sya button.go:hover:not(:disabled):not([aria-disabled=true]){background:#383842}
+.sya button:disabled{opacity:.4;cursor:default}
+.sya .spin{width:14px;height:14px}
+@media(prefers-reduced-motion:reduce){.sya .spin{border-top-color:var(--mu);animation:syf 1.6s ease-in-out infinite!important}}
+@keyframes syf{50%{opacity:.35}}
+/* the row is narrow: the message goes under the line, and the bar on the block tells how long it is */
+@media(max-width:600px){#sy-m{grid-area:3/1/auto/-1;text-align:left}.sy .warn{margin:6px 0 0}.sya .tm{display:none}}
+.menu2 button i.in{flex:none;display:grid;place-items:center;font-style:normal;font-size:11px;font-weight:600}
+.menu2 button small{margin-left:auto;font-size:11.5px;color:var(--mu)}
+/* the block says something: how long the line is, along the block's foot */
+.blk .say{position:absolute;left:0;bottom:0;height:4px;background:var(--cv);border-radius:0 2px 0 0;pointer-events:none}
+.blk.sel .say{left:2px;bottom:2px;max-width:calc(100% - 4px);border-radius:0 2px 0 7px}
+.blk .sayi{position:absolute;left:32px;top:11.5px;color:#fff;pointer-events:none;filter:drop-shadow(0 1px 2px rgba(0,0,0,.7))}
+.sayi svg{display:block}
+.blk .sdot~.sayi{left:48px}.blk .badge~.sayi{left:56px}
+.say5{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 body{margin:0;background:transparent;color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
 .ed{margin:0}
 </style>
@@ -320,6 +361,7 @@ body{margin:0;background:transparent;color:var(--ink);font:15px/1.55 system-ui,-
 </div>
 <div class="bt"><div class="st" id="st"></div><div class="fin" id="fin"></div><button class="b1" id="cta" type="button"></button></div>
 <div class="pop" id="pop" hidden></div>
+<div id="say5" class="say5" role="status"></div>
 <input type="file" id="file" accept="image/*,video/*" hidden>
 </section>
 <!-- mcp-media details panel -->
@@ -365,12 +407,12 @@ const hist=[],fut=[];
 const snap=()=>JSON.stringify(B);
 const load=j=>JSON.parse(j);
 function save(){hist.push(snap());if(hist.length>80)hist.shift();fut.length=0}
-function undo(){if(!hist.length)return;fut.push(snap());B=load(hist.pop());fix();draw()}
-function redo(){if(!fut.length)return;hist.push(snap());B=load(fut.pop());fix();draw()}
+function undo(){if(!hist.length)return;fut.push(snap());B=load(hist.pop());fix();lineStale();draw()}
+function redo(){if(!fut.length)return;hist.push(snap());B=load(fut.pop());fix();lineStale();draw()}
 function fix(){if(!B.find(b=>b.id===S.sel))S.sel=B[0]?B[0].id:null;S.t=Math.min(S.t,Math.max(0,total()-.01))}
 
 /* how blocks connect: touching blocks make one continuous shot, a cut starts a new one */
-const len=b=>b.type==='video'?b.out-b.in:b.secs;
+const len=b=>b.type==='video'?b.out-b.in:Math.max(b.secs,needSecs(b));
 const total=()=>B.reduce((a,b)=>a+len(b),0);
 function plan(i,A=B){
  const b=A[i],p=A[i-1],n=A[i+1];
@@ -418,7 +460,7 @@ function shownTake(b){const t=takesOf(b),k=PK[b.id]!==undefined?PK[b.id]:(SVB(b.
    continues (and which version of it), and what it ends on */
 function keyOf(arr,i,live){const b=arr[i];if(!b)return '';const pl=plan(i,arr)||{},p=pl.start==='cont'?arr[i-1]:null,n=pl.end==='img'||pl.end==='vid'?arr[i+1]:null;
  const pick=p&&p.type!=='video'?(live&&PK[p.id]!==undefined?PK[p.id]:(SVB(p.id)||{}).shown_take):null;
- return JSON.stringify([{...b,cut:0},pl.op,pl.start,pl.end,p&&[p.type,p.m,p.in,p.out,p.text,p.secs,p.end,pick],n&&[n.type,n.m,n.in]])}
+ return canon([{...b,cut:0},pl.op,pl.start,pl.end,p&&[p.type,p.m,p.in,p.out,p.text,p.secs,p.end,pick],n&&[n.type,n.m,n.in]])}
 function changedList(){const out=[];B.forEach((b,i)=>{const j=BASE.findIndex(x=>x.id===b.id);
  let c=j<0||keyOf(B,i,true)!==keyOf(BASE,j,false);const pl=plan(i);if(!c&&pl&&pl.start==='cont'&&out[i-1])c=true;out.push(c)});return out}
 let CH=[];
@@ -427,15 +469,16 @@ function state(i){
  const sv=SVB(b.id),ps=sv&&sv.plan?sv.plan.state:null;
  if(ps==='running')return 'run';if(ps==='queued')return 'wait';
  if(!plan(i).op)return 'invalid';
- if(needsText(b))return 'invalid';
+ if(needsText(b)||sayBad(b))return 'invalid';
  if(CH[i]||!sv)return takesOf(b).length?'stale':'none';
  // A start picture still to make is made first when the block is generated.
  return {ready:'ok',stale:'stale',none:'none',failed:'fail',invalid:'invalid',needs_keyframe:'none'}[ps]||'none';
 }
 const todo=()=>B.map((b,i)=>i).filter(i=>['none','stale','fail'].includes(state(i)));
 // What making a block takes: the server's seconds per second of video for its kind and pace.
-const cost=i=>{const k=kindOf(i),r=(MODEL.caps.rates||{})[k]||{},pace=B[i].pace||MODEL.motion||'';const v=r[pace]!=null?r[pace]:r['']!=null?r['']:Object.values(r)[0];return Math.round((v!=null?v:36)*B[i].secs)};
-const dirty=()=>JSON.stringify(B)!==JSON.stringify(BASE)||Object.keys(PK).length>0;
+const cost=i=>{const k=kindOf(i),r=(MODEL.caps.rates||{})[k]||{},pace=B[i].pace||MODEL.motion||'';const v=r[pace]!=null?r[pace]:r['']!=null?r['']:Object.values(r)[0];return Math.round((v!=null?v:36)*len(B[i]))};
+const canon=o=>JSON.stringify(o,(k,v)=>k==='held'?undefined:v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort()):v);
+const dirty=()=>canon(B)!==canon(BASE)||Object.keys(PK).length>0;
 const mins=t=>t<90?'1 min':Math.round(t/60)+' min';
 const fs=x=>{const r=Math.round(x*10)/10;return NUM?NUM.format(r||0):String(r||0)};
 const short=(t,n=70)=>{t=(t||'').replace(/\.$/,'');return t.length>n?t.slice(0,n-2)+'...':t};
@@ -471,8 +514,8 @@ function blockHTML(b,x,px,extra){
   const who=(b.who||[]).map(w=>{const c=entryOf(w.id);if(!c||c.kind==='place')return '';const im=castPic(c,w.variant);return im?`<i style="background-image:url(&quot;${esc(CU(im))}&quot;)"></i>`:`<i>${esc(c.name[0])}</i>`}).join('');
   const lit=CF?((b.who||[]).some(w=>w.id===CF)?' lit':' dim'):'',stale=!dr&&b.pic&&b.type==='image'&&!NOPIC()&&!!staleSay(b);
   const sub=b.type==='video'?`${T('timeline.video')}, ${fs(len(b))} s${b.in>0||b.out<MEDIA[b.m].len?T('timeline.trimmed'):''}`:
-   dr?T('timeline.drawing'):wait?T('timeline.no_image'):st==='run'?`${T('timeline.generating')}, ${pct}%`:st==='wait'?T('timeline.queued'):st==='fail'?T('timeline.failed_generate_again'):st==='invalid'?T('timeline.needs_a_start_image'):st==='none'?`${b.secs} s, ${T('timeline.no_video_yet_2')}`:st==='stale'?T('timeline.changed_generate_again'):`${b.secs} s`;
-  return `<div class="blk ${b.type}${shown?'':' raw'}${st==='stale'?' stale':''}${S.sel===b.id?' sel':''}${S.drag?'':' anim'}${dr?' drawing':''}${lit}${extra}" style="left:${x}px;width:${px-3}px" data-b="${esc(b.id)}" tabindex="0" role="button" aria-pressed="${S.sel===b.id}" aria-label="${T('timeline.block')} ${i+1}, ${NAME[b.type]}: ${esc(title)}">
+   dr?T('timeline.drawing'):wait?T('timeline.no_image'):st==='run'?`${T('timeline.generating')}, ${pct}%`:st==='wait'?lineMaking(b)?T('timeline.speech_making'):T('timeline.queued'):st==='fail'?T('timeline.failed_generate_again'):st==='invalid'?esc(sayBad(b))||T('timeline.needs_a_start_image'):lineError(b)?T('timeline.speech_failed'):st==='none'?`${len(b)} s, ${T('timeline.no_video_yet_2')}`:st==='stale'?T('timeline.changed_generate_again'):`${len(b)} s`;
+  return `<div class="blk ${b.type}${shown?'':' raw'}${st==='stale'?' stale':''}${S.sel===b.id?' sel':''}${S.drag?'':' anim'}${dr?' drawing':''}${lit}${extra}" style="left:${x}px;width:${px-3}px" data-b="${esc(b.id)}" tabindex="0" role="button" aria-pressed="${S.sel===b.id}" aria-label="${T('timeline.block')} ${i+1}, ${NAME[b.type]}: ${esc(title)}${b.say&&sayText(b)?`. ${T('timeline.speech')}: ${esc(sayText(b))}`:''}">
    <div class="film" style="${film?`background-image:url(&quot;${esc(CU(film))}&quot;)`:''}"></div><div class="shade"></div><div class="bar"></div>
    ${st==='run'?`<div class="fill" style="width:${pct}%"></div>`:''}
    ${b.type==='image'&&shown?`<img class="badge" src="${U(MEDIA[b.m].src)}" alt="">`:''}
@@ -480,7 +523,7 @@ function blockHTML(b,x,px,extra){
    ${b.type!=='video'&&b.end&&MODEL.caps.endFrame&&MEDIA[b.end]?(px<90?`<i class="enddot" title="${T('timeline.ends_on_an_image')}"></i>`:`${px>170&&!shown?`<span class="endtag">${T('timeline.ends_on')}</span>`:''}<img class="endimg" src="${U(MEDIA[b.end].src)}" alt="">`):''}
    ${S.target&&S.target.id===b.id?`<div class="tg"><span class="${S.target.w==='start'?'on':''}">${T('timeline.start')}</span><span class="${S.target.w==='end'?'on':''}">${MODEL.caps.endFrame?T('timeline.end'):T('timeline.no_end')}</span></div>`:''}
    ${who?`<div class="who">${who}</div>`:''}${stale?`<i class="sdot" title="${esc(staleSay(b))}"></i>`:''}
-   <div class="lb"><b>${esc(title)}</b><span>${sub}</span></div>
+   ${sayMark(b,px)}<div class="lb"><b>${esc(title)}</b><span>${sub}</span></div>
    ${b.type==='video'?'<div class="eg l" data-e="l"></div>':''}<div class="eg r" data-e="r"></div></div>`;
 }
 function lane(){
@@ -521,10 +564,10 @@ function selKey(){const i=B.findIndex(b=>b.id===S.sel),x=SVB(S.sel);return JSON.
 let insKey='';
 /* a read skipped while the prompt had focus: catch up once it leaves, after any click lands */
 let ptrDown=false;
-function catchUp(){if(S.drag||(document.activeElement&&document.activeElement.id==='tx'))return;if(selKey()!==insKey)inspector()}
+function catchUp(){if(S.drag||(document.activeElement&&['tx','sy-t'].includes(document.activeElement.id)))return;if(selKey()!==insKey)inspector()}
 document.addEventListener('pointerdown',()=>{ptrDown=true},true);
 document.addEventListener('pointerup',()=>{ptrDown=false;setTimeout(catchUp,0)},true);
-function inspector(){
+function panel(){
  insKey=selKey();
  const el=$('ins');const i=B.findIndex(b=>b.id===S.sel);
  if(i<0){el.innerHTML=`<div class="empty"><b>${B.length?T('timeline.nothing_selected'):T('timeline.the_timeline_is_empty')}</b><ul><li>${T('timeline.drag_images_and_videos_from_the')}</li><li>${T('timeline.hover_between_two_blocks_and_click')}</li><li>${T('timeline.space_plays_and_pauses_delete_removes')}</li></ul></div>`;$('mw').innerHTML='';return}
@@ -538,7 +581,7 @@ function inspector(){
  } else {
   const tk=takesOf(b),cur=shownTake(b);
   const vh=tk.length?`<div class="vers" role="group" aria-label="${T('timeline.versions')}">${tk.length<2?'':`<span class="lab" style="margin:0 2px 0 0">${T('timeline.versions')}</span>`+tk.map((x,j)=>`<button type="button" class="ver" data-v="${j}" aria-pressed="${x===cur}" aria-label="${T('timeline.version')} ${j+1}" title="${T('timeline.version')} ${j+1}${x.current?'':T('timeline.made_before_changes')}"><img src="${U(x.thumb)}" alt=""></button>`).join('')}${st==='ok'?'<button type="button" class="b2 sm" id="again" title="'+T('timeline.generates_again_with_the_same_settings')+'"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-1px;margin-right:4px"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>'+T('timeline.generate_another_version')+'</button>':''}</div>`:'';
-  const h3=`<h3><i style="background:${COL[b.type]}"></i>${T('timeline.block')} ${i+1}<span style="color:var(--mu);font-weight:400">${b.secs} s</span></h3>`;
+  const h3=`<h3><i style="background:${COL[b.type]}"></i>${T('timeline.block')} ${i+1}<span style="color:var(--mu);font-weight:400" id="blen">${len(b)} s</span></h3>`;
   el.innerHTML=`${head.replace(/<h3>.*<\/h3>/,()=>h3).replace('<button class="ib" id="del"',()=>vh+'<button class="ib" id="del"')}
    <div class="grow"><label class="lab" for="tx">${T('timeline.what_happens')}</label><textarea id="tx" placeholder="${T('timeline.e_g_she_lifts_the_mug')}">${esc(b.text)}</textarea></div>
    ${knobs(i)}
@@ -551,8 +594,9 @@ function inspector(){
   const em=$('endm');if(em)em.onchange=()=>{save();if(em.checked)b.endm='similar';else delete b.endm;draw()};
   // The pace sits in the header; who is in it goes above the text.
   const pg=el.querySelector('[data-pace]');if(pg){const g=pg.closest('.vers');g.classList.add('pace');el.querySelector('.h').insertBefore(g,$('del'))}
-  const row=whoRow(b);if(row)el.querySelector('.grow').before(row);
-  const wr=whereRow(b);if(wr)el.querySelector('.grow').before(wr);
+  // Who and where share a line when both fit, so that the speech shows without scrolling.
+  const rows=[whoRow(b),whereRow(b)].filter(Boolean);if(rows.length){const d=document.createElement('div');d.className='ww';d.append(...rows);el.querySelector('.grow').before(d)}
+  const sr=speechRow(b);if(sr){el.querySelector('.grow').after(sr);speechActs()}
  }
  startEnd(b.type==='video'?null:b);
  $('del').onclick=()=>remove(b.id);
@@ -633,7 +677,7 @@ async function fetchDetails(id){if(DETASK.has(id))return;DETASK.add(id);let got=
 let raf=0,last=0;
 function tick(ts){if(!S.playing)return;S.t+=(ts-last)/1000;last=ts;if(S.t>=total()){S.t=0}monitor();raf=requestAnimationFrame(tick)}
 function toggleSound(){SOUND=!SOUND;monitor()}
-function togglePlay(){if(!B.length)return;S.playing=!S.playing;if(S.playing){if(S.t>=total()-.05)S.t=0;last=performance.now();raf=requestAnimationFrame(tick)}else cancelAnimationFrame(raf);monitor(true)}
+function togglePlay(){if(!B.length)return;if(SPID){stopLine();speechActs()}S.playing=!S.playing;if(S.playing){if(S.t>=total()-.05)S.t=0;last=performance.now();raf=requestAnimationFrame(tick)}else cancelAnimationFrame(raf);monitor(true)}
 $('play').onclick=togglePlay;$('snd').onclick=toggleSound;$('scr').addEventListener('click',togglePlay);
 function seek(t){S.t=t;monitor(true)}
 
@@ -649,13 +693,13 @@ function foot(){
  const run=B.findIndex((b,i)=>state(i)==='run'),waiting=B.filter((b,i)=>state(i)==='wait').length;
  if(SV&&SV.generating){
   const pr=run>=0?(SVB(B[run].id)||{}).progress:null,pct=pr&&pr.percent!=null?Math.round(Number(pr.percent))||0:0;
-  st.innerHTML=(SV.stopping?T('timeline.stopping'):run>=0?(waiting?tn('timeline.generating_block',waiting,{block:run+1}):T('timeline.generating_block_alone',{block:run+1})):T('timeline.queued_in_comfyui'))+RF()+`<div class="pg"><i style="width:${pct}%"></i></div>`;bindRF();
+  st.innerHTML=(SV.stopping?T('timeline.stopping'):run>=0?(waiting?tn('timeline.generating_block',waiting,{block:run+1}):T('timeline.generating_block_alone',{block:run+1})):SV.saying?`<b>${T('timeline.speech_making')}</b>`:T('timeline.queued_in_comfyui'))+RF()+`<div class="pg"><i style="width:${pct}%"></i></div>`;bindRF();
   c.textContent=T('timeline.stop');c.className='b1 ghostb';c.disabled=busy||SV.stopping;c.onclick=()=>act({action:'stop'});return}
  if(SV&&SV.improving){improvingFoot(st,c);return}
  if(SV&&SV.joining){st.innerHTML=T('timeline.joining_the_blocks_into_one_video')+RF()+'<div class="pg"><i style="width:60%"></i></div>';bindRF();c.textContent=T('timeline.joining');c.disabled=true;return}
  if(!B.length){st.innerHTML=T('timeline.the_timeline_is_empty');c.textContent=T('timeline.generate');c.disabled=true;return}
  const bad=B.map((b,i)=>i).filter(i=>state(i)==='invalid');
- if(bad.length){st.innerHTML=needsText(B[bad[0]])?T('timeline.block_write_what_happens',{block:bad[0]+1}):T('timeline.block_needs_a_start_image',{block:bad[0]+1});c.textContent=T('timeline.generate');c.disabled=true;return}
+ if(bad.length){st.innerHTML=needsText(B[bad[0]])?T('timeline.block_write_what_happens',{block:bad[0]+1}):plan(bad[0]).op?`${T('timeline.block')} ${bad[0]+1}: ${esc(sayBad(B[bad[0]])||((SVB(B[bad[0]].id)||{}).plan||{}).problem||'')}`:T('timeline.block_needs_a_start_image',{block:bad[0]+1});c.textContent=T('timeline.generate');c.disabled=true;return}
  if(n.length){spec(false);const t=n.reduce((a,i)=>a+cost(i),0)+qCost();
   st.innerHTML=tn('timeline.blocks_to_generate',n.length);
   c.textContent=T('timeline.generate_video_about',{time:mins(t)});
@@ -728,7 +772,7 @@ function toMedia(x){return {k:x.kind==='image'?'img':'vid',src:x.url||'',img:x.t
 function fromServer(v){return linked(v.blocks.map(x=>x.kind==='video'?{id:x.id,type:'video',m:x.media,in:Number(x.cut_in)||0,out:x.cut_out!=null?Number(x.cut_out):((MEDIA[x.media]||{}).len||5),cut:!x.joined}:
  {id:x.id,type:x.start?'image':'prompt',...(x.start?{m:x.start}:{}),...(x.end?{end:x.end}:{}),text:x.prompt||'',secs:Number(x.seconds)||1,cut:!x.joined,
   ...(x.motion?{pace:x.motion}:{}),...(x.end_match&&x.end_match!=='exact'?{endm:x.end_match}:{}),...(x.seed!=null?{seed:x.seed}:{}),
-  who:(x.who||[]).map(w=>({id:w.id,variant:w.variant||null,words:!!w.words})),...(x.picture?{pic:x.picture}:{})}))}
+  ...(x.speech?{say:{...x.speech}}:{}),who:(x.who||[]).map(w=>({id:w.id,variant:w.variant||null,words:!!w.words})),...(x.picture?{pic:x.picture}:{})}))}
 /* A seam the chat joined onto a block that starts on an image (the block before ends
    there) shows as a cut with that image as the end: a link here means only "carries on".
    It goes back as it came while the person leaves that seam and that end alone. */
@@ -742,21 +786,22 @@ function toServer(A=B){return A.map((b,i)=>{const R=A[i+1],L=A[i-1];
  {id:b.id,kind:'gen',start:b.type==='image'?b.m:null,end:keep?null:b.end||null,prompt:b.text||'',seconds:b.secs,joined:!b.cut||i===0||kept||!!b.lj,
   // A pace or a near end only where this kind of block takes it (it may have changed kind).
   motion:b.pace&&MODEL.caps.pace[kindOf(i,A)]?b.pace:null,end_match:b.endm&&endNear(i,A)?b.endm:'exact',seed:b.seed!=null?b.seed:null,
-  who:(b.who||[]).map(w=>({id:w.id,variant:w.variant||null,words:!!w.words})),picture:b.pic||null}})}
+  speech:b.say&&sayText(b)?{who:b.say.who,text:sayText(b)}:null,who:(b.who||[]).map(w=>({id:w.id,variant:w.variant||null,words:!!w.words})),picture:b.pic||null}})}
 /* What the page sends: every block by id (the order and which blocks there are), with
    only the fields it changed since it last read the scene. The server keeps the rest,
    so a start picture that came meanwhile is not sent back empty. */
 function changes(){const old=Object.fromEntries(toServer(BASE).map(x=>[x.id,x]));
  return toServer(B).map(x=>{const o=old[x.id];if(!o||o.kind!==x.kind)return x;
   const out={id:x.id,kind:x.kind};for(const k in x)if(JSON.stringify(x[k])!==JSON.stringify(o[k]))out[k]=x[k];return out})}
-function apply(v,replace){
- const wasDirty=dirty();
+/* `keep`: what the page has now was changed after `v` was asked for, and stays */
+function apply(v,replace,keep){
+ const wasDirty=keep||dirty();
  if(!replace&&wasDirty&&SV&&v.version!==SCENE.version&&!SCENE.told){SCENE.told=true;flash(T('timeline.the_scene_also_changed_in_the'))}
  if(v.join_error&&(!SV||SV.join_error!==v.join_error))setTimeout(()=>flash(T('timeline.could_not_join')+v.join_error),0);
  SV=v;if(replace||!wasDirty){SCENE.version=v.version;SCENE.told=false}
  if(v.tell)setTimeout(()=>tellDone(v),0);
  const c=v.caps||{};MODEL={label:c.label||v.model,size:c.size_param&&v.size?`${c.size_param==='resolution'?v.size+'p':v.size}`:'',fps:c.fps||16,maxSecs:c.max_seconds||5,
-  caps:{endFrame:!!c.end_frame,loop:!!c.loop,cont:!!c.continue,text:!!c.text_start,audio:!!c.audio,pace:c.pace||{},motions:c.motions||[],endMatch:!!c.end_match,rates:c.rates||{}},
+  caps:{endFrame:!!c.end_frame,loop:!!c.loop,cont:!!c.continue,text:!!c.text_start,audio:!!c.audio,speech:c.speech||{},pace:c.pace||{},motions:c.motions||[],endMatch:!!c.end_match,rates:c.rates||{}},
   motion:v.pace_default||null};
  FPS=MODEL.fps;MAXG=MODEL.maxSecs;
  for(const [id,m] of Object.entries(v.media||{}))MEDIA[id]=toMedia(m);
@@ -766,14 +811,15 @@ function apply(v,replace){
   if(id&&!MEDIA[id])MEDIA[id]={k,src:'',img:'',len:Number(x.cut_out)||5,name:T('timeline.media_that_no_longer_exists')};
  const fresh=fromServer(v);
  let replaced=false;
- if(replace||!wasDirty){if(JSON.stringify(fresh)!==JSON.stringify(B)){B=JSON.parse(JSON.stringify(fresh));replaced=true}if(replace)PK={}}
+ if(replace||!wasDirty){if(canon(fresh)!==canon(B)){const held=new Map(B.map(b=>[b.id,b.held]));B=JSON.parse(JSON.stringify(fresh));B.forEach(b=>{if(held.get(b.id)&&!b.say)b.held=held.get(b.id)});replaced=true}if(replace)PK={}}
  else takePictures(fresh);
  BASE=fresh;
  B.forEach(b=>{const n=parseInt(String(b.id).replace(/\D/g,''),10);if(n>=uid)uid=n+1});
  fix();scale();
  // Keep the prompt being typed: rebuild the inspector only when its block was replaced.
  // A read that changed nothing on screen keeps the inspector (a click on it is not lost) and the playhead.
- if(!S.drag){const typing=document.activeElement&&document.activeElement.id==='tx';CH=changedList();draw(replaced||(!typing&&(replace||selKey()!==insKey)),false)}
+ if(!S.drag){const typing=document.activeElement&&['tx','sy-t'].includes(document.activeElement.id);CH=changedList();draw(replaced||(!typing&&(replace||selKey()!==insKey)),false)}
+ speechActs();lineCame();
  if(retired())return;
  schedule();
 }
@@ -802,24 +848,24 @@ async function refresh(force){
  finally{READING=false;if(AGAIN){AGAIN=false;refresh(true)}else schedule()}
 }
 let timer=0,POLL=true;
-function schedule(){clearTimeout(timer);if(!POLL||!SCENE.id||!host.resources||retired())return;const fast=SV&&(SV.generating||SV.joining||SV.improving||SV.drawing);timer=setTimeout(()=>refresh(false),MISSES>=3?60000:fast?2500:15000)}
+function schedule(){clearTimeout(timer);if(!POLL||!SCENE.id||!host.resources||retired())return;const fast=SV&&(SV.generating||SV.joining||SV.improving||SV.drawing||SV.saying);timer=setTimeout(()=>refresh(false),MISSES>=3?60000:fast?2500:15000)}
 setInterval(()=>{if(POLL&&SCENE.id&&host.resources&&!READING&&Date.now()-LASTREAD>(MISSES>=3?90000:45000)&&!retired())refresh(false)},20000);
 async function reload(){
  if(host.resources){await refresh(true);return}
  try{const d=parse(await host.callTool('scene_edit',{scene_id:SCENE.id}));if(!d.error)apply(d,true)}catch(e){}
 }
 async function act(extra){
- if(busy||!SCENE.id)return;busy=true;foot();
+ if(busy||!SCENE.id)return false;busy=true;foot();let ok=false;
  try{// Blocks go only when the page changed them, and never before it has the scene.
-  const args=SV&&JSON.stringify(B)!==JSON.stringify(BASE)?{scene_id:SCENE.id,version:SCENE.version,blocks:changes(),...extra}:{scene_id:SCENE.id,...(SV?extra:{})};
+  const sent=canon(B),args=SV&&canon(B)!==canon(BASE)?{scene_id:SCENE.id,version:SCENE.version,blocks:changes(),...extra}:{scene_id:SCENE.id,...(SV?extra:{})};
   if(SV&&Object.keys(PK).length)args.picks=PK;
   const r=await host.callTool('scene_edit',args),data=parse(r);
   if(r&&r.isError||data.error){
    if(data.outdated){await reload();flash(T('timeline.the_scene_changed_in_the_chat'))}
    else flash(data.error||T('timeline.that_did_not_work'))}
-  else {apply(data,true);if(extra.action==='join')flash(T('timeline.joining_the_blocks_the_video_shows'))}
+  else {const same=canon(B)===sent;if(!same){SCENE.version=data.version;PK={}}apply(data,same,!same);ok=true;if(extra.action==='join')flash(T('timeline.joining_the_blocks_the_video_shows'))}
  }catch(e){flash(T('timeline.could_not_reach_arthouse')+(e.message||e))}
- busy=false;foot();
+ busy=false;foot();lineCame();return ok;
 }
 function openLink(url){url=okUrl(url);if(!/^https?:/i.test(url))return;host.request('ui/open-link',{url}).catch(()=>window.open(url,'_blank','noopener'))}
 
@@ -829,7 +875,7 @@ lane$.addEventListener('pointerdown',e=>{
  if(e.button>0)return;const el=e.target.closest('.blk');if(!el)return;
  const id=el.dataset.b,i=B.findIndex(b=>b.id===id),b=B[i],eg=e.target.closest('[data-e]');
  const r=lane$.getBoundingClientRect();
- S.drag={id,i,b,x0:e.clientX,ox:e.clientX-r.left-parseFloat(el.style.left),moved:false,mode:eg?eg.dataset.e:'move',orig:{in:b.in,out:b.out,secs:b.secs},to:i,snap:snap()};
+ S.drag={id,i,b,x0:e.clientX,ox:e.clientX-r.left-parseFloat(el.style.left),moved:false,mode:eg?eg.dataset.e:'move',orig:{in:b.in,out:b.out,secs:len(b)},to:i,snap:snap()};
  lane$.setPointerCapture(e.pointerId);
 });
 let spOn=null;
@@ -853,8 +899,8 @@ lane$.addEventListener('pointermove',e=>{
   if(b.type==='video'){const Lm=MEDIA[b.m].len,ds=Math.round(dx/S.pps*4)/4;
    if(d.mode==='r')b.out=Math.min(Lm,Math.max(d.orig.in+.5,d.orig.out+ds));else b.in=Math.max(0,Math.min(d.orig.out-.5,d.orig.in+ds));
    $('hint').textContent=T('timeline.using_s_to_s_of_the',{start:fs(b.in),end:fs(b.out)})}
-  else{const want=Math.round(d.orig.secs+dx/S.pps);d.over=want>MAXG;b.secs=Math.min(MAXG,Math.max(1,want));
-   $('hint').textContent=d.over?T('timeline.makes_up_to_s_per_block',{label:MODEL.label,MAXG}):`${b.secs} s`}
+  else{const want=Math.round(d.orig.secs+dx/S.pps);d.over=want>MAXG;b.secs=Math.min(MAXG,Math.max(needSecs(b),want));
+   $('hint').textContent=d.over?T('timeline.makes_up_to_s_per_block',{label:MODEL.label,MAXG}):`${len(b)} s`}
   lane();foot();
  }
 });
@@ -953,7 +999,7 @@ document.addEventListener('keydown',e=>{
  if((e.key==='Delete'||e.key==='Backspace')&&S.sel&&onBlk){e.preventDefault();remove(S.sel)}
  const fbk=document.activeElement.closest&&document.activeElement.closest('#lane .blk');
  if(fbk&&e.altKey&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){e.preventDefault();const i=B.findIndex(b=>b.id===fbk.dataset.b),j=i+(e.key==='ArrowLeft'?-1:1);if(j>=0&&j<B.length){save();const it=B.splice(i,1)[0];it.cut=false;B.splice(j,0,it);B[0].cut=false;S.sel=it.id;draw()}}
- else if(fbk&&e.shiftKey&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){e.preventDefault();const b=B.find(x=>x.id===fbk.dataset.b);if(b&&b.type!=='video'){save();b.secs=Math.min(MAXG,Math.max(1,b.secs+(e.key==='ArrowLeft'?-1:1)));scale();draw()}}
+ else if(fbk&&e.shiftKey&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){e.preventDefault();const b=B.find(x=>x.id===fbk.dataset.b);if(b&&b.type!=='video'){save();b.secs=Math.min(MAXG,Math.max(needSecs(b),len(b)+(e.key==='ArrowLeft'?-1:1)));scale();draw()}}
 });
 $('undo').onclick=undo;$('redo').onclick=redo;
 
@@ -1053,6 +1099,92 @@ function sheet(id,anchor){
   <p class="how" style="margin:0">${T('timeline.to_add_or_change_an_element')}</p>`;
  placePop(p,anchor);castStrip();lane();
 }
+/* ---- a line of speech in a block ---- */
+const SAYI=s=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 21l2-5.6A8.5 8.5 0 1 1 21 11.5z"/></svg>`;
+const PLAYI='<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>',PAUSEI='<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>',AGAINI='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>';
+const WHOS={},LINE_MAX=300,SPA=new Audio();let SPID=null,SPWANT=null,SPNEXT=false;
+/* a line that is there is always shown, so it can be taken out */
+const takesLine=i=>!!MODEL.caps.speech[kindOf(i)],canSay=i=>takesLine(i)||!!B[i].say;
+const chars=()=>CASTE().filter(c=>c.kind==='character');
+/* only who is in the block speaks: the one chosen, else the first with a voice */
+const inBlock=b=>(b.who||[]).map(w=>entryOf(w.id)).filter(c=>c&&c.kind==='character');
+function speaker(b){const L=inBlock(b),id=(b.say||{}).who||WHOS[b.id];return L.find(c=>c.id===id)||L.find(c=>c.voice)||L[0]||null}
+/* who is in the block changed: the line goes to who is left, or waits for someone to come back */
+function lineFollows(b){const c=speaker(b),was=(b.say||{}).who;
+ if(!c){if(b.say){b.held=b.say.text;delete b.say}}
+ else if(b.say){if(b.say.who!==c.id)b.say={...b.say,who:c.id}}
+ else if(b.held&&c.voice){b.say={who:c.id,text:b.held};delete b.held}
+ lineStale();const now=(b.say||{}).who;if(was!==now||!c)say5(!c?T('timeline.speech_nobody'):now?T('timeline.speech_who',{name:c.name}):'')}
+/* what plays is the line its block says now, or nothing */
+function lineStale(){if(!SPID)return;const b=B.find(x=>x.id===SPID),l=b&&lineOf(b);if(!l||okUrl(l.url)!==SPA.getAttribute('src'))stopLine()}
+/* the words as the server keeps them: none without a letter or a number */
+const sayText=b=>{const t=((b.say||{}).text||'').replace(/[<>]/g,' ').replace(/\s+/g,' ').trim();return /[\p{L}\p{N}]/u.test(t)?t:''};
+/* the audio made from what the block says now */
+function lineOf(b){const l=(SVB(b.id)||{}).line;return l&&l.url&&b.say&&l.text===sayText(b)&&l.who===b.say.who&&(entryOf(l.who)||{}).voice?l:null}
+const needSecs=b=>{const l=b.type==='video'?null:lineOf(b);return l?Math.min(MAXG,l.needs):1};
+/* the longest clip of this kind, as the server last said */
+const mostSecs=b=>Math.min(MAXG,((SVB(b.id)||{}).plan||{}).max_seconds||MAXG);
+const tooLong=b=>{const l=b.type==='video'?null:lineOf(b);return !!l&&l.needs>mostSecs(b)};
+/* why a block's line keeps it from being made */
+function sayBad(b){if(b.type==='video'||!sayText(b))return '';const c=speaker(b);
+ return !c?T('timeline.speech_nobody'):c.id!==b.say.who?T('timeline.speech_absent'):!c.voice?T('timeline.speech_no_voice_of',{name:c.name}):MODEL.caps.speech.image&&!takesLine(B.indexOf(b))?T('timeline.speech_not_in_a_loop'):tooLong(b)?T('timeline.speech_too_long'):''}
+const lineMaking=b=>!!(SVB(b.id)||{}).line_making;
+/* why these very words could not be said */
+const lineError=b=>{const x=SVB(b.id)||{};return x.line_error&&x.speech&&x.speech.who===(b.say||{}).who&&x.speech.text===sayText(b)?x.line_error:''};
+function stopLine(){SPA.pause();SPID=null}
+SPA.addEventListener('ended',()=>{SPID=null;speechActs()});
+function playLine(b){const l=lineOf(b);if(!l)return;if(SPID===b.id){stopLine();speechActs();return}
+ if(S.playing)togglePlay();SPA.src=okUrl(l.url);SPID=b.id;SPA.play().catch(()=>{SPID=null;speechActs()});speechActs()}
+function askLine(b,again){const id=b.id,go=async()=>{if(busy)return setTimeout(go,300);const n=B.find(x=>x.id===id);if(!n||!sayText(n))return;
+  SPWANT=id;SPNEXT=false;say5(T('timeline.speech_making'));if(!await act({action:'line',block:id,again:!!again})&&SPWANT===id){SPWANT=null;say5('')}};go()}
+/* once made, the line asked for is played; Enter pressed on other words meanwhile asks for those */
+function lineCame(){if(!SPWANT||busy)return;const b=B.find(x=>x.id===SPWANT);if(!b){SPWANT=null;return}
+ if(lineMaking(b))return;SPWANT=null;const bad=lineError(b);
+ if(SPNEXT&&!lineOf(b)&&!bad&&sayText(b)&&!sayBad(b)){askLine(b);return}
+ if(lineOf(b)&&!bad&&!sayBad(b)){say5(T('timeline.speech_ready'));if(S.sel===b.id&&SPID!==b.id)playLine(b)}else say5('')}
+function say5(t){const n=$('say5');if(n)n.textContent=t}
+function speechRow(b){
+ const i=B.indexOf(b);if(!canSay(i)||!chars().length)return null;
+ const c=speaker(b),im=c&&castPic(c,null),many=inBlock(b).length>1,row=document.createElement('div');row.className='sy';
+ row.innerHTML=`<label class="lab" for="sy-t">${T('timeline.speech')}</label><div class="syb${c?'':' off'}">${c?`<${many?'button type="button" aria-haspopup="menu" aria-expanded="false"':'span role="img"'} class="syw" id="sy-w" aria-label="${esc(T('timeline.speech_who',{name:c.name}))}" title="${esc(c.name)}"><i style="${im?`background-image:url(&quot;${esc(CU(im))}&quot;)`:''}">${im?'':esc(c.name[0])}</i>${many?CHEVI:''}</${many?'button':'span'}>`:''}<textarea id="sy-t" rows="1" aria-describedby="sy-m" maxlength="${LINE_MAX}" placeholder="${esc(!c?T('timeline.speech_nobody'):c.voice?T('timeline.speech_eg',{name:c.name}):T('timeline.speech_no_voice_of',{name:c.name}))}"${c&&(c.voice||sayText(b))?'':' disabled'}>${esc((b.say||{}).text||'')}</textarea><div class="sya" id="sy-a"></div></div><div id="sy-m"></div>`;
+ const t=row.querySelector('textarea');let first=true;
+ t.addEventListener('input',()=>{if(first){save();first=false;$('undo').disabled=false}
+  if(t.value.trim())b.say={who:speaker(b).id,text:t.value.replace(/\n/g,' ')};else delete b.say;
+  if(SPID===b.id)stopLine();scale();lane();foot();speechActs()});
+ t.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();first=true;if(!sayText(b)||!(speaker(b)||{}).voice)return;if(lineMaking(b)){SPWANT=b.id;SPNEXT=true}else lineOf(b)?playLine(b):askLine(b)}});
+ t.addEventListener('blur',()=>{if(!ptrDown)setTimeout(catchUp,0)});
+ if(many)row.querySelector('#sy-w').onclick=e=>{e.stopPropagation();speakerMenu(b,e.currentTarget)};
+ return row}
+const fitLine=t=>{t.style.height='32px';t.style.height=Math.min(95,t.scrollHeight)+'px'};
+/* the panel drawn again keeps the focus and the caret where they were */
+function inspector(){if(SPID&&SPID!==S.sel)stopLine();
+ const a=document.activeElement,inn=a&&$('ins').contains(a),id=inn&&a.id,k=inn&&a.dataset.k,wa=inn&&a.dataset.wa,same=insSel===S.sel,c=inn&&a.tagName==='TEXTAREA'?[a.selectionStart,a.selectionEnd]:null;insSel=S.sel;
+ panel();if(!inn||!same)return;
+ const n=id?$(id):k?$('ins').querySelector(`[data-k="${k}"]`)||$('ins').querySelector('[data-k=p]'):wa?[...$('ins').querySelectorAll('[data-wa]')].find(x=>x.dataset.wa===wa):null;if(n){n.focus({preventScroll:true});if(c&&n.setSelectionRange)n.setSelectionRange(...c)}}
+let insSel=null;
+function speechActs(){const el=$('sy-a');if(!el)return;const b=B.find(x=>x.id===S.sel);if(!b)return;
+ const l=lineOf(b),mk=lineMaking(b),on=SPID===b.id,fa=document.activeElement&&el.contains(document.activeElement)?document.activeElement.dataset.k:null,c=speaker(b);
+ if(!(mk&&sayText(b)&&el.querySelector('.spin')))el.innerHTML=!sayText(b)?'':mk?`<button type="button" class="go" data-k="p" aria-label="${T('timeline.speech_making')}" aria-disabled="true"><i class="spin"></i></button>`:
+  `${l?`<span class="tm">${fs(l.seconds)} s</span><button type="button" data-k="a" aria-label="${T('timeline.speech_again')}" title="${T('timeline.speech_again')}">${AGAINI}</button>`:''}<button type="button" class="go" data-k="p" aria-label="${on?T('timeline.pause'):T('timeline.speech_hear')}" title="${on?T('timeline.pause'):T('timeline.speech_hear')}"${c&&c.voice?'':' disabled'}>${on?PAUSEI:PLAYI}</button>`;
+ const p=el.querySelector('[data-k=p]'),a=el.querySelector('[data-k=a]');
+ if(p&&!mk)p.onclick=()=>l?playLine(b):askLine(b);if(a)a.onclick=()=>{stopLine();askLine(b,true)};
+ const ta=$('sy-t');if(ta){const y=ta.scrollTop;fitLine(ta);ta.scrollTop=y}
+ const bl=$('blen');if(bl)bl.textContent=len(b)+' s';
+ if(fa){const n=el.querySelector(`[data-k=${fa}]`)||p;n&&n.focus()}
+ const m=$('sy-m'),w=sayBad(b)||(!mk&&lineError(b)?`${T('timeline.speech_failed')} ${lineError(b)}`:'');
+ const h=w?`<p class="warn" role="alert">${esc(w)}</p>`:'';if(m._h!==h)m.innerHTML=m._h=h;if(ta){if(w)ta.setAttribute('aria-invalid','true');else ta.removeAttribute('aria-invalid')}}
+function speakerMenu(b,anchor){const p=$('pop');if(POPC==='say'){closeCast();anchor.setAttribute('aria-expanded','false');return}
+ closePop();POPC='say';p.className='pop menu2';anchor.setAttribute('aria-expanded','true');const cur=(speaker(b)||{}).id,all=[...inBlock(b).filter(c=>c.voice),...inBlock(b).filter(c=>!c.voice)];
+ p.innerHTML=all.map(c=>`<button type="button" role="menuitemradio" data-sw="${esc(c.id)}" aria-checked="${c.id===cur}"${c.voice?'':' disabled'}><i class="in" style="${castPic(c,null)?`background-image:url(&quot;${esc(CU(castPic(c,null)))}&quot;)`:''}">${castPic(c,null)?'':esc(c.name[0])}</i>${esc(c.name)}${c.voice?'':`<small>${T('timeline.speech_no_voice')}</small>`}</button>`).join('');
+ p.setAttribute('role','menu');p.setAttribute('aria-label',T('timeline.speech'));
+ const done=()=>{closeCast();const w=$('sy-w');if(w){w.setAttribute('aria-expanded','false');w.focus()}};
+ p.querySelectorAll('[data-sw]').forEach(x=>x.onclick=e=>{e.stopPropagation();const id=x.dataset.sw;if(id!==(b.say?b.say.who:(speaker(b)||{}).id)){WHOS[b.id]=id;say5(T('timeline.speech_who',{name:entryOf(id).name}));if(b.say){save();b.say={...b.say,who:id}}if(SPID===b.id)stopLine();scale();draw()}done();const t=$('sy-t');t&&t.focus()});
+ p.onkeydown=e=>{const L=[...p.querySelectorAll('button:not(:disabled)')],k=L.indexOf(document.activeElement);
+  if(e.key==='Escape'){e.stopPropagation();done()}else if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();L[(k+(e.key==='ArrowDown'?1:L.length-1))%L.length].focus()}else if(e.key==='Tab')done()};
+ placePop(p,anchor);(p.querySelector('[aria-checked=true]:not(:disabled)')||p.querySelector('button:not(:disabled)')||p).focus({preventScroll:true})}
+function sayMark(b,px){if(b.type==='video'||!sayText(b)||!canSay(B.indexOf(b)))return '';const l=lineOf(b);
+ return `${px<60+18*Math.min(3,(b.who||[]).length)?'':`<span class="sayi" title="${esc(sayText(b))}">${SAYI(13)}</span>`}${l?`<i class="say" style="width:${Math.min(100,l.seconds/len(b)*100).toFixed(1)}%"></i>`:''}`}
+
 /* who is in the selected block: a tap puts them in or takes them out; someone with
    looks gets a menu */
 function whoRow(b){
@@ -1067,7 +1199,7 @@ function whoRow(b){
  return row;
 }
 /* variant: a look id or null to put them in; undefined to take them out */
-function setWho(b,id,variant,words,saved){if(!saved)save();const who=(b.who||[]).filter(w=>w.id!==id);if(variant!==undefined)who.push({id,variant:words?null:variant,words:!!words});b.who=who;
+function setWho(b,id,variant,words,saved){if(!saved)save();const who=(b.who||[]).filter(w=>w.id!==id);if(variant!==undefined)who.push({id,variant:words?null:variant,words:!!words});b.who=who;lineFollows(b);
  // Someone in a block that starts on nothing of its own: it starts on a picture made
  // from its text (the old image is kept to choose again).
  if(variant!==undefined&&b.type!=='video'&&!b.pic&&b.type!=='image'){b.pic='elements';b.cut=true}
@@ -1271,7 +1403,7 @@ function setLang(locale){if(!useLang(locale))return;
  if(DET)DET.setLocale(LANG);
  if(!$('pop').hidden)closePop();
  delete $('play').dataset.on;lastShown='';
- if(!S.drag){const typing=document.activeElement&&document.activeElement.id==='tx';draw(!typing,false)}
+ if(!S.drag){const typing=document.activeElement&&['tx','sy-t'].includes(document.activeElement.id);draw(!typing,false)}
 }
 setLang(navigator.language);
 scale();draw();

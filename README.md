@@ -187,7 +187,7 @@ make what goes with it (a voice). They are never a model to choose: the chat lis
 | Package | Extra | Works on | What the chat can do | Status | Min. VRAM |
 |---|---|---|---|---|---|
 | `video` | Video finishing | video | Make a clip smoother or larger, cut it, or join two, made here or uploaded | tested | 12 GB (ComfyUI peaked near 11 GB on a 48 GB card) |
-| `voice` | Character voices | video | Make a voice from a description, then say any line in that same voice. `h3` makes the clip around the line (`speech`), so a character sounds the same in every video | tested | 8 GB, with 32 GB of RAM (about 6 s a line on an RTX 3070) |
+| `voice` | Character voices | video | Make a voice from a description, then say any line in that same voice. `h3` makes the clip around the line (`speech`), so a character sounds the same in every video, and the scene editor does both from the words written in a block | tested | 8 GB, with 32 GB of RAM (about 6 s a line on an RTX 3070) |
 | `angles` | New angles of a place | images | See the place in a picture from another side, from above or below, nearer or farther, or one part of it up close | tested | 8 GB, with 32 GB of RAM (30 to 38 s an image on an RTX 3070) |
 
 ### What each package can do
@@ -270,7 +270,7 @@ fill the image gaps.
 | `get_guide` | Start here: the model's prompt guide, sizes and params |
 | `render` | Render one image; returns the file path, the seed and a preview. `@Name` in the prompt brings a character kept in the elements (its words, picture, LoRAs and model file), and a new character can be offered for keeping. With `control`, the new image follows an earlier one (its outlines, its pose, its character or its style, for a package that declares `controls`) |
 | `run_workflow` | Run one of the workflows `get_guide` lists (a clip from an image, continuing a clip, cutting, joining, smoothing, enlarging, or another view of a place from its picture), with the inputs in one object; an image or a video goes in by its `generation_id`. A video comes back as a file, with a contact sheet to look at; an audio (FLAC, MP3 or Opus), as a file with its length. It runs as asked, with no confirmation; after a draft, the result carries the package's larger size and about how long it takes, for the assistant to offer |
-| `plan_scene` | Lay out a video of several clips as blocks on a track and open the scene editor in the chat, where the user reorders, cuts, retimes, swaps pictures and generates. Blocks name the elements in them; their start pictures are drawn from those |
+| `plan_scene` | Lay out a video of several clips as blocks on a track and open the scene editor in the chat, where the user reorders, cuts, retimes, swaps pictures and generates. Blocks name the elements in them; their start pictures are drawn from those. A character with a voice says a line in a block (`h3`, with the `voice` package): the line is made first and the clip around it |
 | `get_scene` | Read a scene as it is now, including what the user changed in the editor |
 | `scene_update` | Change a scene or act on it (blocks, pace, quality, joining) |
 | `render_scene` | Generate the blocks that have no video yet or changed, block by block, in the background |

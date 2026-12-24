@@ -397,6 +397,9 @@ A weakness that is written down is acceptable; one the chat walks into is not.
       knows characters by name), read against the other image models' lines. A video
       model has it only from a comparison with the others; its facts (sound, length,
       time) come from `timeline`.
+- [ ] A video model whose workflows take a ready line (an `audio` parameter with `quoted_in`)
+      has `timeline.speech`, the sentence that puts the line in a scene block's prompt, with
+      `{who}` and `{text}`.
 - [ ] `python -m arthouse.catalog` was run (it rewrites `models/index.json`) and the
       package has its row in the README's "Supported models" table.
 - [ ] `status: tested`, once all of the above holds; `experimental` until then.

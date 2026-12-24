@@ -484,6 +484,15 @@ def keep_voice(data_dir: Path, entry: Entry, sound: bytes) -> str:
     return name
 
 
+def voice_mark(entry: Entry) -> str | None:
+    """What a line said by the character is said with: another voice, or other words of
+    the same recording, is another mark. None without a voice."""
+    if entry.voice is None or entry.kind != "character":
+        return None
+    return hashlib.sha256(f"{entry.id}|{entry.voice.file}|{entry.voice.says}".encode()
+                          ).hexdigest()[:12]
+
+
 def voice_path(data_dir: Path, entry: Entry, voice: Voice) -> Path:
     return folder(data_dir, entry.id) / Path(voice.file).name
 

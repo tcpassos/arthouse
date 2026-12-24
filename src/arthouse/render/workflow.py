@@ -433,7 +433,7 @@ def _check_speech(key: str, spec: ParamSpec, specs: dict[str, ParamSpec],
     raised: dict[str, Any] = {}
     if spec.within is not None:
         length, most = spec.within.param, specs[spec.within.param].max
-        needs = math.ceil(gen.duration_seconds + spec.within.spare)
+        needs = spec.within.needs(gen.duration_seconds)
         if length in values and values[length] < needs:
             line = f"{key}: {gen.id} lasts {gen.duration_seconds:g} seconds"
             if most is not None and needs > most:

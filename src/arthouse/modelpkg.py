@@ -17,12 +17,13 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import re
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, field_validator, model_validator
 
 from arthouse.render import control as control_mod
 from arthouse import guide_parts, install
@@ -108,6 +109,10 @@ class Within(BaseModel):
     model_config = ConfigDict(extra="forbid")
     param: str
     spare: float = Field(ge=0, default=0)
+
+    def needs(self, seconds: float) -> int:
+        """The shortest clip, in whole seconds, that holds an audio of `seconds`."""
+        return math.ceil(seconds + self.spare)
 
 
 class Unless(BaseModel):
@@ -798,6 +803,10 @@ class Timeline(BaseModel):
     #: "overall_soundscape:"). The scene's style and an element's look go in before it
     #: when a block's prompt has it, else at the end.
     words_before: str | None = Field(default=None, min_length=1)
+    #: How the prompt of a block says that a character says a line (h3): `{who}` and
+    #: `{text}` are put in, after what happens and before the scene's style. The operations
+    #: that take the line as an audio (`quoted_in`) are the ones whose blocks may have it.
+    speech: str | None = None
     #: The workflow that shows an image at a moment inside the clip, not at its start.
     #: Run with `run_workflow`: no block of a scene uses it.
     image_at: str | None = None
@@ -810,6 +819,13 @@ class Timeline(BaseModel):
     #: the draft's size and pace) took on a 48 GB card (A40), the model's loading included: what `get_guide` tells the chat when it chooses among video
     #: models. Absent: not measured.
     draft_minutes: float | None = Field(default=None, gt=0)
+
+    @field_validator("speech")
+    @classmethod
+    def _speech_has_its_parts(cls, value: str | None) -> str | None:
+        if value is not None and not ("{who}" in value and value.count("{text}") == 1):
+            raise ValueError("speech says where {who} and {text} (once) go")
+        return value
 
     @property
     def end_frame(self) -> bool:

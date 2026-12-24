@@ -19,5 +19,13 @@ inaudible room tone.` and `non_diegetic_music: N/A`.
 To go on with another line, `extend` the video with a new audio of the same sample. A clip
 without speech is made as usual, and has sounds of its own.
 
-Scenes (`plan_scene`) do not take a ready line: make the clips with `run_workflow`, and join
-them with `video.join`.
+## In a scene
+For someone with a voice in the elements, a scene does all this by itself: give the block
+`speech: {who: "Mira", text: "Você chegou bem na hora."}`. The line is made first, in their
+voice, and the clip lasts as long as it needs.
+
+- `text` has only the words, with no language tag. The block's `prompt` says what happens and
+  never repeats them.
+- One speaker a block. A conversation is blocks that take turns, with a cut between them.
+- A line longer than a clip holds is split in two blocks.
+- A block without `speech` has the sounds of its own. A loop takes no line.
