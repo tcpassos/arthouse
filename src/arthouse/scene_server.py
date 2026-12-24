@@ -106,7 +106,7 @@ def _check_media(scene: Scene) -> list[str]:
             if gen is None or gen.status != "done" or not gen.images:
                 problems.append(f"block {n}: `{field}` names '{gen_id}', which is not a finished generation")
             elif workflow_mod.kind_of(gen) != kind:
-                problems.append(f"block {n}: `{field}` must be {'an image' if kind == 'image' else 'a video'}; '{gen_id}' is not")
+                problems.append(f"block {n}: `{field}` must be {workflow_mod.A_KIND[kind]}; '{gen_id}' is not")
     return problems
 
 
@@ -211,8 +211,9 @@ def _thumb(gen: Generation | None) -> str | None:
     if gen is None or not gen.images:
         return None
     path = Path(gen.images[0])
-    if workflow_mod.kind_of(gen) == "image":
-        return srv._image_url(str(path))
+    kind = workflow_mod.kind_of(gen)
+    if kind != "video":
+        return srv._image_url(str(path)) if kind == "image" else None
     still = path.with_name(f"{gen.id}_first.jpg")
     if not still.exists():
         try:
@@ -229,10 +230,10 @@ def _thumb(gen: Generation | None) -> str | None:
 
 def _media_entry(gen: Generation) -> dict[str, Any]:
     kind = workflow_mod.kind_of(gen)
-    entry: dict[str, Any] = {"kind": "image" if kind == "image" else "video",
+    entry: dict[str, Any] = {"kind": kind,
                              "url": srv._image_url(gen.images[0]), "thumb": _thumb(gen),
                              "name": (gen.prompt or gen.operation or "")[:60]}
-    if kind == "video":
+    if kind != "image":
         entry["seconds"] = gen.duration_seconds
     if gen.width and gen.height:
         entry["size"] = [gen.width, gen.height]

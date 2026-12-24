@@ -226,7 +226,7 @@ class Output(BaseModel):
     """What a workflow run by `run_workflow` produces, and the node that saves it."""
     model_config = ConfigDict(extra="forbid")
     node: str
-    type: Literal["video", "image"]
+    type: Literal["video", "image", "audio"]
 
 
 class Operation(BaseModel):
@@ -1436,6 +1436,12 @@ def load_package(root: Path) -> ModelPackage:
         pkg.guide = guide_parts.load(root, sent=[e.guide for e in pkg.library.values() if e.guide])
     except guide_parts.GuideError as exc:
         raise PackageError(f"{pkg.name}: {exc}") from None
+    if "generate" not in pkg.operations and pkg.works_on is None and not any(
+            op.output is not None and op.output.type == "video" for op in pkg.workflows().values()):
+        # It would be listed as a video model, and say it can make what it cannot.
+        raise PackageError(f"{pkg.name}: a package that makes neither images (`generate`) nor "
+                           "videos (a workflow with an `output` of type video) is an extra: "
+                           "say in `works_on` what it goes with")
     if pkg.prompt_fields and not any("positive" in op.slots for op in pkg.workflows().values()):
         raise PackageError(f"{pkg.name}: prompt_fields is for a package with a workflow that "
                            "takes a `prompt`")

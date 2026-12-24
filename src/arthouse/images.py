@@ -38,10 +38,11 @@ PREFIX = "/images/"
 
 #: The only file names the route serves: what `generate.finish` writes. No separators,
 #: no dots before the extension, so nothing outside the images folder can be named.
-_NAME = re.compile(r"^[A-Za-z0-9_-]{1,100}\.(png|jpe?g|webp|gif|mp4|webm)$")
-
 _TYPES = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg",
-          "webp": "image/webp", "gif": "image/gif", "mp4": "video/mp4", "webm": "video/webm"}
+          "webp": "image/webp", "gif": "image/gif", "mp4": "video/mp4", "webm": "video/webm",
+          "flac": "audio/flac", "mp3": "audio/mpeg", "opus": "audio/ogg"}
+
+_NAME = re.compile(rf"^[A-Za-z0-9_-]{{1,100}}\.({'|'.join(_TYPES)})$")
 
 #: A file is read and sent in pieces of this size, so a video is never held whole.
 _CHUNK = 256 * 1024
