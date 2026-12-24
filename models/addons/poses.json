@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "title": "Pose from a picture",
+  "description": "Reads the pose of the people in a picture, fingers included, for the mannequin of `edit_pose` to start from: SAM 3.1 finds them and SAM 3D Body works out the bodies. ComfyUI's own nodes run both.",
+  "license": "SAM 3.1 and SAM 3D Body: SAM License (Meta).",
+  "nodes": [],
+  "models": [
+    {
+      "category": "checkpoints",
+      "url": "https://huggingface.co/Comfy-Org/sam3.1/resolve/main/checkpoints/sam3.1_multiplex_fp16.safetensors"
+    },
+    {
+      "category": "detection",
+      "url": "https://huggingface.co/Comfy-Org/sam-3d-body/resolve/7c974aea58e062252a6cb5b6f9b7f639d545b729/detection/sam_3d_body_dinov3_int8_convrot.safetensors",
+      "sha256": "ba8d4c34a81bc072b3f53db5241074d370b26e3b72ae793630be5344efd28934"
+    }
+  ],
+  "workflows": []
+}

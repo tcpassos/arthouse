@@ -16,8 +16,12 @@ too names under `also` the other wires it replaces, each with the node of the pi
 that feeds it. How the earlier image becomes what the control file expects (an edge
 detector, say) is part of the piece, so nothing here names a node type. `extract`
 names that node: when the image followed is a drawing the user made (see the
-`sketch` tool), it is already lines, so that node is left out and what read its
-output reads the drawing.
+`sketch` tool), it is already lines, so that node is left out, with the nodes that only
+fed it, and what read its output reads the drawing.
+
+A pose the user made on a mannequin (`edit_pose`) comes with pictures of it, ready for a
+control file to read. A control that follows one names the picture it takes as its
+`guide`, and its `extract` node is left out in the same way.
 
 A piece may also read a second picture, `$second_image` (who goes into the place of
 the first, say). A render that asks for such a control names it with
@@ -170,6 +174,23 @@ def check_pair(asked: list[dict[str, Any]], pairs: list[tuple[str, str]]) -> Non
             f"two at once only as: {allowed}" if pairs else "one control at a time"))
 
 
+def placed(control: Any, *, ready: bool = False) -> list[str]:
+    """The nodes of the piece that go in the graph, in their order. With `ready`, the image
+    is what the file expects already: `extract` and the nodes only it reads stay out."""
+    if not ready or control.extract is None:
+        return list(control.nodes)
+    found: set[str] = set()
+    ahead = [next(reversed(control.nodes)), *(extra.node for extra in control.also)]
+    while ahead:
+        key = ahead.pop()
+        if key in found or key == control.extract:
+            continue
+        found.add(key)
+        ahead += [value[0] for value in (control.nodes[key].get("inputs") or {}).values()
+                  if slots.is_link(value)]
+    return [key for key in control.nodes if key in found]
+
+
 def second(control: Any) -> bool:
     """Whether the control reads a second picture (`$second_image`)."""
     return SECOND in used(control.nodes)
@@ -181,15 +202,20 @@ def dialed(control: Any) -> bool:
     return "$strength" in used(control.nodes)
 
 
-def settle(asked: dict[str, Any], kinds: dict[str, Any], *, drawing: bool) -> dict[str, Any]:
+def settle(asked: dict[str, Any], kinds: dict[str, Any], *, drawing: bool,
+           pose: bool = False) -> dict[str, Any]:
     """`asked` (from `parse`) with the kind and the strength filled in, now that it is
-    known whether the image to follow is a drawing the user made. A drawing is lines:
-    only a control with a `drawing_strength` follows one."""
+    known whether the image to follow is a drawing the user made, or a pose of theirs. A
+    drawing is lines: only a control with a `drawing_strength` follows one. A pose is
+    followed only by a control that names the `guide` it reads."""
     able = {name: spec for name, spec in kinds.items()
-            if not drawing or spec.drawing_strength is not None}
+            if (not drawing or spec.drawing_strength is not None)
+            and (not pose or spec.guide is not None)}
     kind = asked["kind"] or next(iter(able), None)
     if kind not in able:
-        raise ValueError(f"control: '{kind}' does not follow a drawing"
+        what = "a pose made on the mannequin" if pose else "a drawing"
+        raise ValueError((f"control: '{kind}' does not follow {what}" if kind
+                          else f"control: this model does not follow {what}")
                          + (f"; use {', '.join(able)}" if able else ""))
     spec = kinds[kind]
     if second(spec) and not asked.get("second_generation_id"):
@@ -274,12 +300,12 @@ def whole(image_path: str, size: tuple[int, int]) -> bytes:
 
 
 def apply(graph: dict, control: Any, image_name: str, strength: float, *,
-          drawing: bool = False, operation: Any = None,
+          ready: bool = False, operation: Any = None,
           second_name: str | None = None) -> None:
     """Put the control's nodes on the model wire of the filled graph, in place,
-    following the uploaded image `image_name`. With `drawing`, that image is lines
-    already and the control's `extract` node is left out. `operation` is the
-    `generate` one, for a piece that reads the workflow (`$vae`, `$prompt`...).
+    following the uploaded image `image_name`. With `ready`, that image is what the file
+    expects already (a drawing, a guide of a pose) and nothing is extracted from it (see
+    `placed`). `operation` is the `generate` one, for a piece that reads the workflow (`$vae`, `$prompt`...).
     `second_name`: the uploaded second image, for a piece that reads one."""
     if second(control) != (second_name is not None):
         raise ValueError("a control that reads a second image needs one, and only it")
@@ -291,9 +317,9 @@ def apply(graph: dict, control: Any, image_name: str, strength: float, *,
     if second_name is not None:
         first += 1
         graph[str(first)] = {"class_type": "LoadImage", "inputs": {"image": second_name}}
-    skipped = control.extract if drawing else None
-    placed = [key for key in control.nodes if key != skipped]
-    ids = {key: str(first + 1 + index) for index, key in enumerate(placed)}
+    skipped = control.extract if ready else None
+    keys = placed(control, ready=ready)
+    ids = {key: str(first + 1 + index) for index, key in enumerate(keys)}
     filled = {"$model": graph[node_id]["inputs"][input_name], "$image": [load, 0],
               "$file": control.file, "$strength": strength}
     if second_name is not None:
@@ -304,7 +330,7 @@ def apply(graph: dict, control: Any, image_name: str, strength: float, *,
             filled[name] = graph[at]["inputs"][wired]
     if used(control.nodes) & set(PROMPTED):
         filled.update(prompt_wires(graph, operation))
-    for key in placed:
+    for key in keys:
         node = control.nodes[key]
         inputs = {}
         for name, value in (node.get("inputs") or {}).items():

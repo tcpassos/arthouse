@@ -41,6 +41,7 @@ from arthouse.render.client import (
 )
 from arthouse.render.generate import (
     AUDIO_TYPES,
+    POSE,
     VIDEO_TYPES,
     Generation,
     RenderInputError,
@@ -296,6 +297,10 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
             if given is None:
                 continue
             gen = lookup(given) if isinstance(given, str) else None
+            if gen is not None and gen.operation == POSE:
+                problems.append(f"{key}: {given!r} is a pose on a mannequin, not a picture: "
+                                "make the picture with it first (`render` or `edit`)")
+                continue
             if gen is None:
                 problems.append(f"{key}: no generation with id {given!r}")
             elif gen.status == "running":

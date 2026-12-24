@@ -13,6 +13,7 @@ dependencies = [
     "pillow>=10.1",
     "mcp-canvas @ https://github.com/tcpassos/mcp-canvas/archive/20159c7121eaec8caaaa5fcbe31a7c065149da9d.tar.gz#subdirectory=python",
     "mcp-media @ https://github.com/tcpassos/mcp-media/archive/5b467372783cb5333ae47cc94dabbbd2fef2ab7e.tar.gz#subdirectory=python",
+    "mcp-pose @ https://github.com/tcpassos/mcp-pose/archive/abff12a84697d875240860fd4286b871a463fbfa.tar.gz#subdirectory=python",
     "av>=14",
     "websockets>=15",
 ]

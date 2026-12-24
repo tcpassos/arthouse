@@ -270,10 +270,13 @@ controls:
     # limb where depth only lowers the figure, in a photo and in a flat illustration,
     # and the same from 0.6 to 1.3. A leap in a split was drawn wrong by SDPose and
     # lost; two people come out as one muddled skeleton; at `large` the person is
-    # doubled. A drawing is not a skeleton: no drawing_strength.
+    # doubled. A drawing is not a skeleton: no drawing_strength. The mannequin of
+    # `edit_pose` comes with its skeleton, so SDPose stays out.
     folder: loras
     file: krea2_turbo_openpose_controlnet.safetensors
     strength: 1.0
+    guide: openpose
+    extract: skeleton
     needs:
       - {folder: checkpoints, file: sdpose_wholebody_fp16.safetensors}
     nodes:

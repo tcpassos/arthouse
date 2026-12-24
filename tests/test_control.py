@@ -224,7 +224,7 @@ def test_krea2_lines_reads_edges_as_a_picture_of_the_prompt():
     assert nodes["ConditioningZeroOut"]["inputs"]["conditioning"] == sampler["positive"]
 
     graph, _ = gen_mod.build_graph(pkg, prompt="a cottage", seed=1)
-    control.apply(graph, spec, "arthouse-x.png", 0.7, drawing=True, operation=operation)
+    control.apply(graph, spec, "arthouse-x.png", 0.7, ready=True, operation=operation)
     nodes = _by_type(graph)
     assert "Canny" not in nodes
     assert graph[nodes["TextEncodeKrea2OstrisEdit"]["inputs"]["image1"][0]]["class_type"] == "LoadImage"
@@ -249,7 +249,7 @@ def test_a_drawing_is_made_thin_whatever_the_pen(tmp_path, pen):
 def test_a_drawing_goes_in_without_the_edge_detector():
     pkg = load_package(MODELS / "anima")
     graph, _ = gen_mod.build_graph(pkg, prompt="p", seed=1)
-    control.apply(graph, pkg.controls["lines"], "arthouse-x.png", 0.5, drawing=True)
+    control.apply(graph, pkg.controls["lines"], "arthouse-x.png", 0.5, ready=True)
     nodes = _by_type(graph)
     assert "Canny" not in nodes
     applied = graph[nodes["KSampler"]["inputs"]["model"][0]]

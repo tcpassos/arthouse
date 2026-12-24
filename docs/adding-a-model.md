@@ -289,6 +289,27 @@ It promises that what the written instruction says changes and the rest of the i
 stays, with no area marked. A model that reads the instruction where it reads any
 prompt uses no `$prompt` node: the instruction goes there anyway.
 
+An `instruct` may also take a pose the user made on the mannequin of `edit_pose`:
+
+```yaml
+  instruct:
+    # ... as above, and:
+    pose:
+      folder: model_patches
+      file: mymodel-pose.safetensors
+      strength: 1.0
+      guide: mesh                     # the picture of the pose the piece reads
+      nodes: { ... }                  # `$model` is the edit's own; `$image` is the guide
+```
+
+The page draws three guides: `line` (the outline of the mannequin), `mesh` (its shaded
+body) and `openpose` (the coloured skeleton, hands included). `controls.pose` names one
+too, with `people` when it follows more than one person. A piece with an `extract` that
+makes a skeleton names `guide: openpose` and `extract: skeleton`: for a pose from the
+mannequin the detector is left out, since the guide is already what it would make.
+Without a `guide`, the piece never takes a pose from the mannequin. Measure which guide
+it follows best before naming one.
+
 ### The rest of `model.yaml`
 
 - `library`: ComfyUI folders the chat may list and pick from. `model` fills a param

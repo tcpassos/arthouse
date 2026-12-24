@@ -43,6 +43,8 @@ EDIT_KINDS = {"inpaint": 1.0, "redraw": 0.6, "upscale": 0.35}
 #: Unlike the kinds above it is not built from ComfyUI's own nodes: the package says
 #: which file and which nodes do it (`Instruct`).
 INSTRUCT = "instruct"
+#: How `block_maps` names the `pose` of an `Instruct`.
+INSTRUCT_POSE = "instruct.pose"
 #: The key of the operation that makes the picture wider or taller and paints the new
 #: area. Built from ComfyUI's own nodes like the kinds above, but with no strength:
 #: the new area is always made from nothing.
@@ -445,7 +447,8 @@ class BlockMap(BaseModel):
     map: list[int]
     #: The controls that still work on the larger model (None: all of them). A
     #: control trained on the smaller one can change nothing there, with no error:
-    #: an element it would follow goes by its words instead.
+    #: an element it would follow goes by its words instead. The `pose` of `instruct`
+    #: is one of them, as `INSTRUCT_POSE`.
     controls: list[str] | None = None
 
     @model_validator(mode="after")
@@ -592,11 +595,18 @@ class Control(BaseModel):
     #: Whether the lines of a drawing are made thin before it goes in, for a file
     #: that paints a thick line into the image instead of following it.
     thin_drawing: bool = False
+    #: The picture of a mannequin's pose (see the `edit_pose` tool) that `file` follows:
+    #: its outline and creases, its shaded body or its skeleton. It needs nothing taken
+    #: out of it, so `extract` is left out. Omit for a control that follows no such pose.
+    guide: Literal["line", "mesh", "openpose"] | None = None
+    #: The most people a pose followed by `guide` may have.
+    people: int = Field(ge=1, le=2, default=1)
     #: Other files `nodes` name outright: the model that reads the picture, say.
     needs: list[ModelFile] = Field(default_factory=list)
     nodes: dict[str, dict[str, Any]]
-    #: The node of `nodes` that turns a picture into what the file expects. It is
-    #: left out when the image followed is a drawing. Omit when there is none.
+    #: The node of `nodes` that turns a picture into what the file expects. It is left
+    #: out, with the nodes only it reads, when the image followed is a drawing or a pose
+    #: of the user's. Omit when there is none.
     extract: str | None = None
     into: WireTarget = WireTarget(class_type="KSampler", input="model")
     #: Other wires replaced along with the model one: the prompt, for a control that
@@ -607,18 +617,24 @@ class Control(BaseModel):
     def _nodes_can_be_placed(self) -> Control:
         _check_file(self.folder, self.file)
         control_mod.check_nodes(self.nodes, self.extract)
-        if control_mod.second(self) and (self.extract or self.drawing_strength is not None):
-            raise ValueError("a control that reads '$second_image' follows no drawing: "
-                             "no 'extract' or 'drawing_strength'")
+        if control_mod.second(self) and (self.extract or self.drawing_strength is not None
+                                         or self.guide is not None):
+            raise ValueError("a control that reads '$second_image' follows no drawing or pose: "
+                             "no 'extract', 'drawing_strength' or 'guide'")
         for extra in self.also:
             if extra.node not in self.nodes or extra.node == self.extract:
                 raise ValueError(f"'also' names a node of 'nodes' that is always placed, "
                                  f"not '{extra.node}'")
         return self
 
-    def files(self) -> list[tuple[str, str]]:
-        """Every (folder, file) a render with this control loads."""
-        return [(self.folder, self.file), *((n.folder, n.file) for n in self.needs)]
+    def files(self, *, ready: bool = False) -> list[tuple[str, str]]:
+        """Every (folder, file) a render with this control loads; with `ready` (see
+        `control.placed`), without the ones only the nodes left out read."""
+        keys = control_mod.placed(self, ready=ready)
+        out = control_mod.used({k: n for k, n in self.nodes.items() if k not in keys})
+        needed = control_mod.used({key: self.nodes[key] for key in keys})
+        return [(self.folder, self.file), *((n.folder, n.file) for n in self.needs
+                                            if n.file not in out or n.file in needed)]
 
 
 class Instruct(BaseModel):
@@ -640,6 +656,10 @@ class Instruct(BaseModel):
     #: a cfg the edit file was made for. A value the caller passes still wins. No file
     #: params: the run keeps the model the image was made with.
     params: dict[str, Any] = Field(default_factory=dict)
+    #: What gives the person in the image the pose of a mannequin (`edit_pose`): a second
+    #: piece on the model wire, over the nodes above, for a run that names a pose. Its
+    #: `guide` is required, and its files are asked for only by such a run.
+    pose: Control | None = None
     #: There is no node to leave out, as a control has for a drawing.
     extract: None = Field(default=None, exclude=True)
 
@@ -652,6 +672,9 @@ class Instruct(BaseModel):
         for extra in self.also:
             if extra.node not in self.nodes:
                 raise ValueError(f"'also' names a node of 'nodes', not '{extra.node}'")
+        if self.pose is not None and (self.pose.guide is None or self.pose.also):
+            raise ValueError("the 'pose' of an instruct names the 'guide' it follows, and "
+                             "replaces no wire but the model's (no 'also')")
         return self
 
     def files(self) -> list[tuple[str, str]]:
@@ -1321,7 +1344,8 @@ def _validate_controls(pkg: ModelPackage) -> None:
     """Each control finds in the `generate` workflow the wires it replaces and reads."""
     for entry in pkg.library.values():
         for bm in entry.block_maps:
-            unknown = [kind for kind in bm.controls or [] if kind not in pkg.controls]
+            unknown = [kind for kind in bm.controls or [] if kind not in pkg.controls
+                       and kind != INSTRUCT_POSE]
             if unknown:
                 raise PackageError(f"{pkg.name}: block_maps 'controls' names "
                                    f"{', '.join(unknown)}, not among its controls")
@@ -1408,6 +1432,8 @@ def _validate_instruct(pkg: ModelPackage) -> None:
             raise PackageError(f"{pkg.name}: {INSTRUCT} needs a 'generate' operation")
         try:
             control_mod.check_wires(pkg.graphs["generate"], pkg.instruct(), generate)
+            if pkg.instruct().pose is not None:
+                control_mod.check_wires(pkg.graphs["generate"], pkg.instruct().pose, generate)
         except slots.SlotError as exc:
             raise PackageError(f"{pkg.name} {INSTRUCT}: {exc}") from None
         files = set(pkg.file_folders())

@@ -46,6 +46,11 @@
       "url": "https://huggingface.co/kohya-ss/Anima-LLLite/resolve/main/anima-lllite-depth-1.safetensors"
     },
     {
+      "category": "model_patches",
+      "url": "https://huggingface.co/toyxyz/Anima_ControlNet-LLLite/resolve/37f3a4b6574f1dce3dfe3b5440285a39b11b3d8d/anima_3dpose_6200.safetensors",
+      "sha256": "97542346a658d23ca65368b568aa9aaf2486ccda8942612983aaffdc986cd495"
+    },
+    {
       "category": "geometry_estimation",
       "url": "https://huggingface.co/Comfy-Org/Depth-Anything-3/resolve/main/geometry_estimation/depth_anything_3_small.safetensors"
     },

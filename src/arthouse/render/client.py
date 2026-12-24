@@ -328,6 +328,26 @@ class ComfyClient:
                              f"for {image.get('filename')}")
         return response.content
 
+    async def download_start(self, file: dict[str, str], limit: int) -> bytes:
+        """The first `limit` bytes of a file ComfyUI saved, through /view. A server that
+        ignores the range is read no further than that."""
+        data = bytearray()
+        try:
+            async with self._http(60.0) as http, http.stream(
+                    "GET", "/view", params=file,
+                    headers={"Range": f"bytes=0-{limit - 1}"}) as response:
+                if response.status_code not in (200, 206):
+                    raise ComfyError(f"ComfyUI /view returned HTTP {response.status_code} "
+                                     f"for {file.get('filename')}")
+                async for piece in response.aiter_bytes():
+                    data += piece
+                    if len(data) >= limit:
+                        break
+        except httpx.HTTPError as exc:
+            raise ComfyUnreachable(f"ComfyUI at {self.base_url} did not send "
+                                   f"{file.get('filename')} ({type(exc).__name__})") from exc
+        return bytes(data[:limit])
+
     async def upload_image(self, name: str, data: bytes, *,
                            content_type: str = "image/png") -> str:
         """Put a file in ComfyUI's input folder (the route takes a video as well).

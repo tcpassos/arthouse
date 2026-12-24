@@ -125,7 +125,7 @@ def route(text: str, ready: dict[str, str]) -> Route:
     return Route("sam3", word, f"{query}:{SAM3_MATCHES}")
 
 
-def _options(info: dict[str, Any], node: str, name: str) -> list[str]:
+def options(info: dict[str, Any], node: str, name: str) -> list[str]:
     """The values a combo input of a node offers, in either of the forms ComfyUI uses."""
     spec = (((info.get(node) or {}).get("input") or {}).get("required") or {}).get(name)
     if not isinstance(spec, (list, tuple)) or not spec:
@@ -138,7 +138,7 @@ def _options(info: dict[str, Any], node: str, name: str) -> list[str]:
     return []
 
 
-def _pick(options: list[str], file: str, prefix: str = "") -> str | None:
+def pick(options: list[str], file: str, prefix: str = "") -> str | None:
     """The option that is `file` (under `prefix`, in any subfolder), as ComfyUI spells it."""
     for option in options:
         rest = option[len(prefix):] if option.startswith(prefix) else None
@@ -156,7 +156,7 @@ def readiness(info: dict[str, Any]) -> tuple[dict[str, str], dict[str, list[str]
     def check(name: str, nodes: tuple[str, ...], node: str, field_name: str,
               file: str, prefix: str = "") -> None:
         absent = [n for n in nodes if n not in info]
-        chosen = _pick(_options(info, node, field_name), file, prefix) if node in info else None
+        chosen = pick(options(info, node, field_name), file, prefix) if node in info else None
         if absent or chosen is None:
             # Without the loader node the files cannot be seen: say only what is known.
             lacking[name] = [f"node {n}" for n in absent] + (

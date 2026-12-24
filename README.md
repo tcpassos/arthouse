@@ -74,6 +74,7 @@ So do the gallery, the comparison and the player, with a Settings tab: the model
 LoRAs, sampler, steps, CFG, seed and size ComfyUI actually ran with.
 
 The drawing and masking pages come from [mcp-canvas](https://github.com/tcpassos/mcp-canvas),
+the pose editor from [mcp-pose](https://github.com/tcpassos/mcp-pose),
 the player and the comparison from [mcp-media](https://github.com/tcpassos/mcp-media).
 
 ## Status
@@ -290,6 +291,7 @@ fill the image gaps.
 | `import_image` | Bring in an image arthouse did not make, so `edit` can change it and `render` can follow it: a picture attached in the chat (Open WebUI set up to share it, as the chat image is), a file on the user's computer by its path (over stdio only, from their Pictures, Downloads and Desktop folders, the project folder and `ARTHOUSE_IMPORT_DIRS`), or an image that is online by its link (public https addresses only). It is stored without its metadata, at a size the model works at (about 1 megapixel on a ComfyUI with only video models, for a video workflow to start from) |
 | `ask_for_image` | A page in the chat where the user chooses, pastes or drops a picture of their own, for when `import_image` cannot reach it. Stored like an import |
 | `sketch` | Show a blank sheet in the chat with a pen, for the user to draw what the next image should follow (a pose, a layout). `render` then follows the drawing through `control`. Same page and same requirement as `mark_area`; `save_sketch` is the page's own tool |
+| `edit_pose` | Open a 3D mannequin in the chat for the user to pose: standing, in a saved pose, or as the people of an earlier image already stand (up to two), read by ComfyUI with SAM 3D Body (the `poses` add-on). `edit` with `instruct` then puts the person of that image in the new pose, where the model declares how (Anima), and `render` follows the pose in a new image through `control`. A change of pose may also change small details of very elaborate clothes. The page is [mcp-pose](https://github.com/tcpassos/mcp-pose), with the same requirement as `mark_area`; `pose_image` and `save_pose` are the page's own tools |
 | `list_library` | List the files ComfyUI can load for one library kind (models, LoRAs) |
 | `list_generations` | List earlier renders, newest first, to find one by id |
 | `install_file` | Download a `.safetensors` file by link (huggingface.co, civitai.com, civitai.red) into ComfyUI's folder for a library kind. A model file must have the default model's weight layout, or it is refused. A Civitai version with several files is answered with the list, saying which suit. A large file goes on in the background, and `use` switches to it once it is there. Only when arthouse shares ComfyUI's disk (`ARTHOUSE_COMFYUI_MODELS_DIR`) |
@@ -483,7 +485,7 @@ running it, or has not finished 2 hours after the job was sent.
 | Skills | `skills/civitai/`, `skills/huggingface/` | Searching Civitai and Hugging Face for LoRAs and model versions, through their own MCP servers. See [Searching](#searching-civitai-and-hugging-face). |
 | Model package | `models/<name>/` | `guide.md` (how to prompt this model), `references/` (parts of the guide the chat reads only when a request needs them), `model.yaml` (slots, sizes, params), and the workflows. |
 | Server | `src/arthouse/` | Loads the package, fills the workflow's slots, talks to ComfyUI over HTTP, stores generations. |
-| Chat pages | [mcp-canvas](https://github.com/tcpassos/mcp-canvas), [mcp-media](https://github.com/tcpassos/mcp-media) | The MCP Apps the chat shows: mcp-canvas for `mark_area`, `sketch` and `ask_for_image` (a brush to mark an area, a sheet to draw on, a picture of the user's), mcp-media for `play_video`, `compare_images` and `show_images`. arthouse depends on both, each pinned to a commit in `pyproject.toml`. |
+| Chat pages | [mcp-canvas](https://github.com/tcpassos/mcp-canvas), [mcp-media](https://github.com/tcpassos/mcp-media), [mcp-pose](https://github.com/tcpassos/mcp-pose) | The MCP Apps the chat shows: mcp-canvas for `mark_area`, `sketch` and `ask_for_image` (a brush to mark an area, a sheet to draw on, a picture of the user's), mcp-media for `play_video`, `compare_images` and `show_images`, mcp-pose for `edit_pose`. arthouse depends on all three, each pinned to a commit in `pyproject.toml`. |
 | Tag tools | [mcp-danbooru](https://github.com/tcpassos/mcp-danbooru) | A separate MCP server the plugin registers next to arthouse: checking and finding Danbooru tags, and looking up characters (their usual appearance and outfit). A package names the vocabulary it uses (`vocabulary: danbooru`); a prose-only model names none. |
 
 Supporting another image model means adding a folder under `models/`. No server code
