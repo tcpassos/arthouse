@@ -143,7 +143,10 @@ timeline:
         text: text_to_video}
   image_at: image_at
   words_before: "overall_soundscape:"
-  speech: "{who} says (S1): <d>{text}</d> Then {who} stays silent."
+  # "speaks" is what moves the lips when the clip goes on from one without speech: with it,
+  # 12 of 12 clips; without it 1 of 11, with a language tag or the whole form too
+  # (24/12/2026, one person's photo, frames looked at, not watched).
+  speech: "{who} speaks. {who} (S1) says: <d>{text}</d> Then {who} closes the lips and stays silent."
   carries: last_frames
   size_param: megapixels
   size_default: 0.4
@@ -167,7 +170,12 @@ operations:
   # 17-frame grid. In extend the last 22 frames' sound goes before it. Measured on an L40S
   # 48 GB (24/12/2026, 5 s at 0.4 MP, VoxCPM2 lines, Portuguese): 6 clips from an image in
   # about 46 s each and 3 extends in about 73 s; the lips followed every line, watched by
-  # one person. Not rendered: 10 and 15 s, text_to_video, first_last, a silent video.
+  # one person. So did they, that day, in one clip each of text_to_video, first_last, 12 s
+  # and 15 s, and in 3 of 3 where two people talk in one clip (both lines in one audio, half
+  # a second apart; each speaker told by their look in the prompt). An extend of a clip
+  # without speech needs "speaks" in the prompt (`timeline.speech`), and the sound around
+  # the first clip stops where the line starts. A person who ends a clip in profile can come
+  # back with another face: extend sees only the last 22 frames.
   image_to_video:
     workflow: image_to_video.json
     description: A clip with sound that starts at an image and moves and sounds as the prompt says.

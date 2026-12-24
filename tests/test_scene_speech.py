@@ -120,14 +120,16 @@ def test_the_prompt_says_who_speaks_and_the_words(world, h3):  # noqa: F811
     scene = _scene()
     text = lambda b, how="image": elements_server.spoken_text(scene, b, how, h3.timeline)  # noqa: E731
     assert text(_block(who=mira)) == (
-        f"She looks up. the character says (S1): <d>{SAYS}</d> Then the character stays silent")
+        f"She looks up. the character speaks. the character (S1) says: <d>{SAYS}</d> "
+        "Then the character closes the lips and stays silent")
     fields = "overall_soundscape: Rain.\n\nnon_diegetic_music: N/A"
     assert text(_block(who=mira, prompt=f"She looks up.\n\n{fields}")).endswith(f"\n\n{fields}")
     # Beside another character, the name alone would not say which of them speaks.
     elements_server.elements("add", name="Leo", traits="tall", generation_id=source.id)
     leo = elements_mod.find(cfg.data_dir, "Leo").id
     both = text(_block(mira).model_copy(update={"who": [Who(id=mira), Who(id=leo)]}))
-    assert f"Mira (green eyes) says (S1): <d>{SAYS}</d> Then Mira stays silent" in both
+    assert (f"Mira (green eyes) speaks. Mira (S1) says: <d>{SAYS}</d> "
+            "Then Mira closes the lips and stays silent") in both
     # A name said, or marks of the format, change nothing outside the line.
     assert "<d>Oi, Leo! {who}</d>" in text(_block(who=mira, text="Oi, @Leo! {who}"))
 
