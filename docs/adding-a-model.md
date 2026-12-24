@@ -302,6 +302,18 @@ prompt uses no `$prompt` node: the instruction goes there anyway.
   `tts/VoxCPM/VoxCPM2`). In `comfyforge.json` each file is an entry with that folder as
   its `category`, a link at a fixed revision and its `sha256`. Put last the weight
   file the node looks for, so an install that stops halfway never looks whole to it. Leave out `.py` files: arthouse does not install them.
+- `requirements: false` on a node of `comfyforge.json`: its `requirements.txt` is not
+  installed. For a node that runs with what ComfyUI has, and whose list would change
+  versions that others need.
+- In a workflow's `params`, `type: audio` takes the audio another workflow made (one whose
+  `output` says `type: audio`, and in `transcript` the param with the words it says).
+  `min_seconds` and `max_seconds` limit it; `within: {param, spare}` asks for a clip long
+  enough; `quoted_in` names the marks its words go between in the prompt;
+  `transcript_slot` is where the words go in the workflow.
+- `wires`, on an image, video or audio that may be left out: the links that change when it
+  is given (`{"10.latent_image": "79.0"}`: that input then reads output 0 of node 79).
+  Keep the nodes that serve it in the workflow file: they are not sent in a call without
+  it. `models/h3` does this for `speech`.
 - `suggestions`: starter prompts for a chat's empty screen.
 - `gated`: the Hugging Face repositories (`owner/name`) of the package's files that
   ask each account to accept their terms. Without that the files never download;

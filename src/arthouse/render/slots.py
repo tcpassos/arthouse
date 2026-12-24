@@ -17,6 +17,7 @@ at a linked input is an error at package-load time, not a silent no-op at render
 """
 from __future__ import annotations
 
+import copy
 from typing import Any
 
 #: One resolved target: (node id, input name).
@@ -87,3 +88,34 @@ def apply(graph: dict, targets: list[Target], value: Any) -> None:
     """Write `value` into every target (the graph is mutated in place)."""
     for node_id, input_name in targets:
         graph[node_id]["inputs"][input_name] = value
+
+
+def wire(graph: dict, wires: dict[str, str]) -> None:
+    """Point linked inputs of `graph` at other nodes: "node.input" to "node.output"."""
+    for target, source in wires.items():
+        node_id, _, key = target.rpartition(".")
+        from_id, _, output = source.rpartition(".")
+        if not is_link((graph.get(node_id) or {}).get("inputs", {}).get(key)):
+            raise SlotError(f"wire '{target}' is not a linked input of the workflow")
+        if from_id not in graph or not output.isdigit():
+            raise SlotError(f"wire '{target}' reads '{source}', which is not a node's output")
+        graph[node_id]["inputs"][key] = [from_id, int(output)]
+
+
+def wired(graph: dict, wires: dict[str, str]) -> dict:
+    """A copy of `graph` with `wires` in place."""
+    graph = copy.deepcopy(graph)
+    wire(graph, wires)
+    return graph
+
+
+def reached(graph: dict, node: str) -> set[str]:
+    """The nodes `node` needs, itself included."""
+    found, todo = set(), [node]
+    while todo:
+        one = todo.pop()
+        if one in found or one not in graph:
+            continue
+        found.add(one)
+        todo += [value[0] for value in (graph[one].get("inputs") or {}).values() if is_link(value)]
+    return found

@@ -456,7 +456,7 @@ async def test_an_image_extra_is_listed_apart_from_the_video_models(comfy, tmp_p
     video, tools = listing.split("## Video")[1].split("## Extras")
     assert "`clips`" in video and "`views`" not in video
     assert "`views`" in tools and "`clips`" not in tools
-    assert "- `views` (Views of a place, works on images): " in tools
+    assert "- `views` (Views of a place, for images): " in tools
     assert (await server.get_guide(package="views")).startswith("# Extra: Views of a place")
     assert (await server.get_guide(package="clips")).startswith("# Video: clips")
     for name in ("Loader", "LoadVideo"):
@@ -471,9 +471,9 @@ async def test_an_extra_is_listed_apart_from_the_video_models(comfy, tmp_path):
                         + "\nworks_on: video\ntitle: Clip finishing\n", encoding="utf-8")
     listing = await server.get_guide()
     assert "## Video" not in listing
-    assert ("## Extras\nThese change a picture or video already made, here or brought by "
-            "the person, with `run_workflow`. They are not models to choose.\n"
-            "- `clips` (Clip finishing, works on video): ") in listing
+    assert ("## Extras\nThese work with pictures and videos, with `run_workflow`: they "
+            "change one already made, here or brought by the person, or make what goes with "
+            "one. They are not models to choose.\n- `clips` (Clip finishing, for video): ") in listing
     assert (await server.get_guide(package="clips")).startswith("# Extra: Clip finishing\n")
     del comfy.nodes["Loader"], comfy.nodes["LoadVideo"]
     assert "## Video" not in await server.get_guide()

@@ -28,7 +28,7 @@ from mcp.types import CallToolResult, TextContent
 from arthouse import finishing, images, imports, jobs, montage, scenes, video
 from arthouse import elements as elements_mod
 from arthouse import server as srv
-from arthouse.modelpkg import ModelPackage
+from arthouse.modelpkg import MEDIA, ModelPackage
 from arthouse.render import generate as gen_mod
 from arthouse.render import library, videotag
 from arthouse.render import workflow as workflow_mod
@@ -1971,7 +1971,7 @@ async def _start_workflow(pkg: ModelPackage, name: str, inputs: dict[str, Any]) 
         raise SceneError("; ".join(exc.problems)) from None
     media = {key: gen_mod.load_generation(cfg.generations_dir, values[key])
              for key, spec in workflow_mod.inputs_of(pkg, name).items()
-             if spec.type in ("image", "video") and key in values}
+             if spec.type in MEDIA and key in values}
     lacking = workflow_mod.missing(pkg, name, info, values)
     if lacking:
         raise _Lacking(" ".join(srv._lacking_lines(pkg, f"{pkg.name}.{name}", lacking)))

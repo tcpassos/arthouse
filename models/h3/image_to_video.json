@@ -356,5 +356,145 @@
     "_meta": {
       "title": "height"
     }
+  },
+  "70": {
+    "class_type": "LoadAudio",
+    "inputs": {
+      "audio": "example.flac"
+    },
+    "_meta": {
+      "title": "speech"
+    }
+  },
+  "71": {
+    "class_type": "EmptyAudio",
+    "inputs": {
+      "duration": 0.1,
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    "_meta": {
+      "title": "silence before"
+    }
+  },
+  "72": {
+    "class_type": "AudioConcat",
+    "inputs": {
+      "audio1": [
+        "71",
+        0
+      ],
+      "audio2": [
+        "70",
+        0
+      ],
+      "direction": "after"
+    },
+    "_meta": {
+      "title": "speech after a moment"
+    }
+  },
+  "73": {
+    "class_type": "ComfyMathExpression",
+    "inputs": {
+      "expression": "a + 1",
+      "values.a": [
+        "13",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "past the clip's end"
+    }
+  },
+  "74": {
+    "class_type": "EmptyAudio",
+    "inputs": {
+      "duration": [
+        "73",
+        0
+      ],
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    "_meta": {
+      "title": "silence"
+    }
+  },
+  "75": {
+    "class_type": "AudioMerge",
+    "inputs": {
+      "audio1": [
+        "74",
+        0
+      ],
+      "audio2": [
+        "72",
+        0
+      ],
+      "merge_method": "add"
+    },
+    "_meta": {
+      "title": "speech as long as the clip"
+    }
+  },
+  "76": {
+    "class_type": "VAEEncodeAudio",
+    "inputs": {
+      "audio": [
+        "75",
+        0
+      ],
+      "vae": [
+        "4",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "encode speech"
+    }
+  },
+  "77": {
+    "class_type": "SolidMask",
+    "inputs": {
+      "value": 0.0,
+      "width": 32,
+      "height": 32
+    },
+    "_meta": {
+      "title": "keep all of it"
+    }
+  },
+  "78": {
+    "class_type": "SetLatentNoiseMask",
+    "inputs": {
+      "samples": [
+        "76",
+        0
+      ],
+      "mask": [
+        "77",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "speech kept as it is"
+    }
+  },
+  "79": {
+    "class_type": "LTXVConcatAVLatent",
+    "inputs": {
+      "video_latent": [
+        "15",
+        1
+      ],
+      "audio_latent": [
+        "78",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "picture to make, speech ready"
+    }
   }
 }

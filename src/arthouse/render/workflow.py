@@ -13,6 +13,7 @@ import copy
 import json
 import logging
 import math
+import re
 import secrets
 import time
 from collections.abc import Awaitable, Callable
@@ -23,7 +24,14 @@ from PIL import Image
 from pydantic import ValidationError
 
 from arthouse import video
-from arthouse.modelpkg import ModelPackage, Operation, PackageError, ParamSpec, targets
+from arthouse.modelpkg import (
+    MEDIA,
+    ModelPackage,
+    Operation,
+    PackageError,
+    ParamSpec,
+    targets,
+)
 from arthouse.render import library, runinfo, slots
 from arthouse.render.client import (
     ComfyClient,
@@ -32,6 +40,7 @@ from arthouse.render.client import (
     ComfyTimeout,
 )
 from arthouse.render.generate import (
+    AUDIO_TYPES,
     VIDEO_TYPES,
     Generation,
     RenderInputError,
@@ -109,7 +118,7 @@ def offered(pkg: ModelPackage, object_info: dict[str, Any]) -> dict[str, list[st
 def describe(name: str, spec: ParamSpec, preferred: Any = None) -> str:
     """One line on an input: its type, its limits, its default (`preferred`, the value
     a call that leaves it out gets where it can run, in place of the default)."""
-    if spec.type in ("image", "video"):
+    if spec.type in MEDIA:
         what = f"the generation_id of {A_KIND[spec.type]}"
     elif spec.allowed:
         what = "one of " + ", ".join(str(one) for one in spec.allowed)
@@ -180,9 +189,16 @@ def value_of(name: str, spec: ParamSpec, value: Any) -> tuple[Any, str | None]:
 
 
 def _over_limit(spec: ParamSpec, gen: Generation) -> str | None:
-    """Why a video is not one this input takes, going by the limits it declares."""
-    if spec.type != "video":
+    """Why a video or an audio is not one this input takes, going by the limits it
+    declares."""
+    if spec.type not in ("video", "audio"):
         return None
+    if gen.duration_seconds is None and spec.type == "audio" and (
+            spec.min_seconds or spec.max_seconds or spec.within):
+        return "has no length arthouse could read, and this input needs it"
+    if spec.min_seconds and gen.duration_seconds and gen.duration_seconds < spec.min_seconds:
+        return (f"is {gen.duration_seconds:g} seconds long, and this input takes "
+                f"{spec.min_seconds:g} or more")
     if spec.max_seconds and (gen.duration_seconds or 0) > spec.max_seconds:
         return (f"is {gen.duration_seconds:g} seconds long, and this input takes up to "
                 f"{spec.max_seconds:g}")
@@ -191,6 +207,8 @@ def _over_limit(spec: ParamSpec, gen: Generation) -> str | None:
     if spec.max_side and max(gen.width, gen.height) > spec.max_side:
         return (f"is {gen.width}x{gen.height}, and this input takes up to "
                 f"{spec.max_side} on the longer side")
+    if spec.transcript_slot is not None and not gen.transcript:
+        return "comes with no record of the words it says, and this input needs them"
     return None
 
 
@@ -211,6 +229,9 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
     values: dict[str, Any] = {}
     notes: list[str] = []
     waiting: str | None = None
+    #: Set when no corrected call can be written: without a refused optional input, say, it
+    #: would run and make something else.
+    unsendable = False
 
     stacks = stacks_of(pkg)
     # A video made by this package is continued with what made it, unless the call
@@ -250,7 +271,7 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
             values[key] = items
     for key, spec in specs.items():
         given = inputs.get(key)
-        if spec.type in ("image", "video"):
+        if spec.type in MEDIA:
             if given is None and spec.required:
                 # An image another input of this call already takes is not offered
                 # again: each image input asks for a picture of its own. (The same
@@ -259,7 +280,8 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
                          for v in (inputs.get(other), values.get(other))}
                 if spec.type != "image":
                     taken = set()
-                found = [g for g in recent(spec.type) if g not in taken]
+                found = [g for g in recent(spec.type) if g not in taken
+                         and ((one := lookup(g)) is None or _over_limit(spec, one) is None)]
                 if len(found) == 1:
                     values[key] = found[0]
                     problems.append(f"{key} is required: {describe(key, spec)}")
@@ -288,6 +310,7 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
                 problems.append(f"{key}: {gen.id} {limit}")
             else:
                 values[key] = gen.id
+            unsendable = unsendable or key not in values and not spec.required
             continue
         if given is None and source is not None and (key in pkg.params or spec.sets) \
                 and key in source.params and source.params[key] != spec.default:
@@ -336,6 +359,14 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
                         notes.append(f"'{item['name']}' is a high-noise LoRA; the single-file "
                                      "checkpoint in use takes only low-noise ones. Left out.")
                 values[key] = keep
+    raised: dict[str, Any] = {}
+    for key, spec in specs.items():
+        if spec.type == "audio" and key in values:
+            wrong, more = _check_speech(key, spec, specs, values, lookup(values[key]))
+            problems += wrong
+            unsendable = unsendable or len(wrong) > len(more)
+            raised |= more
+    values |= raised
     problems += _preset_problems(pkg, name, specs, inputs, values)
     # What a chosen preset sets in full is not the call's: not run, not kept.
     covered = _covered(specs, values)
@@ -355,12 +386,49 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
     if problems:
         if waiting:
             send = {"tool": "get_generation", "arguments": {"generation_id": waiting}}
+        elif unsendable:
+            send = None
         else:
             kept = {key: value for key, value in values.items()
-                    if key in inputs or key in specs and specs[key].type in ("image", "video")}
+                    if key in inputs or key in raised
+                    or key in specs and specs[key].type in MEDIA}
             send = {"tool": TOOL, "arguments": {"workflow": workflow, "inputs": kept}}
         raise InputProblems(problems, send)
     return values, notes
+
+
+def _check_speech(key: str, spec: ParamSpec, specs: dict[str, ParamSpec],
+                  values: dict[str, Any], gen: Generation) -> tuple[list[str], dict[str, Any]]:
+    """What an audio asks of the rest of the call: a clip long enough for it, and its words
+    in the prompt. (the problems, the length that solves one of them when there is one)"""
+    problems: list[str] = []
+    raised: dict[str, Any] = {}
+    if spec.within is not None:
+        length, most = spec.within.param, specs[spec.within.param].max
+        needs = math.ceil(gen.duration_seconds + spec.within.spare)
+        if length in values and values[length] < needs:
+            line = f"{key}: {gen.id} lasts {gen.duration_seconds:g} seconds"
+            if most is not None and needs > most:
+                problems.append(f"{line}, more than this workflow holds ({length} goes up to "
+                                f"{most:g}). Make the line in two audios, one for each clip.")
+            else:
+                problems.append(f"{line}: {length} must be {needs} or more")
+                raised[length] = needs
+    if spec.quoted_in is not None:
+        start, end = spec.quoted_in
+        quoted = _words(" ".join(part.partition(end)[0] for part in
+                                 str(values.get("prompt", "")).split(start)[1:] if end in part))
+        if not quoted or gen.transcript and quoted != _words(gen.transcript):
+            problems.append(f"{key}: the prompt must say who speaks and have, between {start} "
+                            f"and {end}, only the words of {gen.id}"
+                            + (f", as they are: {gen.transcript}" if gen.transcript else ""))
+    return problems, raised
+
+
+def _words(text: str) -> list[str]:
+    """The words of a line, without case, punctuation or a model's marks ([Portuguese],
+    <cutoff>)."""
+    return re.findall(r"\w+", re.sub(r"\[[^\]]*\]|<[^>]*>", " ", text).casefold())
 
 
 def _slots_of(spec: ParamSpec) -> set[str]:
@@ -430,9 +498,12 @@ def _preset_problems(pkg: ModelPackage, name: str, specs: dict[str, ParamSpec],
 
 
 def build(pkg: ModelPackage, name: str, values: dict[str, Any],
-          files: dict[str, str]) -> dict:
+          files: dict[str, str], *, transcripts: dict[str, str] | None = None,
+          whole: bool = False) -> dict:
     """A ready-to-submit copy of the workflow, with every checked value in its slot.
-    `files` holds, for each image or video input, the name ComfyUI knows the file by."""
+    `files` holds, for each image, video or audio input, the name ComfyUI knows the file
+    by; `transcripts`, the words an audio says. `whole` keeps the nodes that wait for an
+    input this call does not give."""
     op = pkg.workflows()[name]
     specs = inputs_of(pkg, name)
     graph = pkg.graph(name)
@@ -467,6 +538,15 @@ def build(pkg: ModelPackage, name: str, values: dict[str, Any],
             if value == spec.bypass.value:
                 where = targets(graph, key, spec.slot, partial=True)
                 _bypass(graph, [node for node, _ in where], spec.bypass.input)
+        for key, text in (transcripts or {}).items():
+            slots.apply(graph, targets(graph, key, specs[key].transcript_slot), text)
+        if any(spec.wires for spec in specs.values()):
+            for key, spec in specs.items():
+                if spec.wires and key in files:
+                    slots.wire(graph, spec.wires)
+            if not whole:
+                kept = slots.reached(graph, op.output.node)
+                graph = {node: about for node, about in graph.items() if node in kept}
     except slots.SlotError as exc:  # unreachable for a loaded package; kept as a guard
         raise PackageError(str(exc)) from None
     return graph
@@ -487,8 +567,11 @@ async def start(client: ComfyClient, pkg: ModelPackage, name: str, generations_d
         suffix = path.suffix.lower()
         files[key] = await client.upload_image(
             f"{source.id}{suffix}", path.read_bytes(),
-            content_type=VIDEO_TYPES.get(suffix, "image/png"))
-    graph = build(pkg, name, values, files)
+            content_type={**VIDEO_TYPES, **AUDIO_TYPES}.get(suffix, "image/png"))
+    specs = inputs_of(pkg, name)
+    graph = build(pkg, name, values, files, transcripts={
+        key: source.transcript for key, source in media.items()
+        if specs[key].transcript_slot is not None and source.transcript})
     ui_workflow = pkg.ui_workflows.get(name)
     prompt_id = await client.submit(
         graph, extra_pnginfo={"workflow": ui_workflow} if ui_workflow else None)
@@ -501,7 +584,8 @@ async def start(client: ComfyClient, pkg: ModelPackage, name: str, generations_d
         size=size, width=width, height=height,
         params={key: value for key, value in values.items()
                 if key not in ("prompt", "negative_prompt", "seed", "size")},
-        run=runinfo.read_run(graph), comfyui_url=client.base_url, notes=notes)
+        run=runinfo.read_run(graph), comfyui_url=client.base_url, notes=notes,
+        transcript=values.get(op.output.transcript) if op.output else None)
     save_generation(generations_dir, gen)
     return gen
 
@@ -689,9 +773,9 @@ def missing(pkg: ModelPackage, name: str, object_info: dict[str, Any],
         values = {key: spec.default for key, spec in specs.items() if spec.default is not None}
     graph = build(pkg, name, {key: value for key, value in values.items()
                               if key not in specs
-                              or specs[key].type not in ("image", "video")}, {})
+                              or specs[key].type not in MEDIA}, {}, whole=True)
     # The file of an image or video input is uploaded by the call itself.
-    uploaded = {target for spec in specs.values() if spec.type in ("image", "video")
+    uploaded = {target for spec in specs.values() if spec.type in MEDIA
                 and spec.slot is not None
                 for target in slots.resolve(graph, "input", spec.slot)}
     types: set[str] = set()

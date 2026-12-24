@@ -159,6 +159,14 @@ draft:
   larger_times: 3  # measured on an A40, 10 seconds: 264 s and 706 s
 
 operations:
+  # `speech` (nodes 70 to 80): a line already recorded goes in as the clip's sound latent
+  # with a noise mask of 0, so the model makes the picture around it and does not touch it;
+  # the file gets the line itself, not its decoding. It starts 0.1 s in, and silence fills it
+  # to a second past the clip: the model would fill what a shorter one leaves of its
+  # 17-frame grid. In extend the last 22 frames' sound goes before it. Measured on an L40S
+  # 48 GB (24/12/2026, 5 s at 0.4 MP, VoxCPM2 lines, Portuguese): 6 clips from an image in
+  # about 46 s each and 3 extends in about 73 s; the lips followed every line, watched by
+  # one person. Not rendered: 10 and 15 s, text_to_video, first_last, a silent video.
   image_to_video:
     workflow: image_to_video.json
     description: A clip with sound that starts at an image and moves and sounds as the prompt says.
@@ -170,7 +178,14 @@ operations:
         default: 5
         min: 5
         max: 15
-        help: Length of the clip, 5 to 15 seconds (the model's trained range). 24 frames a second.
+        help: Length of the clip.
+      speech:
+        slot: "70.audio"
+        type: audio
+        help: "A ready line, for a voice that stays the same: read the topic voice."
+        wires: {"10.latent_image": "79.0", "18.audio": "75.0"}
+        within: {param: seconds, spare: 0.3}
+        quoted_in: ["<d>", "</d>"]
     output: {node: "20", type: video}
   # The proportions come from ComfyUI's ResolutionSelector, the size from megapixels.
   text_to_video:
@@ -190,7 +205,14 @@ operations:
         default: 5
         min: 5
         max: 15
-        help: Length of the clip, 5 to 15 seconds. 24 frames a second.
+        help: Length of the clip.
+      speech:
+        slot: "70.audio"
+        type: audio
+        help: "A ready line, for a voice that stays the same: read the topic voice."
+        wires: {"10.latent_image": "79.0", "18.audio": "75.0"}
+        within: {param: seconds, spare: 0.3}
+        quoted_in: ["<d>", "</d>"]
     output: {node: "20", type: video}
   # The end image is a MiniMaxH3AddGuide at frame seconds*24, the last one kept: the
   # node's own last_frame sits at the end of its 17-frame grid, up to 16 frames past
@@ -212,7 +234,7 @@ operations:
         default: 5
         min: 5
         max: 15
-        help: Length of the clip, 5 to 15 seconds. 24 frames a second.
+        help: Length of the clip.
       end:
         default: exact
         allowed: [exact, similar]
@@ -232,6 +254,13 @@ operations:
             # 4.56 of 8 steps. Not a multiple of 1/steps for any count from 4 to 40, so
             # it always falls between two.
             slots: {"43.value": 0.57}
+      speech:
+        slot: "70.audio"
+        type: audio
+        help: "A ready line, for a voice that stays the same: read the topic voice."
+        wires: {"10.latent_image": "79.0", "18.audio": "75.0"}
+        within: {param: seconds, spare: 0.3}
+        quoted_in: ["<d>", "</d>"]
     output: {node: "20", type: video}
   # The image as a MiniMaxH3AddGuide at one frame inside the clip and none at its ends.
   # The text encoder does not see it, so the prompt has to describe the scene.
@@ -257,7 +286,7 @@ operations:
         default: 5
         min: 5
         max: 15
-        help: Length of the clip, 5 to 15 seconds. 24 frames a second.
+        help: Length of the clip.
     output: {node: "20", type: video}
   # first_last with the same image at both ends; the last frame (the image again) is
   # left out and the sound cut to the same length. Both ends take the image already cut
@@ -280,7 +309,7 @@ operations:
         default: 5
         min: 5
         max: 15
-        help: Length of the loop, 5 to 15 seconds.
+        help: Length of the loop.
     output: {node: "20", type: video}
   # The video's last 22 frames and their sound (silence for a silent video) anchored
   # at frame 0 of a new clip (MiniMaxH3AddGuide); the frames after those 22, and the
@@ -300,4 +329,11 @@ operations:
         min: 4
         max: 14
         help: Seconds to add (the new clip is these plus the 22 frames it continues from, up to 15 s). Run it again on the result for more.
+      speech:
+        slot: "70.audio"
+        type: audio
+        help: "A ready line, for a voice that stays the same: read the topic voice."
+        wires: {"10.latent_image": "79.0", "66.audio": "80.0"}
+        within: {param: add_seconds, spare: 0.3}
+        quoted_in: ["<d>", "</d>"]
     output: {node: "20", type: video}

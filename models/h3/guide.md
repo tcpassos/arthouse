@@ -1,8 +1,8 @@
 # MiniMax H3: clips with stereo sound, up to 15 seconds
 
 ## Which workflow
-- `h3.image_to_video`: a clip that starts at an image (made with `render`, or
-  brought in with `import_image`). The usual way.
+- `h3.image_to_video`: a clip that starts at an image (from `render` or
+  `import_image`). The usual way.
 - `h3.text_to_video`: no image, only the prompt; `aspect` sets the proportions.
   Prefer an image first when the look matters.
 - `h3.first_last`: from `image` to `end_image`, two pictures of the same
@@ -16,10 +16,9 @@
   their sound, and returns the whole video, `add_seconds` longer (up to 30 s and
   1344 px in). Run it again for more. Faces lose detail first over many runs.
 
-Each makes 5 to 15 seconds, no less. extend adds 4 to 14 s to a video.
-On a 48 GB card at the default 0.4 MP, 10 seconds take about 4 minutes, 15 about 6.
-`megapixels` 1.0 is the model's own size and the sharpest, but about 3 times slower:
-offer it after a draft.
+Each makes 5 to 15 seconds, no less; extend adds 4 to 14.
+On a 48 GB card at 0.4 MP, the default, 10 s take about 4 minutes, 15 about 6.
+Offer `megapixels` 1.0, the sharpest, after a draft.
 
 The clip keeps the first image's proportions; `extend` keeps the video's size.
 `video.interpolate` keeps the sound.
@@ -75,9 +74,10 @@ point them to https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE.
 
 ## Before the next call: does the request need one more part?
 
-This part is not in this text. When the request matches, your next call is the one below,
-before `run_workflow` or `plan_scene`.
+These parts are not in this text. When the request matches one, your next call is the one
+that brings it, before `run_workflow` or `plan_scene`.
 
 - A voice off screen, a narrator, a thought heard aloud, singing or humming, several people
   speaking or singing together, a line that crosses a cut or is cut off at the end:
   [speech](references/speech.md).
+- The same voice in several videos, a line already recorded: [voice](references/voice.md).

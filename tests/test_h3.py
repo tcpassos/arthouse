@@ -38,7 +38,9 @@ def test_the_workflows_and_their_inputs():
                                      "image_at", "loop", "extend"]
     assert list(workflow_mod.inputs_of(pkg, "text_to_video")) == [
         "prompt", "seed", "model", "megapixels", "steps", "sampler", "speed_lora", "aspect",
-        "seconds"]
+        "seconds", "speech"]
+    assert [name for name in pkg.workflows() if "speech" in workflow_mod.inputs_of(pkg, name)] == [
+        "image_to_video", "text_to_video", "first_last", "extend"]
     assert "megapixels" not in workflow_mod.inputs_of(pkg, "extend")
     assert workflow_mod.inputs_of(pkg, "extend")["video"].fps == 24
     assert pkg.timeline.fps == 24 and pkg.timeline.audio and pkg.timeline.max_seconds == 15
