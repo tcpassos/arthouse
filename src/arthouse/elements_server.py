@@ -13,9 +13,11 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import hashlib
 import json
 import logging
 import re
+import shutil
 import threading
 import time
 from collections.abc import Callable
@@ -27,7 +29,7 @@ from PIL import Image as PILImage
 from PIL import ImageOps
 
 from arthouse import elements as elements_mod
-from arthouse import modelpkg, recipes, scene_server, scenes
+from arthouse import modelpkg, recipes, scene_server, scenes, voices
 from arthouse import server as srv
 from arthouse.elements import ElementError, Entry
 from arthouse.modelpkg import ModelPackage
@@ -42,6 +44,13 @@ mcp = srv.mcp
 
 #: `operation` of the padded copy of a element's picture a keyframe follows (not listed).
 CAST_REF = "cast_ref"
+#: `operation` of the copy of a character's voice a workflow is sent, and of a recording
+#: given on the Elements page (neither is listed).
+VOICE_REF = "cast_voice_ref"
+#: The package that makes voices and says lines in them, and its workflows.
+VOICES, VOICE_DESIGN, VOICE_SPEAK = "voice", "design", "speak"
+#: `view` of the `elements` tool that names the voice, to take it out.
+VOICE_VIEW = "voice"
 #: The most keyframes one call makes (about 20 s each on Anima).
 KEYFRAMES_MAX = 4
 #: The shapes a scene can have, as width / height.
@@ -145,6 +154,110 @@ def _picture_from(gen_id: str) -> gen_mod.Generation:
     if workflow_mod.kind_of(gen) != "image":
         raise ElementError(f"'{gen_id}' is not an image")
     return gen
+
+
+def _is_audio(gen_id: str | None) -> bool:
+    gen = _gen(gen_id)
+    return gen is not None and bool(gen.images) and workflow_mod.kind_of(gen) == "audio"
+
+
+def _said_with(gen: gen_mod.Generation) -> str | None:
+    """The voice an audio was said with, when it is a line and not a voice of its own."""
+    pkg = srv.packages().get(gen.model)
+    if pkg is None or gen.workflow not in pkg.workflows():
+        return None
+    return next((str(gen.params[key]) for key, spec
+                 in workflow_mod.inputs_of(pkg, gen.workflow).items()
+                 if spec.voice_sample and gen.params.get(key)), None)
+
+
+def voice_from(gen_id: str, *, says: str | None = None,
+               choices: elements_mod.VoiceChoices | None = None
+               ) -> tuple[elements_mod.Voice, bytes]:
+    """A character's voice from a finished audio: the voice, with no `file` yet, and the
+    sound to keep (see `elements.keep_voice`). `says` is what a recording says, when
+    the audio does not know. Raises ElementError, or VoiceError with a code."""
+    gen = _gen(gen_id)
+    if gen is None or gen.status != "done" or not gen.images:
+        raise ElementError(f"'{gen_id}' is not a finished audio")
+    if workflow_mod.kind_of(gen) != "audio":
+        raise ElementError(f"'{gen_id}' is not an audio")
+    if (sample := _said_with(gen)) is not None:
+        raise ElementError(f"'{gen_id}' is a line said in the voice {sample}: give that one, "
+                           "a copy of a copy drifts from the voice")
+    words = " ".join((says or gen.transcript or "").split())
+    if not words:
+        raise ElementError(f"arthouse does not know the words '{gen_id}' says, and a voice "
+                           "needs them: bring the recording in with import_audio and `says`")
+    if len(words) > elements_mod.TEXT_MAX:
+        raise ElementError(f"what a voice says has up to {elements_mod.TEXT_MAX} characters")
+    try:
+        sound = voices.read(Path(gen.images[0]).read_bytes())
+    except OSError:
+        raise ElementError(f"the audio of '{gen_id}' is not on the disk any more") from None
+    about = str(gen.params.get("voice") or "") if (
+        gen.model == VOICES and gen.workflow == VOICE_DESIGN) else ""
+    return elements_mod.Voice(
+        file="", says=words, seconds=sound.seconds, about=about[:elements_mod.TEXT_MAX],
+        choices=choices, from_generation=gen.id, peaks=voices.peaks(sound)), voices.flac(sound)
+
+
+def _give_voice(data_dir: Path, entry: Entry, given: tuple[elements_mod.Voice, bytes]) -> str:
+    """Put a voice on the entry, not saved yet; what to tell."""
+    voice, sound = given
+    voice.file = elements_mod.keep_voice(data_dir, entry, sound)
+    entry.voice = voice
+    return f"has a voice: voice.speak takes `sample` \"{elements_mod.mention(entry)}\""
+
+
+def voice_reference(entry: Entry) -> gen_mod.Generation:
+    """The character's voice as a generation a workflow can take."""
+    voice = entry.voice
+    if voice is None or entry.kind != "character":
+        raise ElementError(f"{entry.name} has no voice yet: make one with voice.design (or "
+                           "bring a recording in with import_audio), and give it with "
+                           "elements update and its generation_id")
+    cfg = _cfg()
+    # One copy per voice, found again after a restart.
+    mark = hashlib.sha256(f"{entry.id}|{voice.file}|{voice.says}".encode()).hexdigest()[:12]
+    gen_id = f"voice-{mark}"
+    known = _gen(gen_id)
+    if known is not None and Path(known.images[0]).is_file():
+        return known
+    cfg.images_dir.mkdir(parents=True, exist_ok=True)
+    out = cfg.images_dir / f"{gen_id}.flac"
+    try:
+        shutil.copyfile(elements_mod.voice_path(cfg.data_dir, entry, voice), out)
+    except OSError as exc:
+        raise ElementError(f"the voice of {entry.name} cannot be read ({exc}): give it again "
+                           "with elements update") from None
+    gen = gen_mod.Generation(id=gen_id, model="", operation=VOICE_REF, status="done",
+                             prompt_id="", prompt="", seed=0, size="", width=0, height=0,
+                             images=[str(out)], duration_seconds=voice.seconds,
+                             transcript=voice.says)
+    gen_mod.save_generation(cfg.generations_dir, gen)
+    return gen
+
+
+def voice_named(mention: str) -> gen_mod.Generation:
+    """The voice of the character a mention names ("@Mira", "@[Mira Sol]"); a look in it
+    changes nothing, a character has one voice."""
+    everyone = elements_mod.entries(_cfg().data_dir)
+    # All of it is one name, brackets or not: "@Mira Sol" is not Mira.
+    name = mention.strip().lstrip("@").strip("[] ")
+    entry = elements_mod.find(Path("."), name, among=everyone)
+    if entry is None:
+        found = elements_mod.mentions(mention)
+        if found and found[0][2] == (0, len(mention.strip())):
+            name = found[0][0]
+            entry = elements_mod.find(Path("."), name, among=everyone)
+    if entry is None:
+        speaking = [elements_mod.mention(e) for e in everyone
+                    if e.voice is not None and e.kind == "character"]
+        raise ElementError(f"no one called {name} in the elements" + (
+            f" (with a voice: {', '.join(speaking[:8])})" if speaking else
+            " (no character there has a voice)"))
+    return voice_reference(entry)
 
 
 def _tags(value: Any) -> dict[str, str]:
@@ -335,7 +448,8 @@ Args:
         with it): face, eyes, hair colour, marks, build.
     look: What can change, in English: clothes, hairstyle, what they carry.
     tags: {"traits", "look"} in the image model's tags, when its guide uses tags.
-    generation_id: An image of it. For a character: a square bust portrait on a
+    generation_id: An image of it, or the audio of a character's voice (voice.design, or
+        import_audio): every line of theirs is then said in it. For a character: a square bust portrait on a
         plain background, which is what keeps them alike (make it with render first).
         For a place: the place empty (no people), in the scene's shape; on a model
         that keeps places by their image, every block with it shares that place and
@@ -345,7 +459,8 @@ Args:
         is not a variant: write it in that picture's text. A known character in another
         character's outfit: their canon look in `look`, that outfit as a variant.
     view: With generation_id in "update": "anchor" replaces the main image; another
-        word ("side", "full_body") adds one.
+        word ("side", "full_body") adds one. With "remove", "voice" takes only their
+        voice out.
     lora: {name, strength, trigger, package}: a LoRA of the image model it is drawn
         with. strength 0 takes it off.
     model: {file, package?, params?}: a character's own image model file (a version
@@ -396,8 +511,9 @@ def elements(action: str = "list", name: str | None = None, kind: str | None = N
                     raise ElementError(f"{found.name} is in the elements already: use update")
                 # Checked before anything is saved: a refused file leaves no entry.
                 change = _model_change(None, kind, model, None) if model is not None else None
+                voice = _voice_asked(generation_id, kind or "character", variant)
                 entry, said = _add(cfg.data_dir, name, kind, traits, look, tags,
-                                   generation_id, lora, taken)
+                                   None if voice else generation_id, lora, taken, voice)
                 if change is not None:
                     said.append(_set_model(cfg.data_dir, entry, change))
             else:
@@ -406,12 +522,16 @@ def elements(action: str = "list", name: str | None = None, kind: str | None = N
                                     + (f" (there is {', '.join(elements_mod.close_names(name, everyone))})"
                                        if everyone else ""))
                 entry = found
+                if action == "remove" and view == VOICE_VIEW and not scene_id:
+                    return _remove_voice(cfg.data_dir, entry)
                 if action == "remove":
                     return _remove(cfg.data_dir, entry, variant, scene_id)
                 change = _model_change(entry, kind, model, variant) if model is not None \
                     else None
+                voice = _voice_asked(generation_id, kind or entry.kind, variant)
                 said = _change(cfg.data_dir, entry, everyone, action, kind, traits, look,
-                               tags, generation_id, variant, view, lora, new_name, taken)
+                               tags, None if voice else generation_id, variant, view, lora,
+                               new_name, taken, voice)
                 if change is not None:
                     said.append(_set_model(cfg.data_dir, entry, change))
             if scene_id:
@@ -421,6 +541,9 @@ def elements(action: str = "list", name: str | None = None, kind: str | None = N
         if said:
             out["changed"] = said
         out["next"] = _cast_next(entry, variant)
+        if voice:
+            out["next"] = ("Say their lines with voice.speak and `sample` "
+                           f"\"{elements_mod.mention(entry)}\". " + out["next"])
         if scene_id and scene_server._editor_shown(ctx):
             # The editor the user works in is up the chat, under the new messages: show
             # it again below, with the entry in its elements strip.
@@ -428,8 +551,29 @@ def elements(action: str = "list", name: str | None = None, kind: str | None = N
                             "comes back below with them in its elements, and the user puts "
                             "them in a block there.")
         return [_json(out), *_previews(cfg.data_dir, [(entry, variant)])]
-    except (ElementError, SceneError) as exc:
+    except (ElementError, SceneError, voices.VoiceError) as exc:
         return _fail(str(exc))
+
+
+def _voice_asked(generation_id: str | None, kind: str, variant: str | None
+                 ) -> tuple[elements_mod.Voice, bytes] | None:
+    """The voice a call gives, when its `generation_id` is an audio."""
+    if not _is_audio(generation_id):
+        return None
+    if kind != "character":
+        raise ElementError("only a character has a voice")
+    if variant is not None:
+        raise ElementError("a character has one voice for all looks: give it without `variant`")
+    return voice_from(str(generation_id))
+
+
+def _remove_voice(data_dir: Path, entry: Entry) -> list[Any]:
+    if entry.voice is None:
+        raise ElementError(f"{entry.name} has no voice")
+    entry.voice = None
+    elements_mod.touch(entry)
+    elements_mod.save(data_dir, entry)
+    return [_json({"status": "done", "removed": f"the voice of {entry.name}"})]
 
 
 def _list(data_dir: Path, everyone: list[Entry], name: str | None, show: bool) -> list[Any]:
@@ -452,7 +596,8 @@ def _list(data_dir: Path, everyone: list[Entry], name: str | None, show: bool) -
 
 def _add(data_dir: Path, name: str, kind: str | None, traits: str | None, look: str | None,
          tags: Any, generation_id: str | None, lora: Any,
-         taken: recipes.Taken | None = None) -> tuple[Entry, list[str]]:
+         taken: recipes.Taken | None = None,
+         voice: tuple[elements_mod.Voice, bytes] | None = None) -> tuple[Entry, list[str]]:
     kind = kind or "character"
     if kind not in elements_mod.KINDS:
         raise ElementError(f"kind is one of: {', '.join(elements_mod.KINDS)}")
@@ -490,6 +635,8 @@ def _add(data_dir: Path, name: str, kind: str | None, traits: str | None, look: 
         _show_cover(data_dir, entry, taken.image)
     elif kind in _PICTURED:
         said.append("no image: it comes back by its words only")
+    if voice is not None:
+        said.append(_give_voice(data_dir, entry, voice))
     elements_mod.save(data_dir, entry)
     return entry, said
 
@@ -497,7 +644,8 @@ def _add(data_dir: Path, name: str, kind: str | None, traits: str | None, look: 
 def _change(data_dir: Path, entry: Entry, everyone: list[Entry], action: str,
             kind: str | None, traits: str | None, look: str | None, tags: Any,
             generation_id: str | None, variant: str | None, view: str | None, lora: Any,
-            new_name: str | None, taken: recipes.Taken | None = None) -> list[str]:
+            new_name: str | None, taken: recipes.Taken | None = None,
+            voice: tuple[elements_mod.Voice, bytes] | None = None) -> list[str]:
     said: list[str] = []
     had = elements_mod.same_variant_names(entry)  # older clashes block nothing else
     gen = _picture_from(generation_id) if generation_id else None
@@ -601,6 +749,8 @@ def _change(data_dir: Path, entry: Entry, everyone: list[Entry], action: str,
         raise ElementError(f"traits and look take up to {elements_mod.TEXT_MAX} characters")
     if taken is not None:
         _show_cover(data_dir, entry, taken.image)
+    if voice is not None:
+        said.append(_give_voice(data_dir, entry, voice))
     elements_mod.touch(entry)
     elements_mod.save(data_dir, entry)
     return said

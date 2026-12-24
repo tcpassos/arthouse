@@ -119,7 +119,10 @@ def offered(pkg: ModelPackage, object_info: dict[str, Any]) -> dict[str, list[st
 def describe(name: str, spec: ParamSpec, preferred: Any = None) -> str:
     """One line on an input: its type, its limits, its default (`preferred`, the value
     a call that leaves it out gets where it can run, in place of the default)."""
-    if spec.type in MEDIA:
+    if spec.voice_sample:
+        what = ("@Name of a character of the elements who has a voice, or the generation_id "
+                "of the audio that is the voice")
+    elif spec.type in MEDIA:
         what = f"the generation_id of {A_KIND[spec.type]}"
     elif spec.allowed:
         what = "one of " + ", ".join(str(one) for one in spec.allowed)
@@ -219,7 +222,8 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
           files: dict[str, list[str]] | None = None) -> tuple[dict[str, Any], list[str]]:
     """The inputs of one call, checked: (values to run with, notes for the caller).
 
-    `lookup` finds a generation by id; `recent` lists the ids of the finished media of
+    `lookup` finds a generation by id, and the voice of a character by its mention
+    (raising ValueError with why it has none); `recent` lists the ids of the finished media of
     one kind, newest first; `files` holds what ComfyUI offers for each list input,
     when it is known. Raises InputProblems naming every problem at once."""
     specs = inputs_of(pkg, name)
@@ -239,11 +243,13 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
     # says otherwise: its LoRAs and the values of its recipe.
     source = next((gen for key, spec in specs.items()
                    if spec.type == "video" and isinstance(inputs.get(key), str)
-                   and (gen := lookup(inputs[key])) is not None
+                   and not inputs[key].startswith("@") and (gen := lookup(inputs[key])) is not None
                    and gen.workflow and gen.model == pkg.name), None)
     files_of = {param for entry in pkg.library.values() if entry.insert is None
                 for param in (entry.param, entry.pair) if param}
     kept: list[str] = []
+    #: The inputs given as a character's mention: a corrected call says it that way.
+    mentioned: dict[str, str] = {}
     unknown = sorted(set(inputs) - set(specs) - set(stacks))
     if unknown:
         problems.append(f"{workflow} has no input named {', '.join(unknown)}. Its inputs: "
@@ -273,6 +279,11 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
     for key, spec in specs.items():
         given = inputs.get(key)
         if spec.type in MEDIA:
+            if given is None and spec.voice_sample:
+                # The only recent audio may be another character's line: never offered.
+                if spec.required:
+                    problems.append(f"{key} is required: {describe(key, spec)}")
+                continue
             if given is None and spec.required:
                 # An image another input of this call already takes is not offered
                 # again: each image input asks for a picture of its own. (The same
@@ -296,13 +307,25 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
                 continue
             if given is None:
                 continue
-            gen = lookup(given) if isinstance(given, str) else None
-            if gen is not None and gen.operation == POSE:
+            named = isinstance(given, str) and given.strip().startswith("@")
+            try:
+                gen = lookup(given.strip()) if isinstance(given, str) and (
+                    spec.voice_sample or not named) else None
+            except ValueError as exc:
+                problems.append(f"{key}: {exc}")
+                unsendable = True
+                continue
+            if gen is not None and named:
+                mentioned[key] = given.strip()
+                notes.append(f"{key}: the voice of {mentioned[key]}")
+            if gen is None and named:
+                problems.append(f"{key}: it takes {A_KIND[spec.type]}, by its generation_id, "
+                                f"not {given.strip()}")
+            elif gen is None:
+                problems.append(f"{key}: no generation with id {given!r}")
+            elif gen.operation == POSE:
                 problems.append(f"{key}: {given!r} is a pose on a mannequin, not a picture: "
                                 "make the picture with it first (`render` or `edit`)")
-                continue
-            if gen is None:
-                problems.append(f"{key}: no generation with id {given!r}")
             elif gen.status == "running":
                 waiting = waiting or gen.id
                 problems.append(f"{key}: {gen.id} is still rendering; collect it first")
@@ -394,7 +417,7 @@ def check(pkg: ModelPackage, name: str, inputs: dict[str, Any] | None, *,
         elif unsendable:
             send = None
         else:
-            kept = {key: value for key, value in values.items()
+            kept = {key: mentioned.get(key, value) for key, value in values.items()
                     if key in inputs or key in raised
                     or key in specs and specs[key].type in MEDIA}
             send = {"tool": TOOL, "arguments": {"workflow": workflow, "inputs": kept}}

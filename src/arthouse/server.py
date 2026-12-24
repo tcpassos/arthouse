@@ -60,6 +60,7 @@ from arthouse import (
     sources,
     state,
     video,
+    voices,
     weights,
 )
 from arthouse import install as install_mod
@@ -144,17 +145,17 @@ def lean_schema(schema: Any) -> Any:
 
 
 #: Tools that can do nothing until a package that makes them work is ready on ComfyUI,
-#: by what they need: "scenes" (a package that makes scenes of clips) or "finishing"
-#: (the `video` extra). They leave the tool list while that is not ready, because the
+#: by what they need: "scenes" (a package that makes scenes of clips), "finishing"
+#: (the `video` extra) or "speech" (a workflow that takes an audio of someone speaking). They leave the tool list while that is not ready, because the
 #: model reads every listed tool with every message. They stay registered: a call
 #: from a list read earlier is answered as before.
 NEEDS_READY = {"plan_scene": "scenes", "scene_update": "scenes",
                "scene_keyframe": "scenes", "render_scene": "scenes",
-               "improve_video": "finishing"}
+               "improve_video": "finishing", "import_audio": "speech"}
 #: How long what is ready counts as known before the tool list looks again, in seconds.
 READY_TTL = 300.0
 
-#: What is ready ("scenes", "finishing"); None while not known, when every tool shows.
+#: What is ready ("scenes", "finishing", "speech"); None while not known, when every tool shows.
 _ready: frozenset[str] | None = None
 _ready_at = 0.0
 #: Counts `forget_ready` calls: a look that began before one does not count as fresh.
@@ -177,6 +178,10 @@ def _ready_from(states: dict[str, dict[str, list[Any]]]) -> frozenset[str]:
         found.add("scenes")
     if ready(finishing.PKG, ("upscale", "interpolate")):  # each works on its own
         found.add("finishing")
+    if any(ready(name, [w for w in pkg.workflows() if any(
+            spec.quoted_in or spec.voice_sample for spec in workflow_mod.inputs_of(pkg, w).values())])
+           for name, pkg in packages().items()):
+        found.add("speech")
     return frozenset(found)
 
 
@@ -1802,9 +1807,10 @@ def _profiled(pkg: ModelPackage) -> ModelPackage:
 
 
 #: Generations arthouse makes for itself (a scene's cut clips and still frames, the
-#: portraits and tries of the Elements page): kept
+#: portraits, tries, voices and lines of the Elements page): kept
 #: so workflows can take them, never offered as the user's recent media.
-INTERNAL_OPERATIONS = frozenset({"clip", "frame", "cast_ref", "cast_portrait", "cast_try"})
+INTERNAL_OPERATIONS = frozenset({"clip", "frame", "cast_ref", "cast_portrait", "cast_try",
+                                 "cast_voice_ref", "cast_voice", "cast_line"})
 
 
 def _recent_media(kind: str) -> list[str]:
@@ -2052,6 +2058,11 @@ def _refuse(problems: list[str], send: dict[str, Any] | None = None,
 
 
 def _lookup(gen_id: str) -> Generation | None:
+    """The generation of this id or, for the mention of a character ("@Mira"), their
+    voice. Raises ElementError (a ValueError) saying why they have none."""
+    if gen_id.startswith("@"):
+        from arthouse import elements_server
+        return elements_server.voice_named(gen_id)
     return gen_mod.load_generation(settings().generations_dir, gen_id)
 
 
@@ -7039,7 +7050,7 @@ async def import_image(url: str | None = None, package: str | None = None,
         if url is not None:
             data = await asyncio.to_thread(imports.fetch, url)
         else:
-            data = await asyncio.to_thread(_given_picture, cfg, attachment, path, ctx)
+            data = await asyncio.to_thread(_given_file, cfg, attachment, path, ctx)
         image = await asyncio.to_thread(imports.prepared, data, area)
         gen = _save_import(cfg, model, image, gen_mod.new_generation_id())
     except (attachments.AttachmentError, imports.ImportFailed) as exc:
@@ -7140,21 +7151,22 @@ def _request_headers(ctx: Context | None) -> dict[str, str] | None:
     return {str(key).lower(): str(value) for key, value in headers.items()}
 
 
-def _given_picture(cfg: PluginSettings, attachment: str | None, path: str | None,
-                   ctx: Context | None) -> bytes:
-    """The bytes of a picture the user already gave: attached in the chat, or a file on
-    this machine. Raises `attachments.AttachmentError`."""
+def _given_file(cfg: PluginSettings, attachment: str | None, path: str | None,
+                ctx: Context | None, what: str = attachments.PICTURE) -> bytes:
+    """The bytes of a picture (or an audio) the user already gave: attached in the chat,
+    or a file on this machine. Raises `attachments.AttachmentError`."""
     if path is not None:
         if cfg.transport != "stdio":
             raise attachments.AttachmentError(
                 "arthouse runs on another machine than the user's, so it cannot read "
                 "their files")
-        return attachments.read_local(path, attachments.allowed_folders())
+        return attachments.read_local(path, attachments.allowed_folders(), what)
     request = attachments.chat_request(_request_headers(ctx))
     if not cfg.openwebui_url or request is None:
         raise attachments.AttachmentError("this chat does not share its attachments "
                                           "with arthouse")
-    return attachments.fetch_from_open_webui(cfg.openwebui_url, request, attachment or "last")
+    return attachments.fetch_from_open_webui(cfg.openwebui_url, request, attachment or "last",
+                                             what=what)
 
 
 def _save_import(cfg: PluginSettings, model: str, image: Any, gen_id: str) -> Generation:
@@ -7168,6 +7180,60 @@ def _save_import(cfg: PluginSettings, model: str, image: Any, gen_id: str) -> Ge
         height=image.height, images=[str(path)])
     gen_mod.save_generation(cfg.generations_dir, gen)
     return gen
+
+
+def save_audio(cfg: PluginSettings, sound: voices.Recording, *, says: str | None,
+               operation: str = IMPORT) -> Generation:
+    """Store a recording as a finished audio, with the words it says when known."""
+    gen_id = gen_mod.new_generation_id()
+    cfg.images_dir.mkdir(parents=True, exist_ok=True)
+    path = cfg.images_dir / f"{gen_id}.flac"
+    path.write_bytes(voices.flac(sound))
+    gen = Generation(
+        id=gen_id, model="", operation=operation, status="done", prompt_id="", prompt="",
+        seed=0, size="", width=0, height=0, images=[str(path)],
+        duration_seconds=sound.seconds, transcript=says)
+    gen_mod.save_generation(cfg.generations_dir, gen)
+    return gen
+
+
+@mcp.tool(structured_output=False)
+async def import_audio(says: str, attachment: str | None = None, path: str | None = None,
+                       ctx: Context | None = None) -> CallToolResult:
+    """Bring in a recording of someone speaking (3 to 30 seconds; WAV, MP3, M4A, Ogg, FLAC),
+    to be a character's voice (then `elements` update with its generation_id) or a ready
+    line. Before calling, ask whose voice it is: only the user's own, or of a person who
+    allowed it.
+
+    Args:
+        says: Every word said in it, exactly, in its language. You cannot hear it: ask
+            the user, never guess.
+        attachment: Attached to this chat: "last", or "1", "2"... in order.
+        path: Its full path on the user's computer, with forward slashes, in their
+            Documents, Downloads, Desktop or project folder.
+    """
+    from arthouse import elements as elements_mod
+    words = " ".join(says.split())
+    if not words:
+        return _error_result("`says` is empty: ask the user the words said in the recording")
+    if len(words) > elements_mod.TEXT_MAX:
+        return _error_result(f"`says` has up to {elements_mod.TEXT_MAX} characters")
+    if (attachment is None) == (path is None):
+        return _error_result("pass `attachment` or `path`, one of them")
+    cfg = settings()
+    try:
+        data = await asyncio.to_thread(_given_file, cfg, attachment, path, ctx,
+                                       attachments.AUDIO)
+        gen = save_audio(cfg, await asyncio.to_thread(voices.read, data), says=words)
+    except attachments.AttachmentError as exc:
+        return _error_result(str(exc), next="Or the user gives the recording on the Elements "
+                             "page: elements_studio opens it, and it is under the character's "
+                             "voice.")
+    except (voices.VoiceError, OSError) as exc:
+        return _error_result(str(exc))
+    return CallToolResult(content=[TextContent(type="text", text=json.dumps({
+        "status": "done", "generation_id": gen.id, "seconds": gen.duration_seconds,
+        "says": words}, ensure_ascii=False))])
 
 
 def _take_import(import_id: str, data: bytes) -> dict[str, Any]:

@@ -330,7 +330,8 @@ it follows best before naming one.
   `output` says `type: audio`, and in `transcript` the param with the words it says).
   `min_seconds` and `max_seconds` limit it; `within: {param, spare}` asks for a clip long
   enough; `quoted_in` names the marks its words go between in the prompt;
-  `transcript_slot` is where the words go in the workflow.
+  `transcript_slot` is where the words go in the workflow; `voice_sample: true` says the
+  audio is the voice to speak in, so it also takes a character of the elements (`@Name`).
 - `wires`, on an image, video or audio that may be left out: the links that change when it
   is given (`{"10.latent_image": "79.0"}`: that input then reads output 0 of node 79).
   Keep the nodes that serve it in the workflow file: they are not sent in a call without

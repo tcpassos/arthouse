@@ -242,10 +242,111 @@ input.t:focus,textarea:focus{border-color:var(--ac);outline:none}
 .un .row .lk{min-height:20px}
 .prog b{font-weight:600;color:var(--tx)}
 .pills [data-a=afpname]:focus-visible{outline-offset:-2px}
+/* the voice, beside the picture */
+.un .vb{width:100%;display:flex;flex-direction:column;gap:6px}
+.vc{display:flex;align-items:center;gap:8px;background:var(--b2);border-radius:10px;padding:4px;min-height:40px}
+.vc .pl{width:32px;height:32px;position:relative}
+.vc .pl::after{content:"";position:absolute;inset:-4px}
+.vc .ve{height:32px;border-radius:6px}
+:is(.vc,.va).pend{box-shadow:inset 0 0 0 2px var(--wa)}
+.pl{width:40px;height:40px;border:0;border-radius:50%;background:var(--b3);color:var(--tx);display:grid;place-items:center;flex:none;padding:0;transition:transform .12s ease-out}
+button.pl:hover{background:#383842}
+button.pl:active{transform:scale(.95)}
+.tr{display:flex;align-items:center;gap:8px;flex:1}
+.wv{position:relative;flex:1;height:22px;color:#7c7c88;--p:0%}
+.wv svg{position:absolute;inset:0;width:100%;height:100%}
+.wv path{fill:none;stroke:currentColor;stroke-width:2px;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.au .wv path{stroke-width:3px}
+.wv .on{color:#9dbaff;clip-path:inset(0 calc(100% - var(--p)) 0 0)}
+.tm{font-size:12px;color:var(--mu);font-variant-numeric:tabular-nums;flex:none}
+.ve{border:0;background:none;color:var(--mu);width:32px;height:40px;border-radius:8px;display:grid;place-items:center;flex:none;padding:0}
+.ve:hover{background:var(--b3);color:var(--tx)}
+.va{display:flex;align-items:center;gap:7px;width:100%;border:0;border-radius:10px;background:var(--b2);color:var(--tx);min-height:40px;padding:0 13px;font-size:13px;text-align:left}
+.va svg{color:var(--mu);width:15px;height:15px}
+.va:hover{background:var(--b3)}
+.va.wait svg{animation:pul 1s ease-in-out infinite alternate}
+.tb{position:relative;flex:none;min-height:36px;padding:0 14px;font-size:13.5px}
+.tb.wait::before{content:"";position:absolute;top:6px;right:6px;width:6px;height:6px;border-radius:50%;background:var(--ac);animation:pul 1s ease-in-out infinite alternate}
+/* the windows */
+.dl{position:fixed;inset:0;z-index:15;background:rgba(6,6,9,.66);display:flex;justify-content:center;align-items:flex-start;padding:56px 20px 20px}
+.dl-w{width:100%;max-width:480px;max-height:100%;background:#1a1a20;border-radius:16px;box-shadow:0 24px 70px rgba(0,0,0,.6),0 0 0 1px #2a2a33;display:flex;flex-direction:column;overflow:hidden;outline:none}
+.dl-h{display:flex;align-items:center;gap:8px;padding:12px 10px 4px 20px}
+.dl-h h3{margin:0;font-size:16px;font-weight:650;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dl-h .ic{margin:0}
+.dl-b{padding:8px 20px 20px;display:flex;flex-direction:column;gap:16px;overflow-y:auto;overscroll-behavior:contain}
+.dl-b .seg{align-self:stretch;background:#101014}
+.dl-b .seg button{flex:1}
+.dl-b :is(textarea,input.t){background:#24242b}
+.dl-b .f .l em{color:var(--mu)}
+.dl-f{display:flex;align-items:center;gap:8px;padding:12px 20px;border-top:1px solid #2a2a33}
+.fa{display:flex;gap:8px;margin-left:auto}
+.dl-f .b2{background:#2a2a32}.dl-f .b2:hover:not(:disabled){background:#363640}
+.dl .lk{text-decoration:none}.dl .lk:hover{text-decoration:underline}
+.dgr{color:#f08891}.dgr:hover{color:#ffa3ab}
+.dis{display:flex;flex-direction:column;gap:6px;margin:-8px 0 -6px}
+.dis .gh{align-self:flex-start;margin-left:-12px}
+.ops{display:flex;flex-direction:column;gap:6px}
+.au{display:flex;align-items:center;gap:12px;background:#24242b;border-radius:12px;padding:8px 14px 8px 8px;min-height:60px}
+.au:has(input:checked){box-shadow:inset 0 0 0 1.5px var(--ac)}
+.au label,.lb1{flex:1;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 14px;align-items:center}
+.au label{cursor:pointer}
+.nm1{font-size:13.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;grid-column:1}
+.au .tr{grid-column:1}
+.lb1 :is(.nm1,.tr){grid-column:1/-1}
+.au label input{grid-column:2;grid-row:1/3;appearance:none;width:20px;height:20px;margin:0;border-radius:50%;box-shadow:inset 0 0 0 1.5px #77777f;cursor:pointer}
+.au label input:checked{box-shadow:inset 0 0 0 6px var(--ac);background:#fff}
+.au .lk{flex:none}
+.au.wait .nm1{flex:1;color:var(--mu)}
+.au.wait .pl{background:none}
+.au.wait .pl::after{content:"";width:18px;height:18px;border-radius:50%;border:2px solid #44444f;border-top-color:var(--ac);animation:vspin .8s linear infinite}
+@keyframes vspin{to{transform:rotate(1turn)}}
+.dl .tries .sl.wait{background:#33333d}
+.dl .pl{background:#34343e}.dl button.pl:hover{background:#42424e}
+.dl .b1:disabled{opacity:1;background:#2a2a32;color:#85858f}
+.dl textarea:focus-visible{outline:none}
+.dl ::placeholder{color:#8d8d98}
+.au:has(label:hover):not(:has(input:checked)){background:#2a2a32}
+.dl .dz{gap:12px;min-height:60px;padding:8px 14px;background:none;width:100%;text-align:left;border-color:#5a5a66}
+.dz b{font-size:14px;font-weight:600;color:var(--tx)}.dz span{margin-left:auto;font-size:12.5px}.dl .dz:hover{border-color:#7c7c88}
+.say{margin:0;font-size:14px;color:var(--mu)}
+.st{align-self:flex-start}.dl .b2.st{background:#2a2a32}
+.dl .try{margin:0}
+.dl .tries{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0;overflow:visible}
+.dl .tries figure{width:auto}
+.dl .tries .sl{border:0;width:100%;aspect-ratio:1;padding:0}
+.vo-say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(prefers-reduced-motion:reduce){.au.wait .pl::after,.va.wait svg,.tb.wait::before{animation:none}.pl{transition:none}button.pl:active{transform:none}}
+@container (max-width:640px){.un .vb{flex:1 1 200px}
+ .hr{flex-wrap:wrap}.hr .nm{flex:1 1 calc(100% - 60px);min-width:0}.hr .tb{order:2}
+ .dl{padding:12px}.dl-h{padding-left:16px}.dl-b{padding:8px 16px 16px}.dl-f{padding:12px 16px;flex-wrap:wrap}}
+.name{text-overflow:ellipsis}
+.toast{z-index:25}
+@container (max-width:440px){.dl-f{padding:12px 16px}.dl-f :is(.b1,.b2){padding:0 11px;font-size:13px}}
+@container (max-width:640px){.hr{align-content:space-between}.dl .dz{row-gap:0}.dl .dz span{margin:0 0 0 28px;width:calc(100% - 28px)}}
+.vc :is(.pl,.ve):focus-visible{outline-offset:-2px}
+.dl .b2:disabled{opacity:1;color:#85858f}
+.dis:has(textarea){margin-bottom:0}
+.dl .tries .sl.fail{background:#24242b}
+.au .ve{margin-right:-8px}
+@media(prefers-reduced-motion:no-preference){:is(.op,.va,.ve,.tb,.pl,.au,.dl .gh,.dl .seg button,.dl .b1,.dl .b2,.dz){transition:background-color .12s ease-out,color .12s ease-out,border-color .12s ease-out,transform .12s ease-out}
+ :is(.op,.va,.tb,.dl .b1,.dl .b2):active:not(:disabled){transform:scale(.98)}}
+.dl .dl-w:focus,.dl .dl-w:focus-visible{outline:none}
+.tries .sl.wait~.ix{opacity:1}
+.ors{display:flex;flex-direction:column;gap:8px}
+.or{display:grid;grid-template-columns:60px minmax(0,1fr);gap:8px;align-items:start}
+.ol{font-size:13px;color:var(--mu);line-height:36px}
+.oc{display:flex;flex-wrap:wrap;gap:6px}
+.op{border:0;border-radius:9px;background:#24242b;color:#b9b9c4;min-height:36px;padding:0 13px;font-size:13.5px}
+.op:hover{background:#2e2e37;color:var(--tx)}
+.op[aria-pressed=true]{background:#454553;color:#fff}
+.op[aria-pressed=true]:hover{background:#50505f}
+.dl .op:focus-visible{outline-offset:1px}
+.dr{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px}.dr .gh{white-space:nowrap}.dr .gh:last-child{margin-right:-12px}
+@media(pointer:coarse){.ors{gap:12px}.op{min-height:40px}.ol{line-height:40px}}
 </style>
 </head>
 <body>
-<div class="ed" id="app" data-view="pane" aria-live="polite"></div>
+<div class="ed" id="app" data-view="pane"></div><div id="vo-say" class="vo-say" role="status"></div>
 <script type="application/json" id="i18n">{}</script>
 <script>
 {
@@ -355,7 +456,7 @@ function list(){
 function render(){
  const F=[['all',T('elements.all')],['character',T('elements.characters')],['place',T('elements.places')],['object',T('elements.objects')],['style',T('elements.styles')]];
  app.innerHTML=`<header class="hd"><button class="bk" data-a="back">${IC.back}${T('elements.elements')}</button><h2>${T('elements.elements')}</h2><div class="fl" role="group" aria-label="${T('elements.filter')}">${F.map(([k,t])=>`<button data-f="${k}" aria-pressed="${filter===k}">${t}</button>`).join('')}</div>${host.resources?'':`<button class="b2" data-a="refresh">${T('elements.refresh')}</button>`}<button class="b2" id="new">${IC.plus}${T('elements.new_2')}</button></header>
- <div class="body"><nav class="ls" aria-label="${T('elements.elements')}">${list()}</nav><section class="pn${BUSY?' busy':''}" id="pn">${sel==='new'?(PK?pickView():newForm()):PK?pickView():pane()}</section></div>${zoomView()}`;
+ <div class="body"><nav class="ls" aria-label="${T('elements.elements')}">${list()}</nav><section class="pn${BUSY?' busy':''}" id="pn">${sel==='new'?(PK?pickView():newForm()):PK?pickView():pane()}</section></div>${dlgView()}${zoomView()}`;
 }
 function saveBar(e){
  if(!changed(e))return '';
@@ -363,7 +464,7 @@ function saveBar(e){
  const msg=BUSY?`<span>${T('elements.saving')}</span>`:ERR?`<span class="w">${esc(ERR)}</span>`:err?`<span class="w">${esc(err)}</span>`:n?`<span class="w">${esc(tn('elements.saving_dates',n,{where:where(e)}))}</span>`:`<span>${T('elements.unsaved_changes')}</span>`;
  const open=blockedBy(e);
  return `<div class="sp"></div><div class="bar">${msg}<button class="b2" data-a="discard" ${BUSY?'disabled':''}>${T('elements.discard')}</button><button class="b1" data-a="save" ${err||BUSY||open?'disabled':''}>${T('elements.save')}</button></div>`}
-function blockedBy(e){const d=DR[e.id];return !d||d.cf.length||['name','traits','look','kind'].some(k=>clash(e,k))}
+function blockedBy(e){const d=DR[e.id];return !d||d.cf.length||['name','traits','look','kind','voice'].some(k=>clash(e,k))}
 function canSave(e){return changed(e)&&!BUSY&&!blockedBy(e)&&!nameErr(val(e,'name'),e)&&!newVarErr(e)}
 function newVarErr(e){const d=DR[e.id];if(!d)return '';
  /* only a name changed here blocks the save: an older clash is the chat's to fix */
@@ -372,13 +473,13 @@ function newVarErr(e){const d=DR[e.id];if(!d)return '';
  return ''}
 function conflictBox(e,field){
  const c=clash(e,field);if(!c)return '';
- const gone=field.startsWith('variant:')&&c.now===null,now=Array.isArray(c.now)?c.now.map(l=>String(l.name||'').replace(/\.safetensors$/,'')).join(', '):field==='portrait_model'?((MODELS&&(MODELS.packages.find(p=>p.name===c.now)||{}).title)||c.now||T('elements.automatic')):typeof c.now==='object'&&c.now?(c.now.look||''):c.now;
+ const gone=field.startsWith('variant:')&&c.now===null,now=Array.isArray(c.now)?c.now.map(l=>String(l.name||'').replace(/\.safetensors$/,'')).join(', '):field==='portrait_model'?((MODELS&&(MODELS.packages.find(p=>p.name===c.now)||{}).title)||c.now||T('elements.automatic')):field==='voice'?(c.now?voiceName(c.now):''):typeof c.now==='object'&&c.now?(c.now.look||''):c.now;
  return `<div class="cf"><div>${gone?T('elements.the_chat_deleted_this_look'):`${T('elements.the_chat_changed_it_to')} <b>${esc(now||T('elements.empty'))}</b>`}</div><div class="row"><button class="b2" data-a="mine" data-field="${esc(field)}">${T('elements.keep_mine')}</button><button class="b2" data-a="theirs" data-field="${esc(field)}">${T('elements.use_the_chat_s')}</button></div></div>`}
 function head(e){
  const inUse=e.scenes.length>0,name=String(val(e,'name')).trim();
  const rename=name&&name!==e.name&&inUse&&!nameErr(name,e)?`<span class="hint">${esc(T('elements.in_the_scenes_becomes',{old:mention(e.name),new:mention(name)}))}</span>`:'';
  return `<div class="hr"><div class="nm"><input class="name" id="f-name" value="${esc(val(e,'name'))}" aria-label="${T('elements.name')}" title="${T('elements.click_to_rename')}" autocomplete="off" maxlength="60">${rename}${conflictBox(e,'name')}</div>
- <div class="mw"><button class="ic" data-a="menu" aria-label="${T('elements.more_options')}" aria-expanded="${menu}">${IC.more}</button>${menu?`<div class="mn">${written(e)?`<button class="dg" disabled>${DEL()[e.kind]}</button><small>${esc(T('elements.it_is_written_take_it_out',{where:written(e)}))}</small>`:`<button class="dg" data-a="remove">${inUse?T('elements.take_out_of_the_scenes_and'):DEL()[e.kind]}</button>`}</div>`:''}</div></div>`}
+ ${testBtn(e)}<div class="mw"><button class="ic" data-a="menu" aria-label="${T('elements.more_options')}" aria-expanded="${menu}">${IC.more}</button>${menu?`<div class="mn">${written(e)?`<button class="dg" disabled>${DEL()[e.kind]}</button><small>${esc(T('elements.it_is_written_take_it_out',{where:written(e)}))}</small>`:`<button class="dg" data-a="remove">${inUse?T('elements.take_out_of_the_scenes_and'):DEL()[e.kind]}</button>`}</div>`:''}</div></div>`}
 function written(e){const s=e.scenes.filter(x=>x.blocks&&x.blocks.length);if(!s.length)return '';
  return s.map(x=>T('elements.in_blocks_of_scene',{blocks:x.blocks.join(', '),title:x.title||T('elements.untitled')})).join(T('elements.and'))}
 function field(id,label,note,v,rows=2,ph=''){return `<label class="f"><span class="l">${label}${note?`<em>${note}</em>`:''}</span><textarea id="${id}" rows="${rows}" maxlength="600" placeholder="${esc(ph)}">${esc(v)}</textarea></label>`}
@@ -393,19 +494,19 @@ function pane(){
  if(e.kind==='place')return placePane(e);
  if(e.kind!=='character'){
   const label=e.kind==='style'?T('elements.lines_colours_light'):'';
-  return `<div class="solo">${head(e)}${field('f-traits',T('elements.what_it_is_like'),label,val(e,'traits'),3)}${conflictBox(e,'traits')}${tryBox(e)}${e.kind==='style'?styleExtras(e):''}</div>${saveBar(e)}`}
+  return `<div class="solo">${head(e)}${field('f-traits',T('elements.what_it_is_like'),label,val(e,'traits'),3)}${conflictBox(e,'traits')}${e.kind==='style'?styleExtras(e):''}</div>${saveBar(e)}`}
  const keys=liveVars(e);if(vsel!=='base'&&!keys.includes(vsel))vsel='base';
  const v=vsel!=='base'?vsel:null,p=photoStyle(e,v||'base'),main=photoStyle(e,'base');
  const pic=p?`<div class="pic${p.pend?' pend':''}" style="${p.s}"></div>`:v&&main?`<div class="pic dim" style="${main.s}"><span class="lb">${T('elements.uses_the_main_picture')}</span></div>`:`<div class="pic none">${esc((e.name||'?')[0])}</div>`;
  let un=photoActions(e,v,false);
  if(v&&varOf(e,v)&&!p&&!e.job&&!(e.candidates||[]).some(c=>c.variant===v))un+=`<span class="hint mu">${T('elements.worth_a_picture_of_its_own')}</span>`;
- return `<div class="top"><div class="cl">${pic}<div class="un">${un}</div></div>
+ return `<div class="top"><div class="cl">${pic}<div class="un">${un}${voiceCard(e)}</div></div>
   <div class="cr">${head(e)}<div class="fm">
   ${field('f-traits',T('elements.face_and_body'),T('elements.never_changes'),val(e,'traits'))}${conflictBox(e,'traits')}
   ${pills(e,false)}
   ${v?`${field('f-vlook',esc(T('elements.clothes_and_hair_of',{look:shown(e,v)})),'',vval(e,v,'look'),2,T('elements.e_g_light_dress_hair_down'))}${conflictBox(e,'variant:'+v)}`
     :`${field('f-look',T('elements.clothes_and_hair'),keys.length?T('elements.of_the_default_look'):T('elements.can_change_per_look'),val(e,'look'))}${conflictBox(e,'look')}`}
-  </div></div></div>${tryBox(e)}${charExtras(e)}${saveBar(e)}`}
+  </div></div></div>${charExtras(e)}${saveBar(e)}`}
 
 /* a place: its words, its picture (wide and empty, the frame the scenes keep), and its
    views, each with a picture of its own taken from an image */
@@ -591,16 +692,6 @@ function angleKey(ev){
   i=(i+(ev.key==='ArrowRight'||ev.key==='ArrowDown'?1:-1)+o.length)%o.length;AF[k]=o[i];rerender();app.querySelector(`[data-af="${k}:${o[i]}"]`)?.focus()}}
 function words(e,v){const o={traits:val(e,'traits'),look:val(e,'look')};if(v)o.variant_look=vval(e,v,'look');return o}
 /* a try: the entry in a scene the user writes, with what is on screen */
-function tryBox(e){
- if(NOIMG()&&!(e.tries||[]).length)return '';
- const tries=e.tries||[],busy=tries.some(t=>t.status==='waiting');
- const ph=e.kind==='character'?T('elements.e_g_reading_in_a_cafe',{name:e.name}):e.kind==='style'?T('elements.e_g_a_train_station_at'):e.kind==='object'?T('elements.e_g_on_a_cafe_table',{name:e.name}):T('elements.e_g_at_dusk',{name:e.name});
- const tip=T('elements.makes_a_picture_with_what_is');
- let h=`${ERR&&!changed(e)?`<span class="err">${esc(ERR)}</span>`:''}<span class="l2">${T('elements.test_in_a_picture')}</span><div class="try"><input class="t" id="f-try" autocomplete="off" maxlength="300" placeholder="${esc(ph)}" value="${esc(TRY)}" aria-label="${T('elements.try_it_in_a_scene')}" title="${esc(tip)}"><button class="b2" data-a="try" ${TRY.trim()&&!busy?'':'disabled'} title="${esc(tip)}">${T('elements.try')}</button></div>`;
- if(tries.length)h+=`<div class="tries">${tries.map(t=>{const w=t.status==='waiting',f=t.status==='failed';
-  const sl=w?`<div class="sl wait"></div>`:f?`<div class="sl fail">${T('elements.failed_2')}</div>`:`<button class="sl" data-zoom="${t.id}" style="${bg(t.url)}" aria-label="${T('elements.enlarge')}"></button>`;
-  return `<figure>${sl}<figcaption title="${esc(f?t.error:t.text)}">${esc(t.text)}</figcaption>${w?'':`<button class="ix" data-a="untry" data-t="${t.id}" aria-label="${T('elements.remove')}"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>`}</figure>`}).join('')}</div>`;
- return h}
 function zoomView(){
  const e=ZOOM&&ent(ZOOM.entry),t=e&&(e.tries||[]).find(x=>x.id===ZOOM.id);if(!t||!t.url)return '';
  return `<div class="lb2" role="dialog" aria-label="${esc(t.text)}"><img src="${esc(okUrl(t.url))}" alt=""><div class="row">${t.kept?`<span class="prog">${T('elements.it_is_in_your_pictures')}</span>`:`<button class="b2" data-a="keeptry">${T('elements.keep_in_my_pictures')}</button>`}<button class="b2" data-a="unzoom">${T('elements.close')}</button></div></div>`}
@@ -719,6 +810,8 @@ const CODES={no_image_model:()=>NOIMG_SAY(),name_taken:()=>T('elements.there_is_
  no_main_picture:()=>T('elements.angle_no_main'),
  angle_unchanged:()=>T('elements.angle_nothing'),
  no_angles:()=>T('elements.angle_no_pkg_short'),
+ no_voice:()=>T('elements.voice_no_package'),voice_gone:()=>T('elements.voice_gone'),
+ voice_made_long:()=>T('elements.voice_made_long'),voice_made_short:()=>T('elements.voice_made_short'),
  name_too_long_for_scene:()=>T('elements.with_that_name_a_scene_block'),
  model_recipe:()=>T('elements.model_values'),
  model_file:j=>T('elements.model_not_usable')+(j.error||'')};
@@ -733,6 +826,7 @@ function payload(e){
  const f={};for(const [k,v] of Object.entries(d.f))if(!same(v,e[k]))f[k]=typeof v==='string'&&k!=='kind'?v.trim():v;
  if(f.models){const m={};for(const [pk,file] of Object.entries(f.models)){const r=recipeOf(e,pk);m[pk]=r?{file,params:r}:file}
   for(const pk of Object.keys(e.models||{}))if(!(pk in m))m[pk]=null;f.models=m}
+ if(f.voice)f.voice=voiceSent(f.voice);
  if(Object.keys(f).length)out.fields=f;
  const vs={},taken=new Set((e.variants||[]).map(x=>x.key).concat(Object.keys(d.v).filter(k=>!d.nv.includes(k))));
  for(const [k,c] of Object.entries(d.v)){if(c===null){if(varOf(e,k))vs[k]=null;continue}
@@ -806,18 +900,18 @@ function toast(msg,undoFn){
  toastT=setTimeout(()=>{t.remove();undo=null},undoFn?9000:5200)}
 function rerender(){
  const a=document.activeElement,id=a&&a.id,pos=a&&a.selectionStart,end=a&&a.selectionEnd;
- const ds=a&&a!==document.body&&!id&&app.contains(a)?['a','vs','af','cand','id'].find(k=>a.dataset[k]):null,dsv=ds&&a.dataset[ds];
- const t=app.querySelector('.toast');render();if(t)app.appendChild(t);
+ const ds=a&&a!==document.body&&!id&&app.contains(a)?['a','vs','af','cand','id'].find(k=>a.dataset[k])||(a.dataset.play?'play':null):null,dsv=ds&&a.dataset[ds];
+ const t=app.querySelector('.toast'),st=app.querySelector('.dl-b')?.scrollTop||0;render();if(t)app.appendChild(t);const sd=app.querySelector('.dl-b');if(sd)sd.scrollTop=st;
  if(id){const n=$(id);if(n&&n!==document.activeElement){n.focus({preventScroll:true});try{n.setSelectionRange(pos,end)}catch(_){}}}
  else if(ds&&document.activeElement===document.body){const k=ds.replace(/[A-Z]/g,c=>'-'+c.toLowerCase());app.querySelector(`[data-${k}="${CSS.escape(dsv)}"]`)?.focus({preventScroll:true})}
- cropInit();dropInit();fitName();fitName('af-pname');
+ cropInit();dropInit();voiceInit();fitName();fitName('af-pname');
  const m=app.querySelector('.am-m');if(m){const pn=app.querySelector('.pn')||app,r=m.getBoundingClientRect(),lim=Math.min(pn.getBoundingClientRect().right,document.documentElement.clientWidth)-8;if(r.right>lim)m.classList.add('end');
   const l=m.getBoundingClientRect().left,low=Math.max(8,(app.querySelector('.pn')||app).getBoundingClientRect().left+8);if(l<low){m.classList.remove('end');m.style.left=(low-m.parentElement.getBoundingClientRect().left)+'px'}}}
 function dropInit(){const z=$('drop');if(!z)return;
  z.ondragover=ev=>{ev.preventDefault();z.classList.add('on')};z.ondragleave=()=>z.classList.remove('on');
  z.ondrop=ev=>{ev.preventDefault();z.classList.remove('on');upload(ev.dataTransfer.files[0])};
  const f=$('file');if(f)f.onchange=()=>upload(f.files[0])}
-function go(id){TRY='';PE=null;AF=null;AM=false;ZOOM=null;LM=false;clearTimeout(toastT);app.querySelector('.toast')?.remove();undo=null;sel=id;PK=null;vsel='base';adv=false;menu=false;ERR='';app.dataset.view='pane';
+function go(id){TRY='';TL='';VO=null;DLG=null;VERR='';stopVoice();PE=null;AF=null;AM=false;ZOOM=null;LM=false;clearTimeout(toastT);app.querySelector('.toast')?.remove();undo=null;sel=id;PK=null;vsel='base';adv=false;menu=false;ERR='';app.dataset.view='pane';
  if(id==='new'&&!NEW)NEW={kind:'character',name:'',traits:'',look:'',pic:null};
  if(id!=='new'){const e=ent(id);if(e&&DR[id]&&!changed(e))delete DR[id]}
  rerender()}
@@ -843,6 +937,7 @@ app.addEventListener('click',ev=>{
   else if(b.dataset.unlora){const pk=pkgOf(e);setLoras(e,ls=>ls.filter(l=>!(l.package===pk&&l.name===b.dataset.unlora)));return}
   rerender();return}
  const e=sel&&sel!=='new'?ent(sel):null;
+ if(voiceClick(b,e))return;
  const a=b.dataset.a;
  switch(a){
   case 'back':PK=null;app.dataset.view='list';rerender();break;
@@ -890,6 +985,7 @@ document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&(menu||ZOOM)){men
  if((ev.ctrlKey||ev.metaKey)&&ev.key==='s'){const e=sel&&sel!=='new'?ent(sel):null;if(e&&canSave(e)){ev.preventDefault();save(e)}}});
 app.addEventListener('input',ev=>{
  const t=ev.target,id=t.id;
+ if(voiceInput(t))return;
  if(AF&&(id==='af-part'||id==='af-pname')){angleInput(t);return}
  if(id.startsWith('n-')){NEW[id.slice(2)]=t.value;ERR='';rerenderSoft();return}
  if(id==='f-try'){TRY=t.value;rerenderSoft();return}
@@ -909,6 +1005,231 @@ app.addEventListener('focusout',ev=>{if(ev.target.id==='f-vname')setTimeout(()=>
  if(ev.target.id==='af-pname')setTimeout(()=>{if(AF&&AF.pe&&document.activeElement?.id!=='af-pname'){AF.pe=false;rerender()}},120)});
 app.addEventListener('keydown',angleKey,true);
 app.addEventListener('focusout',ev=>{if(AM&&ev.target.closest&&ev.target.closest('.am')&&ev.relatedTarget&&!ev.relatedTarget.closest('.am')){AM=false;rerender()}});
+
+/* ---- the character's voice, beside its picture; a window to make or change it, and one to
+   test the element (a picture, a line). What is chosen is part of the draft until Save ---- */
+let DLG=null;                 /* the open window: {type:'voice'|'test', id, from, fresh} */
+let VO=null,TL='',TAB='image';/* the voice window's form, the line typed, the test window's tab */
+const VOK={},SEENV={};        /* by entry: what was typed in the form, the voices already seen */
+let VERR='',WATCH=null,NEWV=null;
+const okAudio=s=>typeof s==='string'&&/^(https?:|data:audio\/)/i.test(s)?s:'';
+/* whether voices can be made here (until the models are read, taken as so) */
+const VOX=()=>!MODELS||!!(MODELS.voice&&MODELS.voice.ready!==false);
+const LI=d=>`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+IC.play='<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.2v9.6a.6.6 0 0 0 .92.5l7.3-4.8a.6.6 0 0 0 0-1L5.92 2.7A.6.6 0 0 0 5 3.2z" fill="currentColor"/></svg>';
+IC.pause='<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 3h2.2v10H4.5zM9.3 3h2.2v10H9.3z" fill="currentColor"/></svg>';
+IC.mic=LI('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>');
+IC.pen=LI('<path d="M4 20l4.5-1L19 8.5a2.1 2.1 0 0 0-3-3L5.5 16z"/><path d="M14 7.5l3 3"/>');
+IC.sound=LI('<path d="M12 15V4M8 8l4-4 4 4"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>');
+IC.close='<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+const secs=s=>{s=Math.round(s||0);return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`};
+const dec=s=>{const n=Math.round(s*10)/10;return NUM?NUM.format(n):String(n)};
+function say(m){const s=$('vo-say');if(s&&s.textContent!==m)s.textContent=m}
+const voiceName=v=>v.about||v.name||T('elements.voice_recording');
+
+/* one player for the page, kept out of what is redrawn, so a redraw does not stop it */
+const PL={a:new Audio(),id:''},AUD={};   /* AUD: where each audio shown is played from, by its id */
+const playing=u=>PL.id===u&&!PL.a.paused&&!PL.a.ended;
+function paintPlayer(){app.querySelectorAll('[data-u]').forEach(r=>{const u=r.dataset.u,on=playing(u),b=r.querySelector('.pl'),w=r.querySelector('.wv'),t=r.querySelector('.tm');
+ if(b&&b.dataset.on!==String(on)){b.dataset.on=String(on);b.innerHTML=on?IC.pause:IC.play;b.setAttribute('aria-label',(on?T('elements.voice_pause'):T('elements.voice_play'))+': '+r.dataset.n)}
+ const d=PL.a.duration,here=PL.id===u&&PL.a.currentTime>0&&!PL.a.ended&&d>0&&isFinite(d);
+ if(w)w.style.setProperty('--p',here?PL.a.currentTime/d*100+'%':'0%');const left=secs(here?d-PL.a.currentTime:+r.dataset.s);if(t&&t.textContent!==left)t.textContent=left})
+ if(!PL.a.paused)requestAnimationFrame(paintPlayer)}
+for(const ev of ['play','pause','ended'])PL.a.addEventListener(ev,paintPlayer);
+PL.a.addEventListener('error',()=>{if(PL.id){PL.id='';VERR=T('elements.voice_cannot_play');rerender()}});
+async function playVoice(id){VERR='';if(playing(id)){PL.a.pause();return}
+ if(PL.id!==id){PL.a.pause();PL.id=id;let url=okAudio(AUD[id]);
+  if(!url)try{url=okAudio(AUD[id]=(await audioOf(id)).url)}catch(_){}
+  if(PL.id!==id)return;   /* another one was asked for meanwhile */
+  if(!url){PL.id='';VERR=T('elements.voice_cannot_play');rerender();return}
+  PL.a.src=url}PL.a.play().catch(()=>{})}
+/* an audio with no address of its own comes whole from the server */
+async function audioOf(id){const j=host.resources?JSON.parse(await host.readResource('arthouse://elements/audio/'+encodeURIComponent(id))||'{}'):parsed(await host.callTool('elements_page',{action:'audio',generation_id:id}));return j||{}}
+function stopVoice(){PL.a.pause();PL.id='';PL.a.removeAttribute('src')}
+
+/* the shape of an audio: its loudness in up to 36 steps, drawn twice, the second one uncovered as it plays */
+function wave(p,n){p=p&&p.length?p:Array(36).fill(.12);const k=p.length/n,q=Array.from({length:n},(_,i)=>{const c=p.slice(Math.round(i*k),Math.round((i+1)*k));return c.reduce((x,y)=>x+y,0)/c.length});
+ const g=c=>`<svg class="${c}" viewBox="0 0 ${n*4} 24" preserveAspectRatio="none" aria-hidden="true"><path d="${q.map((v,i)=>{const h=Math.max(.01,v*24-3);return `M${i*4+2} ${(12-h/2).toFixed(2)}v${h.toFixed(2)}`}).join('')}"/></svg>`;return `<span class="wv">${g('')}${g('on')}</span>`}
+const attrs=(v,name)=>{if(v.url)AUD[v.audio]=v.url;return `data-u="${esc(v.audio||'')}" data-s="${v.seconds||0}" data-n="${esc(name)}"`};
+const plBtn=(v,name)=>`<button class="pl" data-play="${esc(v.audio||'')}" ${v.audio?'':'disabled'} aria-label="${T('elements.voice_play')}: ${esc(name)}">${IC.play}</button>`;
+const track=(v,n=36)=>`<span class="tr">${wave(v.peaks,n)}<span class="tm">${secs(v.seconds)}</span></span>`;
+const waitRow=text=>`<div class="au wait"><span class="pl" aria-hidden="true"></span><span class="nm1">${esc(text)}</span><button class="lk" data-a="vocancel">${T('elements.cancel')}</button></div>`;
+
+/* on the sheet: under the picture */
+function unheard(e){const now=(e.voices||[]).map(c=>c.generation_id),s=SEENV[e.id]||(SEENV[e.id]=new Set(now));return now.some(g=>!s.has(g))}
+function voiceCard(e){
+ const v=val(e,'voice'),pend=!!(DR[e.id]&&'voice' in DR[e.id].f&&!same(v,e.voice)),err=VERR&&!DLG?`<span class="err" role="alert">${esc(VERR)}</span>`:'';
+ const news=!e.vjob&&unheard(e),edit=v?T('elements.voice_edit'):T('elements.voice_add');
+ let h=conflictBox(e,'voice');
+ if(v)h+=`<div class="vc${pend?' pend':''}" ${attrs(v,voiceName(v))} title="${esc(voiceName(v))}">${plBtn(v,voiceName(v))}${track(v,app.clientWidth>640?18:36)}<button class="ve" data-a="voopen" aria-label="${edit}" title="${edit}">${IC.pen}</button></div>`;
+ if(!v||e.vjob||news)h+=`<button class="va${e.vjob?' wait':''}${pend&&!v?' pend':''}" data-a="voopen">${news?IC.play:IC.mic}<span>${e.vjob?T('elements.voice_making'):news?T('elements.voice_hear_new'):edit}</span></button>`;
+ return `<div class="vb" role="group" aria-label="${T('elements.voice')}">${h}${err}</div>`}
+
+/* the windows */
+function dlgView(){
+ const e=DLG&&ent(DLG.id);if(!e||DLG.id!==sel){DLG=null;VO=null;return ''}
+ const v=DLG.type==='voice',name=val(e,'name')||e.name,t=v?T('elements.voice_of',{name}):T('elements.test_of',{name});
+ return `<div class="dl" data-dl><div class="dl-w" id="dl-w" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="dl-t"><div class="dl-h"><h3 id="dl-t">${esc(t)}</h3><button class="ic" data-a="dlclose" aria-label="${T('elements.close')}">${IC.close}</button></div>${v?voiceForm(e):testForm(e)}</div></div>`}
+function openDlg(e,type){if(DLG)return;DLG={type,id:e.id};VERR='';ERR='';menu=false;
+ if(type==='voice'){const cur=val(e,'voice');VO=VOK[e.id]||(VOK[e.id]={mode:'make',how:(cur&&cur.about)||'',opt:cur&&cur.choices?JSON.parse(JSON.stringify(cur.choices)):{},free:!!(cur&&cur.about&&!cur.choices),typed:!!(cur&&cur.about&&!cur.choices),says:T('elements.voice_passage'),said:'',file:null,err:'',pick:null,more:false});
+  VO.err='';unheard(e);const fresh=(e.voices||[]).filter(c=>!SEENV[e.id].has(c.generation_id)).pop();if(fresh)NEWV=VO.pick=fresh.generation_id;else if(!(e.voices||[]).some(c=>c.generation_id===VO.pick))VO.pick=cur?cur.generation_id:null}
+ else if(!canSay(e))TAB='image';
+ rerender();const w=app.querySelector('.dl-w'),nw=type==='voice'&&NEWV?w&&w.querySelector(`[value="${CSS.escape(NEWV)}"]`)?.closest('.au')?.querySelector('.pl'):null;NEWV=null;show(nw);(nw||w&&w.querySelector('.op,textarea,input.t')||w&&w.querySelector('button'))?.focus({preventScroll:true});
+ if(w&&!matchMedia('(prefers-reduced-motion:reduce)').matches){w.parentElement.animate([{opacity:0},{opacity:1}],{duration:140,easing:'ease-out'});w.animate([{transform:'translateY(8px)'},{transform:'none'}],{duration:180,easing:'cubic-bezier(.2,.8,.2,1)'})}}
+function closeDlg(){const t=DLG&&DLG.type;stopVoice();DLG=null;VO=null;VERR='';ERR='';rerender();app.querySelector(t==='test'?'[data-a="dltest"]':'[data-a="voopen"]')?.focus({preventScroll:true})}
+const seg=(name,items)=>`<div class="seg" role="group" aria-label="${name}">${items.map(([a,t,on])=>`<button data-a="${a}" aria-pressed="${on}">${t}</button>`).join('')}</div>`;
+const hadFile=e=>{const c=val(e,'voice');return !!(c&&VO.file&&c.generation_id===VO.file.generation_id&&c.says===VO.said.trim().replace(/\s+/g,' '))};
+/* the voice picked from choices in the person's language: the model follows a description well only
+   in English, so each choice carries its English words. A row takes one choice; "way" takes several, and a voice may be husky at any pitch */
+const WHO={woman:{young:'A young woman',mature:'A mature woman',old:'An elderly woman','':'A woman'},man:{young:'A young man',mature:'A middle-aged man',old:'An elderly man','':'A man'},'':{young:'A young person',mature:'A mature person',old:'An elderly person','':'A person'}};
+const OPTS={who:{woman:'',man:''},age:{young:'',mature:'',old:''},pitch:{high:'high-pitched voice',deep:'very deep voice',husky:'husky and raspy voice'},pace:{slow:'slow pace',quick:'quick pace'},way:{calm:'calm',cheerful:'cheerful',serious:'serious',gentle:'gentle',lively:'energetic'}};
+const has=(g,v)=>v==='husky'?!!VO.opt.husky:g==='way'?(VO.opt.way||[]).includes(v):VO.opt[g]===v;
+function fromOpts(){const o=VO.opt;return Object.values(o).some(x=>x&&x.length!==0)?[WHO[o.who||''][o.age||''],OPTS.pitch[o.pitch],o.husky&&OPTS.pitch.husky,OPTS.pace[o.pace],...Object.keys(OPTS.way).filter(w=>has('way',w)).map(w=>OPTS.way[w])].filter(Boolean).join(', '):''}
+const aboutNow=()=>(VO.free?VO.how:fromOpts()).trim();
+const OL=()=>({who:[T('elements.voice_o_who'),{woman:T('elements.voice_o_who_woman'),man:T('elements.voice_o_who_man')}],
+ age:[T('elements.voice_o_age'),{young:T('elements.voice_o_age_young'),mature:T('elements.voice_o_age_mature'),old:T('elements.voice_o_age_old')}],
+ pitch:[T('elements.voice_o_pitch'),{high:T('elements.voice_o_pitch_high'),deep:T('elements.voice_o_pitch_deep'),husky:T('elements.voice_o_pitch_husky')}],
+ pace:[T('elements.voice_o_pace'),{slow:T('elements.voice_o_pace_slow'),quick:T('elements.voice_o_pace_quick')}],
+ way:[T('elements.voice_o_way'),{calm:T('elements.voice_o_way_calm'),cheerful:T('elements.voice_o_way_cheerful'),serious:T('elements.voice_o_way_serious'),gentle:T('elements.voice_o_way_gentle'),lively:T('elements.voice_o_way_lively')}]});
+const optRows=()=>`<div class="ors">${Object.entries(OL()).map(([g,[label,vs]])=>`<div class="or" role="group" aria-labelledby="ol-${g}"><span class="ol" id="ol-${g}">${label}</span><span class="oc">${Object.entries(vs).map(([v,t])=>`<button class="op" id="vo_${g}_${v}" data-a="voopt" data-g="${g}" data-v="${v}" aria-pressed="${has(g,v)}">${t}</button>`).join('')}</span></div>`).join('')}</div>`;
+const canMake=()=>!!(VO&&aboutNow()&&VO.says.trim()),canUse=()=>!!(VO&&VO.file&&!VO.wait&&VO.said.trim());
+function picked(e){const cur=val(e,'voice');return (e.voices||[]).find(c=>c.generation_id===VO.pick&&!(cur&&cur.generation_id===c.generation_id))}
+function voiceForm(e){
+ if(!VOX()){const v=val(e,'voice');return `<div class="dl-b"><p class="say">${T('elements.voice_no_package')}</p></div>${v?`<div class="dl-f"><button class="lk dgr" data-a="vodrop">${T('elements.voice_remove')}</button></div>`:''}`}
+ const make=VO.mode==='make',cs=e.voices||[],job=e.vjob,cur=val(e,'voice'),err=VERR?`<span class="err" role="alert">${esc(VERR)}</span>`:'';
+ for(const c of cs)SEENV[e.id].add(c.generation_id);
+ let h=`<div class="dl-b">${seg(T('elements.voice'),[['vomake',T('elements.voice_create'),make],['vorec',T('elements.voice_use_recording'),!make]])}`,main;
+ if(make){
+  h+=VO.free?field('vo-how',T('elements.voice_how'),T('elements.voice_in_english'),VO.how,2,T('elements.voice_how_eg')):optRows();
+  h+=`<div class="dis"><div class="dr"><button class="gh" data-a="vomore" aria-expanded="${VO.more}">${T('elements.voice_says')}${IC.down}</button><button class="gh" data-a="vofree">${VO.free?T('elements.voice_choices'):T('elements.voice_free')}</button></div>${VO.more?`<textarea id="vo-says" rows="3" maxlength="600" aria-label="${T('elements.voice_says')}">${esc(VO.says)}</textarea>`:''}</div>`;
+  const opts=[...(cur&&!cs.some(c=>c.generation_id===cur.generation_id)?[{...cur,cur:true}]:[]),...cs];
+  if(opts.length||job)h+=`<div class="ops" role="radiogroup" aria-label="${T('elements.voices')}">${opts.map(c=>{const isCur=!!cur&&cur.generation_id===c.generation_id,nm=isCur?T('elements.voice_current'):T('elements.voice_n',{n:c.n});
+    return `<div class="au" ${attrs(c,nm)} title="${esc(voiceName(c))}">${plBtn(c,nm)}<label><span class="nm1">${esc(nm)}</span>${track(c)}<input type="radio" name="vo-pick" id="vp-${esc(c.generation_id)}" value="${esc(c.generation_id)}" ${VO.pick===c.generation_id?'checked':''} aria-label="${esc(nm)}"></label></div>`}).join('')}${job?waitRow(e.waiting_video?T('elements.waiting_for_the_scene_video_to'):T('elements.voice_making')):''}</div>`;
+  h+=err;
+  main=cs.length?`<button class="b2" data-a="vogo" ${canMake()&&!job?'':'disabled'}>${T('elements.voice_create_another')}</button><button class="b1" data-a="vopick" ${picked(e)?'':'disabled'}>${T('elements.voice_use_this')}</button>`
+   :`<button class="b1" data-a="vogo" ${canMake()&&!job?'':'disabled'}>${T('elements.voice_create_go')}</button>`;
+ }else{
+  h+=VO.wait?`<div class="au wait"><span class="pl" aria-hidden="true"></span><span class="nm1">${esc(VO.wait)}</span></div>`:VO.file?`<div class="au" id="vdrop" ${attrs(VO.file,VO.file.name)}>${plBtn(VO.file,VO.file.name)}<div class="lb1"><span class="nm1">${esc(VO.file.name)}</span>${track(VO.file)}</div><button class="ve" data-a="vofile" aria-label="${T('elements.voice_other_file')}" title="${T('elements.voice_other_file')}">${IC.pen}</button></div>`
+   :`<button class="drop dz" id="vdrop" data-a="vofile">${IC.sound}<b>${T('elements.voice_choose_file')}</b><span>${T('elements.voice_or_drop')}</span></button>`;
+  h+=`<input type="file" id="vfile" accept="audio/*,.m4a,.opus,.flac" hidden>${VO.err?`<span class="err" role="alert">${esc(VO.err)}</span>`:''}${err}${field('vo-said',T('elements.voice_said'),'',VO.said,3)}`;
+  main=`<button class="b1" data-a="vouse" ${canUse()&&!hadFile(e)?'':'disabled'}>${T('elements.voice_use_this')}</button>`}
+ return h+`</div><div class="dl-f">${cur?`<button class="lk dgr" data-a="vodrop">${T('elements.voice_remove')}</button>`:''}<span class="fa">${main}</span></div>`}
+
+const whyNot=(code,error,line)=>CODES[code]?CODES[code]({}):(line?T('elements.voice_line_failed'):T('elements.voice_failed'))+(error?' '+error:'');
+
+/* testing: a picture of the element in a scene, or a line in its voice */
+const testing=e=>(e.tries||[]).some(t=>t.status==='waiting')||(e.lines||[]).some(t=>t.status==='waiting');
+function testBtn(e){return e.kind==='place'?'':`<button class="b2 tb${testing(e)?' wait':''}" data-a="dltest">${T('elements.test')}</button>`}
+const canSay=e=>e.kind==='character'&&VOX();
+function testForm(e){
+ const line=TAB==='line'&&canSay(e),v=val(e,'voice');
+ let h=`<div class="dl-b">${canSay(e)?seg(T('elements.test'),[['tabimg',T('elements.picture'),!line],['tabline',T('elements.voice_line'),line]]):''}`;
+ if(line){
+  if(!v)return h+`<p class="say">${esc(T('elements.voice_none_yet',{name:val(e,'name')}))}</p><button class="b2 st" data-a="tovoice">${IC.mic}${T('elements.voice_add')}</button></div>`;
+  const ls=(e.lines||[]).filter(t=>t.voice===v.generation_id||t.status==='waiting'),busy=ls.some(t=>t.status==='waiting');
+  h+=`<div class="try"><input class="t" id="f-line" autocomplete="off" maxlength="200" placeholder="${esc(T('elements.voice_test_eg'))}" aria-label="${T('elements.voice_test')}" value="${esc(TL)}"><button class="b1" data-a="voline" ${TL.trim()&&!busy?'':'disabled'}>${T('elements.voice_test_make')}</button></div>${VERR?`<span class="err" role="alert">${esc(VERR)}</span>`:''}`;
+  if(ls.length)h+=`<div class="ops">${ls.map(t=>t.status==='waiting'?waitRow(e.waiting_video?T('elements.waiting_for_the_scene_video_to'):t.text):t.status==='failed'?`<div class="au"><div class="lb1"><span class="nm1">${esc(t.text)}</span><span class="err">${esc(whyNot(t.code,t.error,true))}</span></div></div>`:`<div class="au" ${attrs(t,t.text)}>${plBtn(t,t.text)}<div class="lb1"><span class="nm1" title="${esc(t.text)}">${esc(t.text)}</span>${track(t)}</div></div>`).join('')}</div>`;
+  return h+'</div>'}
+ const ts=e.tries||[],busy=ts.some(t=>t.status==='waiting');
+ if(NOIMG()&&!ts.length)return h+`<p class="say">${NOIMG_SAY()}</p></div>`;
+ const ph=e.kind==='character'?T('elements.e_g_reading_in_a_cafe',{name:e.name}):e.kind==='style'?T('elements.e_g_a_train_station_at'):T('elements.e_g_on_a_cafe_table',{name:e.name});
+ h+=`<div class="try"><input class="t" id="f-try" autocomplete="off" maxlength="300" placeholder="${esc(ph)}" value="${esc(TRY)}" aria-label="${T('elements.try_it_in_a_scene')}"><button class="b1" data-a="try" ${TRY.trim()&&!busy?'':'disabled'}>${T('elements.voice_test_make')}</button></div>${ERR?`<span class="err" role="alert">${esc(ERR)}</span>`:''}`;
+ if(ts.length)h+=`<div class="tries">${ts.map(t=>{const w=t.status==='waiting',f=t.status==='failed';
+  return `<figure>${w?'<div class="sl wait"></div>':f?`<div class="sl fail">${T('elements.failed_2')}</div>`:`<button class="sl" data-zoom="${t.id}" style="${bg(t.url)}" aria-label="${T('elements.enlarge')}: ${esc(t.text)}"></button>`}<figcaption title="${esc(f?t.error:t.text)}">${esc(t.text)}</figcaption><button class="ix" data-a="${w?'vocancel':'untry'}" data-t="${t.id}" aria-label="${w?T('elements.cancel'):T('elements.remove')}: ${esc(t.text)}">${IC.x}</button></figure>`}).join('')}</div>`;
+ if(ts[0]&&ts[0].status==='failed'&&ts[0].error)h+=`<span class="err">${esc(ts[0].error)}</span>`;
+ return h+'</div>'}
+
+/* a job started in a window: the focus goes to what it made, if it is still there */
+function startVoice(e,kind,args){WATCH={id:e.id,kind,had:kind==='line'?(e.lines||[]).map(t=>t.id):(e.voices||[]).map(c=>c.generation_id)};VERR='';say(kind==='line'?T('elements.voice_saying'):T('elements.voice_making'));
+ pictures(e,args).then(ok=>{if(ok){if(WATCH){WATCH.on=true;watchVoice();if(!WATCH)return}show(app.querySelector('.dl .wait'));if(kind==='make'||!$('f-line'))app.querySelector('.dl [data-a="vocancel"]')?.focus({preventScroll:true});else $('f-line').focus({preventScroll:true})}else{WATCH=null;VERR=ERR||T('elements.voice_failed');ERR='';say('');if(kind==='line'&&!TL)TL=args.text;rerender();show(app.querySelector('.dl .err'))}})}
+/* brings a row of the window into its visible part, without moving the page around it */
+function show(el){const b=app.querySelector('.dl-b');if(!el||!b)return;const r=el.getBoundingClientRect(),w=b.getBoundingClientRect();if(r.bottom>w.bottom-12)b.scrollTop+=r.bottom-w.bottom+12;else if(r.top<w.top+8)b.scrollTop-=w.top+8-r.top}
+function watchVoice(){if(!WATCH)return;const e=ent(WATCH.id);if(!e){WATCH=null;return}
+ const w=WATCH,line=w.kind==='line',got=line?(e.lines||[]).find(t=>!w.had.includes(t.id)&&t.status!=='waiting')||(w.on&&!(e.lines||[]).some(t=>!w.had.includes(t.id))&&{gone:true}):!e.vjob&&(e.voices||[]).find(c=>!w.had.includes(c.generation_id))||(w.on&&!e.vjob&&{failed:true});if(!got)return;
+ if(got.gone){WATCH=null;say('');return}
+ if(line&&got.status==='failed'){WATCH=null;say(whyNot(got.code,got.error,true));if(!TL)TL=got.text;rerender();show(app.querySelector('.dl .err'));if(DLG&&DLG.type==='test'&&TAB==='line')$('f-line')?.focus({preventScroll:true});return}
+ if(got.failed){WATCH=null;say('');VERR=whyNot(e.voice_error_code,e.voice_error);rerender();show(app.querySelector('.dl [role=alert]'));$('dl-w')?.focus({preventScroll:true});return}
+ WATCH=null;say(line?T('elements.voice_line_ready'):T('elements.voice_ready'));
+ if(!line&&VOK[e.id]){VOK[e.id].pick=got.generation_id;if(VO&&DLG)rerender()}
+ if(DLG&&DLG.id===e.id)show(app.querySelector(`.dl [data-u="${CSS.escape(got.audio||'')}"]`));
+ const f=document.activeElement;if(!DLG||DLG.id!==e.id||f&&f!==document.body&&f.id!=='dl-w')return;
+ app.querySelector(`.dl [data-play="${CSS.escape(got.audio||'')}"]`)?.focus({preventScroll:true})}
+/* pictures being tested, and the picture seen large: what is said, and where the focus goes */
+const TRYW={};let ZWAS=null;
+function watchTries(){const e=ent(sel);if(e){const w=(e.tries||[]).some(t=>t.status==='waiting');if(w!==!!TRYW[e.id]){TRYW[e.id]=w;if(DLG&&DLG.type==='test')say(w?T('elements.test_making'):!(e.tries||[])[0]?'':e.tries[0].status==='failed'?T('elements.failed_2')+(e.tries[0].error?': '+e.tries[0].error:''):T('elements.test_ready'))}}
+ if(ZOOM&&!ZWAS){ZWAS=ZOOM.id;app.querySelector('.lb2 button')?.focus({preventScroll:true})}
+ else if(!ZOOM&&ZWAS){const z=ZWAS;ZWAS=null;(app.querySelector(`[data-zoom="${z}"]`)||$('dl-w'))?.focus({preventScroll:true})}}
+function setVoice(e,v){draftOf(e).f.voice=v;closeDlg()}
+/* a recording of the user's goes to the server, which reads it and says why when it cannot be a voice */
+const VOICE_MIN=3,VOICE_MAX=30,VOICE_BYTES=20*2**20;
+const RECS={voice_not_audio:()=>T('elements.voice_not_audio'),voice_silent:()=>T('elements.voice_silent'),voice_too_large:()=>T('elements.voice_too_large'),
+ voice_too_short:j=>T('elements.voice_too_short',{s:dec(j.seconds||0),min:VOICE_MIN,max:VOICE_MAX}),voice_too_long:()=>T('elements.voice_too_long',{min:VOICE_MIN,max:VOICE_MAX})};
+async function takeRecording(file){if(!file||!VO||VO.wait)return;const mine=VO;let j;
+ mine.err='';mine.wait=file.name;stopVoice();rerender();
+ try{j=file.size>VOICE_BYTES?{code:'voice_too_large'}:await sendRecording(file)}catch(e){j={error:e.message}}
+ mine.wait='';
+ if(j&&j.audio)mine.file={generation_id:j.generation_id,audio:j.audio,url:j.url,seconds:j.seconds,peaks:j.peaks,name:file.name};
+ else mine.err=`${file.name}: ${j&&RECS[j.code]?RECS[j.code](j):T('elements.voice_not_sent')+(j&&j.error?' '+j.error:'')}`;
+ rerender();if(VO===mine&&DLG&&mine.mode==='rec')(mine.err?app.querySelector('[data-a="vofile"]'):$('vo-said'))?.focus({preventScroll:true})}
+async function sendRecording(file){
+ if(SV.can_upload&&host.resources){let res=null;
+  try{const at=JSON.parse(await host.readResource('arthouse://elements/upload-voice')||'{}');if(at.url)res=await fetch(at.url,{method:'POST',body:file,headers:{'content-type':'application/octet-stream'}})}catch(_){}
+  if(res)return res.json()}   /* else the chat lets the page connect nowhere: through it, as a tool call */
+ const data=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]||'');r.onerror=()=>no(r.error);r.readAsDataURL(file)});
+ return parsed(await host.callTool('elements_page',{action:'recording',data}))}
+function voiceInit(){
+ for(const x of app.querySelectorAll(':scope>.hd,:scope>.body'))x.inert=!!(DLG||ZOOM);const w=app.querySelector('.dl');if(w)w.inert=!!ZOOM;
+ paintPlayer();watchVoice();watchTries();const z=$('vdrop');if(z){
+  z.ondragover=ev=>{ev.preventDefault();z.classList.add('on')};z.ondragleave=()=>z.classList.remove('on');
+  z.ondrop=ev=>{ev.preventDefault();z.classList.remove('on');takeRecording(ev.dataTransfer.files[0])}}
+ const f=$('vfile');if(f)f.onchange=()=>takeRecording(f.files[0])}
+function testLine(e){const t=TL.trim(),v=val(e,'voice');if(!t||!v||(e.lines||[]).some(x=>x.status==='waiting'))return;TL='';clearTimeout(soft);startVoice(e,'line',{action:'line',text:t,voice:voiceSent(v)})}
+/* a voice as the server takes it: the words go with a recording, which does not know them */
+const voiceSent=v=>v&&({generation_id:v.generation_id,...(v.about?{}:{says:v.says})});
+const slim=(c,o)=>({generation_id:c.generation_id,audio:c.audio,url:c.url,seconds:c.seconds,peaks:c.peaks,...o});
+function voiceClick(b,e){
+ if(b.dataset.play!==undefined){playVoice(b.dataset.play);return true}
+ if(!e)return false;
+ const mode=m=>{VO.mode=m;VERR='';stopVoice();rerender()},tab=t=>{TAB=t;VERR='';ERR='';stopVoice();rerender();$(t==='line'?'f-line':'f-try')?.focus({preventScroll:true})};
+ switch(b.dataset.a){
+  case 'voopen':openDlg(e,'voice');return true;
+  case 'dltest':openDlg(e,'test');return true;
+  case 'dlclose':closeDlg();return true;
+  case 'tovoice':DLG=null;openDlg(e,'voice');return true;
+  case 'tabimg':tab('image');return true;
+  case 'tabline':tab('line');return true;
+  case 'vomake':mode('make');return true;
+  case 'vorec':mode('rec');return true;
+  case 'voopt':{const {g,v}=b.dataset,o=VO.opt;if(v==='husky')o.husky=!o.husky;else if(g==='way')o.way=has(g,v)?o.way.filter(x=>x!==v):[...(o.way||[]),v];else o[g]=has(g,v)?'':v;rerender();return true}
+  case 'vofree':{if(!VO.free&&!VO.typed)VO.how=fromOpts();VO.free=!VO.free;rerender();if(VO.free)$('vo-how')?.focus({preventScroll:true});return true}
+  case 'vomore':VO.more=!VO.more;if(!VO.says.trim())VO.says=T('elements.voice_passage');rerender();return true;
+  case 'vofile':$('vfile')?.click();return true;
+  case 'vodrop':setVoice(e,null);return true;
+  case 'vopick':{const c=picked(e);if(c)setVoice(e,slim(c,{about:c.about,choices:c.choices}));return true}
+  case 'vouse':setVoice(e,slim(VO.file,{name:VO.file.name,about:'',says:VO.said.trim().replace(/\s+/g,' ')}));return true;
+  case 'vogo':if(canMake())startVoice(e,'make',{action:'voice',voice:{about:aboutNow(),choices:VO.free?null:VO.opt,says:VO.says.trim()},generation_id:(val(e,'voice')||{}).generation_id});return true;
+  case 'voline':testLine(e);return true;
+  case 'try':$('f-try')?.focus({preventScroll:true});return false;
+  case 'untry':$('dl-w')?.focus({preventScroll:true});return false;
+  case 'vocancel':{WATCH=null;say('');const w=x=>((x||[]).find(t=>t.status==='waiting')||{}).text;if(DLG&&DLG.type==='test'){if(TAB==='line')TL=TL||w(e.lines)||'';else TRY=TRY||w(e.tries)||''}pictures(e,{action:'cancel',what:DLG&&DLG.type==='test'?(TAB==='line'?'line':'try'):'voice'}).then(()=>$(DLG&&DLG.type==='test'?(TAB==='line'?'f-line':'f-try'):VO&&VO.free?'vo-how':'vo_who_woman')?.focus({preventScroll:true})).then(()=>show(document.activeElement));return true}
+  case 'discard':case 'save':{const mine=DR[e.id]&&'voice' in DR[e.id].f;stopVoice();VERR='';if(mine)setTimeout(()=>{if(document.activeElement===document.body)app.querySelector('[data-a="voopen"]')?.focus({preventScroll:true})},b.dataset.a==='save'?400:0);return false}}
+ return false}
+function voiceInput(t){const e=ent(sel),dis=(a,off)=>{const b=app.querySelector(`.dl [data-a="${a}"]`);if(b)b.disabled=off};
+ if(t.id==='f-line'){TL=t.value;dis('voline',!TL.trim()||!!(e&&(e.lines||[]).some(x=>x.status==='waiting')));return true}
+ if(t.name==='vo-pick'){VO.pick=t.value;dis('vopick',!picked(e));return true}
+ if(!VO||!t.id.startsWith('vo-'))return false;
+ VO[t.id.slice(3)]=t.value;if(t.id==='vo-how')VO.typed=!!t.value.trim();dis('vogo',!canMake()||!!(e&&e.vjob));dis('vouse',!canUse()||!!e&&hadFile(e));return true}
+/* the window keeps the focus inside; Escape or a click outside closes it */
+document.addEventListener('keydown',ev=>{
+ if(ev.key==='Enter'&&ev.target.id==='f-line'){ev.preventDefault();const e=ent(sel);if(e&&!BUSY)testLine(e);return}
+ if(!DLG&&!ZOOM)return;
+ if(ZOOM&&ev.key!=='Tab')return;
+ if(ev.key==='Escape'){ev.preventDefault();closeDlg();return}
+ if(ev.key==='Tab'){const f=[...app.querySelectorAll((ZOOM?'.lb2':'.dl-w')+' :is(button,input,textarea):not(:disabled):not([hidden])')],a=document.activeElement;if(!f.length)return;
+  if(!app.querySelector(ZOOM?'.lb2':'.dl-w').contains(a)||a.id==='dl-w'||ev.shiftKey&&a===f[0]||!ev.shiftKey&&a===f[f.length-1]){ev.preventDefault();(ev.shiftKey?f[f.length-1]:f[0]).focus()}}},true);
+for(const n of ['dragover','drop'])document.addEventListener(n,ev=>{if(DLG)ev.preventDefault()});
+let DOWN=null;app.addEventListener('pointerdown',ev=>{DOWN=ev.target});
+app.addEventListener('click',ev=>{if(DLG&&ev.target.dataset&&ev.target.dataset.dl!==undefined&&DOWN===ev.target)closeDlg()});
 
 /* the host: MCP Apps over postMessage */
 const host=(()=>{
@@ -939,7 +1260,7 @@ host.on('ui/notifications/host-context-changed',p=>{if(p.theme)document.document
  await readView();if(OPENED&&ent(OPENED))go(OPENED);
  loadModels();
  // Quick while pictures are being made, slower otherwise (each read sends every entry).
- let tick=0;setInterval(()=>{tick++;const making=SV&&SV.entries.some(x=>x.job||(x.tries||[]).some(t=>t.status==='waiting'));if(!document.hidden&&host.resources&&!BUSY&&(making||tick%4===0))readView();if((NOIMG()||angNeed())&&Date.now()-MODELS_AT>60000)loadModels()},2500)})();
+ let tick=0;setInterval(()=>{tick++;const making=SV&&SV.entries.some(x=>x.job||x.vjob||testing(x));if(!document.hidden&&!BUSY&&(making||host.resources&&tick%4===0))readView(making);if((NOIMG()||angNeed()||!VOX())&&Date.now()-MODELS_AT>60000)loadModels()},2500)})();
 new ResizeObserver(()=>{const r=document.documentElement.getBoundingClientRect();host.notify('ui/notifications/size-changed',{width:Math.ceil(r.width),height:Math.ceil(r.height)})}).observe(document.documentElement);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)readView()});
 /* the chat's language (see useLang) */

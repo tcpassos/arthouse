@@ -62,7 +62,8 @@ operations:
         min_seconds: 3
         max_seconds: 30
         transcript_slot: "4.prompt_text"
-        help: The voice, always the same `voice.design` audio for the same character.
+        voice_sample: true
+        help: Always the same one for the same character.
       text:
         slot: "1.text"
         type: text
