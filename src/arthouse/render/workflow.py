@@ -16,7 +16,7 @@ import math
 import re
 import secrets
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from pathlib import Path
 from typing import Any
 
@@ -783,6 +783,13 @@ def missing(pkg: ModelPackage, name: str, object_info: dict[str, Any],
     uploaded = {target for spec in specs.values() if spec.type in MEDIA
                 and spec.slot is not None
                 for target in slots.resolve(graph, "input", spec.slot)}
+    return lacking(graph, object_info, uploaded)
+
+
+def lacking(graph: dict, object_info: dict[str, Any],
+            uploaded: Collection[slots.Target] = ()) -> dict[str, list[Any]]:
+    """What this ComfyUI lacks to run `graph`, as `missing` tells it. `uploaded` is the
+    inputs whose file goes up with the call, so no list has to offer it."""
     types: set[str] = set()
     options: list[dict[str, Any]] = []
     for node_id, node in graph.items():
