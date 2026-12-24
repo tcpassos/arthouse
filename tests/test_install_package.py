@@ -494,7 +494,7 @@ async def test_a_zip_entry_without_its_sha256_is_refused(comfy, monkeypatch):
     assert jobs.get("addon:areas") is None
 
 
-@pytest.mark.parametrize("folder", ["ultralytics/..", "a/b/c", "/abs", "..", "x/"])
+@pytest.mark.parametrize("folder", ["ultralytics/..", "a/b/..", "a//b", "/abs", "..", "x/"])
 async def test_a_listed_folder_outside_the_models_folder_is_refused(comfy, monkeypatch, folder):
     addon = {"models": [{"category": folder, "url": HF, "sha256": _sha(PT)}]}
     monkeypatch.setattr(server, "_addons", lambda: {"areas": addon})

@@ -25,7 +25,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, model_validator
 
 from arthouse.render import control as control_mod
-from arthouse import guide_parts
+from arthouse import guide_parts, install
 from arthouse.render import library as library_mod
 from arthouse.render import slots
 
@@ -58,6 +58,10 @@ SINGLE = "@single"
 
 #: A variant is named after its file, so the name allows what a file name stem does.
 VARIANT_NAME = re.compile(r"[a-z0-9][a-z0-9_.-]*")
+
+
+#: Files that hold weights, which ComfyUI lists in its model folders.
+WEIGHTS = (".safetensors", ".pt", ".pth")
 
 
 class PackageError(ValueError):
@@ -344,6 +348,38 @@ class NodeSource(BaseModel):
     url: str
     ref: str | None = None
     subdir: str | None = None
+
+
+class ModelFolder(BaseModel):
+    """A model that comes as a folder of files, which a node takes by the folder's name.
+
+    Its files are entries of the comfyforge config with `folder` as their category, each
+    with its sha256. A node may offer the name whether or not the files are there (it
+    downloads them itself, unpinned), so arthouse looks for them (server._object_info)."""
+    model_config = ConfigDict(extra="forbid")
+    #: The node type and its input that takes the name.
+    node: str
+    input: str
+    name: str
+    #: From ComfyUI's models folder on, starting with a folder ComfyUI lists
+    #: (`GET /models/<kind>`): `tts/VoxCPM/VoxCPM2`.
+    folder: str = Field(pattern=r"^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)+$")
+    #: Its files, by name. Filled by `load_package` from the config.
+    files: list[str] = Field(default_factory=list, exclude=True)
+
+    @property
+    def kind(self) -> str:
+        return self.folder.partition("/")[0]
+
+    @property
+    def inside(self) -> str:
+        """The folder from the one ComfyUI lists on."""
+        return self.folder.partition("/")[2]
+
+    @property
+    def weights(self) -> list[str]:
+        """The weight files, as ComfyUI lists them. It does not list the others."""
+        return [f"{self.inside}/{name}" for name in self.files if name.endswith(WEIGHTS)]
 
 
 class Loader(BaseModel):
@@ -836,6 +872,8 @@ class ModelPackage(BaseModel):
     #: It lets `check_environment` say what to do about a node that is missing.
     #: Optional: a type named nowhere here is taken to come with ComfyUI.
     custom_nodes: dict[str, list[str]] = Field(default_factory=dict)
+    #: The package's model, when it comes as a folder of files (see `ModelFolder`).
+    model_folder: ModelFolder | None = None
     #: Hugging Face repositories (`owner/name`) of this package's files that ask each
     #: account to accept their terms before anything downloads (gated). The account of
     #: HF_TOKEN must have accepted them, or the files never arrive: arthouse and
@@ -994,6 +1032,27 @@ def _check_custom_nodes(pkg: ModelPackage, config: dict, what: str) -> None:
         if url not in listed:
             raise PackageError(f"{pkg.name}: custom_nodes names {url}, which is not among "
                                f"the nodes of the {what}")
+
+
+def _fill_model_folder(pkg: ModelPackage, config: dict, what: str) -> None:
+    """The files of the package's `model_folder`, from the config: pinned, with a weight
+    last (the package puts there the one the node looks for, so that an install that stops
+    halfway does not leave the node a folder that seems whole)."""
+    model = pkg.model_folder
+    files = [m for m in config.get("models", [])
+             if isinstance(m, dict) and m.get("category") == model.folder]
+    where = f"{pkg.name}: model_folder {model.folder}"
+    try:
+        names = [install.sanitize_name(install.listed_name(m), install.PINNED_EXTENSIONS)
+                 for m in files]
+    except install.InstallError as exc:
+        raise PackageError(f"{where}: {exc}") from None
+    if not names or not names[-1].endswith(WEIGHTS):
+        raise PackageError(f"{where}: the {what} lists no files there, or its last is not a "
+                           "weight file")
+    if any("sha256" not in m or m.get("optional") for m in files):
+        raise PackageError(f"{where}: each file needs its sha256, and none is optional")
+    model.files = names
 
 
 def _read_json(path: Path, what: str) -> dict:
@@ -1347,6 +1406,18 @@ def _validate_variants(pkg: ModelPackage) -> None:
             _check_custom_nodes(pkg, _read_json(pkg.root / req.comfyforge_config, what), what)
 
 
+def _check_model_folder_used(pkg: ModelPackage) -> None:
+    """The node, input and name of `model_folder` are those of a workflow: a mistake there
+    would leave its absence unseen."""
+    model = pkg.model_folder
+    if not any(node.get("class_type") == model.node
+               and node.get("inputs", {}).get(model.input) == model.name
+               for graph in pkg.graphs.values() for node in graph.values()
+               if isinstance(node, dict)):
+        raise PackageError(f"{pkg.name}: no workflow has a {model.node} node whose "
+                           f"{model.input} is {model.name!r}, as model_folder says")
+
+
 def load_package(root: Path) -> ModelPackage:
     """Load and validate the model package in `root` (a folder holding `model.yaml`)."""
     manifest = root / "model.yaml"
@@ -1370,10 +1441,14 @@ def load_package(root: Path) -> ModelPackage:
                            "takes a `prompt`")
     if pkg.requirements and pkg.requirements.comfyforge_config:
         what = f"comfyforge config for {pkg.name}"
-        _check_custom_nodes(pkg, _read_json(root / pkg.requirements.comfyforge_config, what), what)
-    elif pkg.custom_nodes:
-        raise PackageError(f"{pkg.name}: custom_nodes needs requirements.comfyforge_config, "
-                           "which says where each one is installed from")
+        config = _read_json(root / pkg.requirements.comfyforge_config, what)
+        _check_custom_nodes(pkg, config, what)
+        if pkg.model_folder is not None:
+            _fill_model_folder(pkg, config, what)
+    elif pkg.custom_nodes or pkg.model_folder is not None:
+        raise PackageError(f"{pkg.name}: custom_nodes and model_folder need "
+                           "requirements.comfyforge_config, which says where each one is "
+                           "installed from")
     for op_name, op in pkg.operations.items():
         if not isinstance(op, Operation):
             continue
@@ -1409,6 +1484,8 @@ def load_package(root: Path) -> ModelPackage:
     _validate_instruct(pkg)
     _validate_controls(pkg)
     _validate_variants(pkg)
+    if pkg.model_folder is not None:
+        _check_model_folder_used(pkg)
     return pkg
 
 

@@ -9,6 +9,7 @@ server can write it.
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import logging
 import math
@@ -630,6 +631,18 @@ def _options(spec: Any) -> list[Any] | None:
         options = spec[1].get("options")
         return options if isinstance(options, list) else None
     return None
+
+
+def without_option(object_info: dict[str, Any], node: str, name: str,
+                   value: Any) -> dict[str, Any]:
+    """A copy of `object_info` where the node's input `name` does not offer `value`."""
+    about = copy.deepcopy(object_info[node])
+    declared = about.get("input") if isinstance(about, dict) else None
+    for group in declared.values() if isinstance(declared, dict) else ():
+        options = _options(group.get(name)) if isinstance(group, dict) else None
+        if options is not None and value in options:
+            options.remove(value)
+    return {**object_info, node: about}
 
 
 def _bypass(graph: dict, nodes: list[str], through: str) -> None:

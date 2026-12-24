@@ -15,8 +15,9 @@ Every rule lives here, not in the skill: the chat model may ignore a skill.
 - keys come from arthouse.keys (HF_TOKEN / CIVITAI_TOKEN in the environment, else the
   one the person saved on the key page), and are sent only to
   the host they belong to, never to the storage a link redirects to;
-- a `.pt` file (a pickle, which runs code when it loads) only from a package's own list
-  that pins its sha256 (`install_pinned`), never from a link given in chat; a zip only
+- a `.pt` or `.pth` file (a pickle, which runs code when it loads) and a `.json` (the
+  settings beside the weights of a model that comes as a folder) only from a package's own
+  list that pins its sha256 (`install_pinned`), never from a link given in chat; a zip only
   that way too, and only the one file the list names is taken out of it.
 
 The file is fetched in small pieces over parallel connections into a `.part` file
@@ -60,7 +61,8 @@ EXTENSION = ".safetensors"
 GGUF = ".gguf"
 #: Formats a package's list may also bring, only with their sha256 pinned (`install_pinned`):
 #: a pickle runs code when ComfyUI loads it, so only the exact file listed is accepted.
-PINNED_EXTENSIONS = (EXTENSION, ".pt")
+#: Never `.py`: a model folder may ship code, and arthouse does not put code there.
+PINNED_EXTENSIONS = (EXTENSION, ".pt", ".pth", ".json")
 #: The largest file taken out of a zip: the detectors in one are tens of MB.
 MAX_EXTRACTED = 1 << 30
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -180,6 +182,12 @@ def civitai_version_of(url: str, host: str) -> int | None:
     """The model version id in a Civitai download link, or None for any other link."""
     match = _CIVITAI_DOWNLOAD.search(urlsplit(url).path) if host in CIVITAI_HOSTS else None
     return int(match.group(1)) if match else None
+
+
+def listed_name(model: dict) -> str:
+    """The file an entry of a package's (or add-on's) list gives, before `sanitize_name`."""
+    return str(model.get("extract") or model.get("filename")
+               or unquote(urlsplit(str(model.get("url", ""))).path).rsplit("/", 1)[-1])
 
 
 def sanitize_name(raw: str, extensions: tuple[str, ...] = (EXTENSION,)) -> str:
@@ -706,7 +714,7 @@ def install_pinned(url: str, folder: Path, *, name: str, sha256: str,
 
     With `extract`, the download is a zip (checked against `sha256`) and only its file
     `extract` is kept, as `name`, checked against `extract_sha256`. Only for a package's
-    list: this is the one way a `.pt` file is installed. `scratch` as in `install`."""
+    list: this is the one way a `.pt`, `.pth` or `.json` file is installed. `scratch` as in `install`."""
     sha256 = check_sha256(sha256)
     if extract is not None:
         extract_sha256 = check_sha256(extract_sha256)

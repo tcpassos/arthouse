@@ -75,7 +75,7 @@ from arthouse.render import library, pnginfo, progress, readtext, runinfo, video
 from arthouse.render import workflow as workflow_mod
 from arthouse.render.client import (ComfyClient, ComfyError, ComfyExecutionFailed, ComfyLost,
                                     ComfyRejected, ComfyTimeout, ComfyUnauthorized,
-                                    ComfyUnreachable, images_of)
+                                    ComfyUnreachable, UnknownModelFolder, images_of)
 from arthouse.render.generate import Generation, RenderInputError
 from arthouse import comfy_paths
 from arthouse.settings import (PROJECT_ROOT, PluginSettings, load_settings,
@@ -1077,13 +1077,34 @@ def _file_topic_lines(pkg: ModelPackage) -> list[str]:
 
 async def _object_info(client: Any = None) -> dict[str, Any]:
     """What ComfyUI says of its node types. A client that only knows their names
-    gives them with nothing about their inputs."""
+    gives them with nothing about their inputs. The name of a package's `model_folder`
+    is among a node's options only when it is installed."""
     client = client or _client()
     if hasattr(client, "object_info"):
-        return await client.object_info()
+        info = await client.object_info()
+        for pkg in packages().values():
+            model = pkg.model_folder
+            if model is not None and isinstance(info, dict) and model.node in info and not (
+                    await _has_model_folder(client, model)):
+                info = workflow_mod.without_option(info, model.node, model.input, model.name)
+        return info
     if not hasattr(client, "node_types"):
         return {}
     return {name: {} for name in await client.node_types()}
+
+
+async def _has_model_folder(client: Any, model: modelpkg.ModelFolder) -> bool:
+    """Whether every file of the folder is where ComfyUI reads it. On another machine
+    only its weight files can be seen, in what ComfyUI lists."""
+    await _ask_comfyui_folders()
+    root = _comfyui_models_dir()
+    if root is not None and _shares_disk():
+        return all(_has_model_file(root, model.folder, name) for name in model.files)
+    try:
+        files = await client.model_files(model.kind)
+    except UnknownModelFolder:
+        return False
+    return all(library.file_installed(files, name) for name in model.weights)
 
 
 async def _workflow_states() -> dict[str, dict[str, list[Any]]] | None:
@@ -1919,7 +1940,9 @@ def _lacking_lines(pkg: ModelPackage, workflow: str, lacking: dict[str, list[Any
     for item in lacking.get("values", []):
         line = (f"{item['value']!r} is not among what ComfyUI offers for "
                 f"{item['node']}.{item['input']}")
-        if isinstance(item["value"], str) and item["value"] in urls:
+        if _is_model_folder(pkg, item):
+            line = f"The model {item['value']} is not installed. {_package_remedy(pkg)}"
+        elif isinstance(item["value"], str) and item["value"] in urls:
             line += f": the file is not installed. {_package_remedy(pkg)}"
         lines.append(line)
     return lines
@@ -1964,7 +1987,14 @@ def _lacks_package_files(pkg: ModelPackage, lacking: dict[str, list[Any]]) -> bo
     """Whether some of what a workflow lacks is a file of the package's own list."""
     urls = _download_urls(pkg)
     return any(isinstance(item["value"], str) and item["value"] in urls
-               for item in lacking.get("values", []))
+               or _is_model_folder(pkg, item) for item in lacking.get("values", []))
+
+
+def _is_model_folder(pkg: ModelPackage, lacking: dict[str, Any]) -> bool:
+    """Whether a value ComfyUI lacks is the package's model that comes as a folder."""
+    model = pkg.model_folder
+    return model is not None and (model.node, model.input, model.name) == (
+        lacking["node"], lacking["input"], lacking["value"])
 
 
 def _refuse(problems: list[str], send: dict[str, Any] | None = None,
@@ -3335,6 +3365,9 @@ def _write_folder(root: Path, folder: str) -> Path:
     """Where a file of one kind is written: `root/<kind>`, unless the ComfyUI on this
     computer named other folders for that kind and not this one (an
     extra_model_paths.yaml with its own layout), then the first it named."""
+    place = _model_folder_place(folder)
+    if place is not None:
+        return place
     found = _discovered()
     named = found.folders.get(folder) if found is not None else None
     if named and root / folder not in named:
@@ -3342,9 +3375,23 @@ def _write_folder(root: Path, folder: str) -> Path:
     return root / folder
 
 
+def _model_folder_place(folder: str) -> Path | None:
+    """Where a package's `model_folder` is, when the ComfyUI on this computer named the
+    folders of its kind: in the first one, the only one a node that takes a model by its
+    folder's name reads. None for any other folder."""
+    model = next((pkg.model_folder for pkg in packages().values()
+                  if pkg.model_folder is not None and pkg.model_folder.folder == folder), None)
+    found = _discovered() if model is not None else None
+    named = found.folders.get(model.kind) if found is not None else None
+    return named[0] / model.inside if named else None
+
+
 def _model_places(root: Path, folder: str) -> list[Path]:
     """Every folder where ComfyUI looks for a file of one kind: `root/<kind>`, its older
     names, and the folders the ComfyUI on this computer named for that kind."""
+    place = _model_folder_place(folder)
+    if place is not None:
+        return [place]
     found = _discovered()
     places = [root / folder, *(root / alias for alias in FOLDER_ALIASES.get(folder, ()))]
     if found is not None:
@@ -4218,13 +4265,12 @@ def _missing_models(config: dict, replaced: Iterable[tuple[str, str]] = ()
             continue
         folder = str(model.get("category") or "")
         pinned = "sha256" in model
-        raw = (model.get("extract") or model.get("filename")
-               or unquote(urlsplit(model["url"]).path).rsplit("/", 1)[-1])
+        raw = install_mod.listed_name(model)
         item: dict[str, Any] = {"file": raw, "folder": folder, "url": model["url"]}
         if model.get("optional") is True:
             item["optional"] = True
         try:
-            if not re.fullmatch(r"[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)?", folder):
+            if not re.fullmatch(r"[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*", folder):
                 raise install_mod.InstallError(f"'{folder}' is not a model folder")
             if pinned:
                 item["file"] = install_mod.sanitize_name(raw, install_mod.PINNED_EXTENSIONS)
@@ -4315,11 +4361,17 @@ def _install_work(models: list[dict[str, Any]], wanted: list[dict[str, Any]],
     url, _ = comfyui_url()
     headers = {"Authorization": cfg.comfyui_auth} if cfg.comfyui_auth else {}
     folders = {model["folder"]: _write_folder(models_root, model["folder"]) for model in models}
+    whole = {pkg.model_folder.folder for pkg in packages().values() if pkg.model_folder}
     # The job runs in a thread: what is ready is looked at again on the server's loop.
     loop = asyncio.get_running_loop()
 
     def work(job: jobs.Job) -> None:
+        broken: set[str] = set()
         for model in models:
+            if model["folder"] in broken:
+                job.note(file=model["file"], folder=model["folder"], failed="not downloaded: "
+                         "another file of the same model failed, and it is no use without it")
+                continue
             job.step(f"downloading {model['file']} ({model['size_mb']} MB)")
             folder = folders[model["folder"]]
             try:
@@ -4338,6 +4390,8 @@ def _install_work(models: list[dict[str, Any]], wanted: list[dict[str, Any]],
                 if not isinstance(exc, install_mod.InstallError):
                     logger.exception("package file failed")
                 job.note(file=model["file"], failed=str(exc) or type(exc).__name__)
+                if model["folder"] in whole:  # its last file marks the folder as whole
+                    broken.add(model["folder"])
                 continue
             if done.civitai_version is not None:
                 sources.record(cfg.model_state_dir, model["folder"], done.name,
