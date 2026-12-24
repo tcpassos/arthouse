@@ -109,6 +109,8 @@ class Generation(BaseModel):
     duration_seconds: float | None = None
     fps: float | None = None
     sheet: str | None = None
+    #: For an audio of someone speaking: the words it says.
+    transcript: str | None = None
     error: str | None = None
     created_at: float = Field(default_factory=time.time)
 

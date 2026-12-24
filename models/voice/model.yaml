@@ -1,0 +1,71 @@
+# A character's voice: VoxCPM2 (OpenBMB, Apache 2.0) makes a voice from a description and
+# says any line in the voice of a recording. An extra: it makes audios that go with a
+# video, such as the `speech` of MiniMax H3's workflows.
+#
+# The node is wildminder/ComfyUI-VoxCPM, pinned. Its requirements.txt is left out: what it
+# needs to speak comes with ComfyUI, and the list would take huggingface_hub back from 2.x to
+# 1.x. It reads the model only from the first `tts` folder ComfyUI has, and downloads it,
+# unpinned, when it is not there: `model_folder` tells whether it is. It runs on NVIDIA
+# cards here (`device: cuda`).
+#
+# Measured on an 8 GB RTX 3070 with 32 GB of RAM (24/12/2026, Portuguese): about 6 s a line,
+# 12 to 19 s a new voice, 20 s more the first time; 7.8 GB of the card at the most, given
+# back after each run. 18 audios, all with the right words; one person heard 12 and found one
+# bad: an old woman's shaky voice, robotic. In a blind test of the same lines the person took
+# it for the sample's voice 6 of 6 times (Chatterbox 5, Qwen3-TTS Base 0). Other
+# languages were not heard.
+name: voice
+title: Character voices
+description: Make a voice from a description, then say any line in that same voice, for a character who speaks in several videos. MiniMax H3 (`h3`) makes the video around the line.
+works_on: video
+status: tested
+requirements:
+  min_vram_gb: 8
+  ran_on:
+    - {vram_gb: 8, ram_gb: 32}
+  full_vram_gb: 8
+  container_disk_gb: 20
+  volume_gb: 6
+  comfyforge_config: comfyforge.json
+
+custom_nodes:
+  https://github.com/wildminder/ComfyUI-VoxCPM: [VoxCPM_TTS, VoxCPM_VoiceCloning]
+model_folder: {node: VoxCPM_TTS, input: model_name, name: VoxCPM2, folder: tts/VoxCPM/VoxCPM2}
+
+operations:
+  design:
+    workflow: design.json
+    description: A new voice from a description, saying a passage. The audio is the sample `voice.speak` takes.
+    slots: {seed: "1.seed"}
+    params:
+      voice:
+        slot: "1.voice_design"
+        type: text
+        required: true
+        help: "The voice, in English: age, pitch, texture, pace and mood. A mature woman, deep, husky voice, calm and warm."
+      text:
+        slot: "1.text"
+        type: text
+        required: true
+        help: A passage of two or three sentences (10 to 20 seconds) for it to say, in the character's language.
+    output: {node: "2", type: audio, transcript: text}
+  # The sample goes in twice, as the prompt it continues (with its words) and as the reference.
+  speak:
+    workflow: speak.json
+    description: One line said in the voice of a sample.
+    slots: {seed: "1.seed"}
+    params:
+      sample:
+        slot: "3.audio"
+        type: audio
+        required: true
+        min_seconds: 3
+        max_seconds: 30
+        transcript_slot: "4.prompt_text"
+        help: The voice, always the same `voice.design` audio for the same character.
+      text:
+        slot: "1.text"
+        type: text
+        required: true
+        help: The line to say, exactly, in its own language. Only the words, no directions.
+    output: {node: "2", type: audio, transcript: text}

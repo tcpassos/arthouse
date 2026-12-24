@@ -48,6 +48,11 @@ class NodeError(Exception):
     """A request that was refused or an install that failed. The message is for the user."""
 
 
+#: A node with this file in its folder runs without its requirements.txt: comfyui-docker
+#: does not install it when a pod starts.
+NO_REQUIREMENTS = ".no-requirements"
+
+
 @dataclass(frozen=True)
 class Placed:
     name: str
@@ -113,8 +118,11 @@ def _git(run: Run, *args: str) -> None:
 
 
 def install(url: str, root: Path, *, ref: str | None = None, subdir: str | None = None,
-            python: Path | None = None, run: Run = subprocess.run) -> Placed:
-    """Clone `url` into `root` (ComfyUI's custom_nodes). Blocking; run it in a thread."""
+            python: Path | None = None, requirements: bool = True,
+            run: Run = subprocess.run) -> Placed:
+    """Clone `url` into `root` (ComfyUI's custom_nodes). Blocking; run it in a thread.
+    Without `requirements`, the node's requirements.txt is not installed, now or when a
+    pod starts (`NO_REQUIREMENTS`)."""
     url = check_repo(url)
     ref, subdir = _check_ref(ref), _check_subdir(subdir)
     name = folder_name(url)
@@ -139,12 +147,15 @@ def install(url: str, root: Path, *, ref: str | None = None, subdir: str | None 
             if not source.is_dir():
                 raise NodeError(f"the repository has no folder '{subdir}'"
                                 + (f" at {ref}" if ref else ""))
+        if not requirements:
+            (source / NO_REQUIREMENTS).touch()
         if dest.exists():
             raise NodeError(f"'{name}' already exists in custom_nodes; nothing was replaced")
         os.rename(source, dest)
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    return Placed(name=name, path=dest, requirements=_requirements(dest, python, run))
+    return Placed(name=name, path=dest, requirements=_requirements(dest, python, run)
+                  if requirements else "left out: it runs with what ComfyUI has")
 
 
 def _requirements(dest: Path, python: Path | None, run: Run) -> str:

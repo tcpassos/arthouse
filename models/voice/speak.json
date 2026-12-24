@@ -1,0 +1,66 @@
+{
+  "1": {
+    "class_type": "VoxCPM_TTS",
+    "inputs": {
+      "model_name": "VoxCPM2",
+      "lora_name": "None",
+      "text": "",
+      "voice_design": "",
+      "cfg": 2.0,
+      "steps": 10,
+      "normalize_text": false,
+      "seed": 42,
+      "force_offload": true,
+      "device": "cuda",
+      "dtype": "auto",
+      "voice_config": [
+        "4",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "speak"
+    }
+  },
+  "2": {
+    "class_type": "SaveAudioAdvanced",
+    "inputs": {
+      "audio": [
+        "1",
+        0
+      ],
+      "filename_prefix": "audio/arthouse",
+      "format": "flac"
+    },
+    "_meta": {
+      "title": "Save Audio"
+    }
+  },
+  "3": {
+    "class_type": "LoadAudio",
+    "inputs": {
+      "audio": "example.flac"
+    },
+    "_meta": {
+      "title": "sample"
+    }
+  },
+  "4": {
+    "class_type": "VoxCPM_VoiceCloning",
+    "inputs": {
+      "prompt_text": "",
+      "prompt_audio": [
+        "3",
+        0
+      ],
+      "reference_audio": [
+        "3",
+        0
+      ],
+      "trim_silence": false
+    },
+    "_meta": {
+      "title": "voice of the sample"
+    }
+  }
+}

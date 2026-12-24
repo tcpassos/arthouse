@@ -178,14 +178,15 @@ is a light image that talks to such a pod and to an LLM you choose.
 
 ### Extras
 
-Extras are tools that work on what the models make, or on a file the person brings. They
-make nothing from words and are never a model to choose: the chat lists them apart in
+Extras are tools that work on what the models make, or on a file the person brings, or
+make what goes with it (a voice). They are never a model to choose: the chat lists them apart in
 `get_guide`, and comfyforge.app offers each one beside the models of its kind
 (`works_on` in `model.yaml`).
 
 | Package | Extra | Works on | What the chat can do | Status | Min. VRAM |
 |---|---|---|---|---|---|
 | `video` | Video finishing | video | Make a clip smoother or larger, cut it, or join two, made here or uploaded | tested | 12 GB (ComfyUI peaked near 11 GB on a 48 GB card) |
+| `voice` | Character voices | video | Make a voice from a description, then say any line in that same voice. `h3` makes the clip around the line (`speech`), so a character sounds the same in every video | tested | 8 GB, with 32 GB of RAM (about 6 s a line on an RTX 3070) |
 | `angles` | New angles of a place | images | See the place in a picture from another side, from above or below, nearer or farther, or one part of it up close | tested | 8 GB, with 32 GB of RAM (30 to 38 s an image on an RTX 3070) |
 
 ### What each package can do

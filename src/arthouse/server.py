@@ -1137,7 +1137,7 @@ async def _video_lines() -> list[str]:
         if not ready:
             continue
         if pkg.works_on:
-            line = (f"- `{name}` ({pkg.title or name}, works on "
+            line = (f"- `{name}` ({pkg.title or name}, for "
                     f"{'images' if pkg.works_on == 'image' else 'video'}): "
                     + (f"{pkg.description} " if pkg.description else "")
                     + f'Read `get_guide(package="{name}")` before using it.')
@@ -1176,8 +1176,9 @@ async def _video_lines() -> list[str]:
                   *(VIDEO_CHOICE if scene_makers > 1 else [])]
     if extras:
         lines += ["", "## Extras",
-                  ("These change a picture or video already made, here or brought by the "
-                   "person, with `run_workflow`. They are not models to choose."),
+                  ("These work with pictures and videos, with `run_workflow`: they change one "
+                   "already made, here or brought by the person, or make what goes with one. "
+                   "They are not models to choose."),
                   *extras, *([] if makers else unanswered)]
     if not lines:
         only_extras = all(pkg.works_on for _, pkg in missing)
@@ -1325,7 +1326,8 @@ def _example(pkg: ModelPackage, name: str) -> str:
     """A call of one workflow with its required inputs, each said in words."""
     makes = pkg.workflows()[name].output.type
     said = {"text": "what happens in the clip" if makes == "video" else "the text it asks for", "image": "the generation_id of an image",
-            "video": "the generation_id of a video"}
+            "video": "the generation_id of a video",
+            "audio": "the generation_id of an audio"}
     inputs = {key: said.get(spec.type, spec.type)
               for key, spec in workflow_mod.inputs_of(pkg, name).items() if spec.required}
     return json.dumps({"workflow": f"{pkg.name}.{name}", "inputs": inputs}, ensure_ascii=False)
@@ -1913,6 +1915,8 @@ async def _workflow_report(gen: Generation, *, with_inputs: bool = False,
             if draft:
                 summary["draft"] = draft
         elif key == "audio":
+            if gen.transcript:
+                summary["says"] = gen.transcript
             summary["next"] = (_AUDIO_NEXT_PLAYER if player and (url or _audio_fits(Path(gen.images[0])))
                                else _AUDIO_NEXT)
     result: list[Any] = [json.dumps(summary, ensure_ascii=False, indent=2)]
@@ -2141,7 +2145,7 @@ async def run_workflow(workflow: str | None = None,
     try:
         media = {key: gen_mod.load_generation(cfg.generations_dir, values[key])
                  for key, spec in workflow_mod.inputs_of(pkg, name).items()
-                 if spec.type in ("image", "video") and key in values}
+                 if spec.type in modelpkg.MEDIA and key in values}
         lacking = workflow_mod.missing(pkg, name, info, values)
         if lacking:
             installable = (_lacks_package_files(pkg, lacking) and not _installing(pkg)
@@ -2548,6 +2552,20 @@ def _package_config(pkg: ModelPackage) -> dict:
     return config if isinstance(config, dict) else {}
 
 
+def _runs_without_requirements(node: str) -> bool:
+    """Whether a package lists this custom node (by its folder's name) as one whose
+    requirements.txt is left out."""
+    for pkg in packages().values():
+        for entry in _package_config(pkg).get("nodes", []):
+            if isinstance(entry, dict) and entry.get("requirements") is False:
+                try:
+                    if nodes_mod.folder_name(nodes_mod.check_repo(entry.get("url"))) == node:
+                        return True
+                except nodes_mod.NodeError:
+                    continue
+    return False
+
+
 def _node_remedies(pkg: ModelPackage, absent: set[str]) -> list[dict[str, Any]]:
     """What to do about node types ComfyUI does not have: install the custom node the
     package says provides them, or update ComfyUI for the ones it names no source for."""
@@ -2566,7 +2584,10 @@ def _node_remedies(pkg: ModelPackage, absent: set[str]) -> list[dict[str, Any]]:
             "do": "After the person agrees, `install_node` with this url, ref and subdir "
                   "installs it where arthouse shares ComfyUI's disk. Elsewhere the person "
                   "installs it in ComfyUI's custom_nodes folder, at that ref (only the "
-                  "subdir, when one is given), with its requirements, and restarts ComfyUI. "
+                  "subdir, when one is given), "
+                  + ("without its requirements.txt, which would harm other nodes"
+                     if source.get("requirements") is False else "with its requirements")
+                  + ", and restarts ComfyUI. "
                   "If it is installed already, it failed to load: ComfyUI's log says why.",
         })
     if left:
@@ -4336,6 +4357,8 @@ async def _missing_nodes(config: dict, provides: dict[str, list[str]] | None = N
         if not isinstance(node, dict) or not isinstance(node.get("url"), str):
             continue
         item = {k: node[k] for k in ("url", "ref", "subdir") if node.get(k)}
+        if node.get("requirements") is False:
+            item["requirements"] = False
         try:
             name = nodes_mod.folder_name(nodes_mod.check_repo(node["url"]))
         except nodes_mod.NodeError as exc:
@@ -4417,7 +4440,8 @@ def _install_work(models: list[dict[str, Any]], wanted: list[dict[str, Any]],
             job.step(f"installing the custom node {node['url']}")
             try:
                 done = nodes_mod.install(node["url"], _custom_nodes_dir(), ref=node.get("ref"),
-                                         subdir=node.get("subdir"), python=python)
+                                         subdir=node.get("subdir"), python=python,
+                                         requirements=node.get("requirements", True))
             except nodes_mod.NodeError as exc:
                 job.note(custom_node=node["url"], failed=str(exc))
                 continue
@@ -4436,7 +4460,8 @@ def _install_work(models: list[dict[str, Any]], wanted: list[dict[str, Any]],
 
 #: How a person adds a custom node arthouse cannot write.
 ADD_NODE = ("the person adds it in ComfyUI themselves, from its `url` at that `ref` (only the "
-            "`subdir`, when one is given), with its requirements, and restarts ComfyUI.")
+            "`subdir`, when one is given), with its requirements (without them where it says "
+            "`requirements` false), and restarts ComfyUI.")
 
 #: Left free on the disk after an install, in bytes.
 INSTALL_HEADROOM = 2 << 30
@@ -5139,6 +5164,8 @@ async def install_node(url: str, ref: str | None = None, subdir: str | None = No
                            "failed to load: ComfyUI's log says why."},
                           ensure_ascii=False, indent=2)
     item = {k: v for k, v in (("url", url.strip()), ("ref", ref), ("subdir", subdir)) if v}
+    if _runs_without_requirements(name):
+        item["requirements"] = False
     return await _install(f"node:{name}", f"custom node {name}", [], [item], confirm)
 
 

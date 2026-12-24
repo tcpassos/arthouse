@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "nodes": [
+    {
+      "url": "https://github.com/wildminder/ComfyUI-VoxCPM",
+      "ref": "dc7584e6d712e150b8f6fe8a2f8ea72694ad8242",
+      "requirements": false
+    }
+  ],
+  "models": [
+    {
+      "category": "tts/VoxCPM/VoxCPM2",
+      "url": "https://huggingface.co/openbmb/VoxCPM2/resolve/7936080b41163874f38610f46f438e2c0757f9fd/config.json",
+      "sha256": "405f0dcd92f7feba6011ed4eac5c8d4f74cba9712f07fd5cfa3063bbdd95402c"
+    },
+    {
+      "category": "tts/VoxCPM/VoxCPM2",
+      "url": "https://huggingface.co/openbmb/VoxCPM2/resolve/7936080b41163874f38610f46f438e2c0757f9fd/special_tokens_map.json",
+      "sha256": "068594063e37662c02b21acf42ebb334ef6a74fb810e68a2368f88f08351de76"
+    },
+    {
+      "category": "tts/VoxCPM/VoxCPM2",
+      "url": "https://huggingface.co/openbmb/VoxCPM2/resolve/7936080b41163874f38610f46f438e2c0757f9fd/tokenizer.json",
+      "sha256": "f8984687e4a92a3503d521396d454b7d68e9fdaab2a0288eb3536c7c1aa4bc20"
+    },
+    {
+      "category": "tts/VoxCPM/VoxCPM2",
+      "url": "https://huggingface.co/openbmb/VoxCPM2/resolve/7936080b41163874f38610f46f438e2c0757f9fd/tokenizer_config.json",
+      "sha256": "e78a3ebb48a0b9437efd1823b6b726c823da89e49dd8bcc90c02419d9baa772b"
+    },
+    {
+      "category": "tts/VoxCPM/VoxCPM2",
+      "url": "https://huggingface.co/openbmb/VoxCPM2/resolve/7936080b41163874f38610f46f438e2c0757f9fd/audiovae.pth",
+      "sha256": "94b5d51e107e0507d4acc976cfdadb64edd6fd06d1f751dadbf2fd1594274bf1"
+    },
+    {
+      "category": "tts/VoxCPM/VoxCPM2",
+      "url": "https://huggingface.co/openbmb/VoxCPM2/resolve/7936080b41163874f38610f46f438e2c0757f9fd/model.safetensors",
+      "sha256": "f7f964cfa9da23653baec6e6f7750719977ad944ed9f95fe52fe3a620506891d"
+    }
+  ],
+  "workflows": []
+}

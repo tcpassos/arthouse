@@ -92,7 +92,7 @@ def test_a_package_param_applies_where_its_node_is(tmp_path):
     ("default: 5, min: 1, max: 5", "default: 9, min: 1, max: 5", "outside 'min' and 'max'"),
     ("default: 5, min: 1, max: 5", "default: 5, required: true", "cannot be 'required'"),
     ("default: euler, allowed", "default: karras, allowed", "not among 'allowed'"),
-    ("default: 4, min: 2, max: 12", "default: 4, max_seconds: 3", "are for a param of type video"),
+    ("default: 4, min: 2, max: 12", "default: 4, max_seconds: 3", "are for a param of type video or audio"),
     ("default: 4, min: 2, max: 12", "default: 4, allowed: [a]", "for a param of type text"),
 ])
 def test_a_broken_workflow_fails_at_load(tmp_path, old, new, fragment):

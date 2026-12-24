@@ -74,8 +74,11 @@ RESERVED_INPUTS = ("prompt", "negative_prompt", "seed", "size")
 #: What a param's `type` may be, and the Python types its default may have.
 PARAM_TYPES: dict[str, tuple[type, ...]] = {
     "text": (str,), "int": (int,), "float": (int, float), "bool": (bool,),
-    "image": (), "video": (),
+    "image": (), "video": (), "audio": (),
 }
+
+#: The types whose value is the generation_id of a file, which the call uploads.
+MEDIA = ("image", "video", "audio")
 
 
 class Cap(BaseModel):
@@ -95,6 +98,14 @@ class Bypass(BaseModel):
     model_config = ConfigDict(extra="forbid")
     value: bool | int | float | str
     input: str
+
+
+class Within(BaseModel):
+    """An audio that plays inside a clip: it lasts at most what `param` (a length in
+    seconds) says, less `spare` seconds."""
+    model_config = ConfigDict(extra="forbid")
+    param: str
+    spare: float = Field(ge=0, default=0)
 
 
 class Unless(BaseModel):
@@ -123,7 +134,7 @@ class ParamSpec(BaseModel):
     slot: Any = None
     default: bool | int | float | str | None = None
     #: Read from `default` when there is one; needed when there is none.
-    type: Literal["text", "int", "float", "bool", "image", "video"] | None = None
+    type: Literal["text", "int", "float", "bool", "image", "video", "audio"] | None = None
     #: The caller must send it. Only for a param with no default.
     required: bool = False
     min: int | float | None = None
@@ -132,7 +143,8 @@ class ParamSpec(BaseModel):
     allowed: list[StrictStr] | list[StrictInt] | None = None
     #: One sentence for the agent, shown with the workflow's inputs.
     help: str | None = None
-    #: Limits on a `video` input.
+    #: Limits on a `video` input. The first two are for an `audio` one too.
+    min_seconds: float | None = Field(gt=0, default=None)
     max_seconds: float | None = Field(gt=0, default=None)
     fps: float | None = Field(gt=0, default=None)
     max_side: int | None = Field(ge=64, default=None)
@@ -144,6 +156,17 @@ class ParamSpec(BaseModel):
     cap: Cap | None = None
     #: Take the slot's nodes out of the graph at one value (`nag` at 0, say).
     bypass: Bypass | None = None
+    #: For an image, video or audio input the caller may leave out: the links it brings,
+    #: "node.input" to the "node.output" it then reads. The nodes that serve only this
+    #: input wait in the workflow, and leave it in a call that does not reach them.
+    wires: dict[str, str] | None = None
+    #: Limits on an `audio` input against another value of the call.
+    within: Within | None = None
+    #: The marks the prompt puts around the words an `audio` input says.
+    quoted_in: tuple[str, str] | None = None
+    #: Where the words an `audio` input says go (see `Output.transcript`). An audio
+    #: whose words arthouse does not know is refused.
+    transcript_slot: Any = None
     #: For a param of `allowed` values: what some of them put in other slots. A
     #: workflow of a package continues a video with the value that made it.
     sets: dict[str, Preset] | None = None
@@ -184,8 +207,14 @@ class ParamSpec(BaseModel):
         if self.sets is not None and (not self.allowed
                                       or not set(self.sets) <= {str(one) for one in self.allowed}):
             raise ValueError("'sets' is for a param with 'allowed', keyed by its values")
-        if self.type != "video" and (self.max_seconds, self.fps, self.max_side) != (None,) * 3:
-            raise ValueError("'max_seconds', 'fps' and 'max_side' are for a param of type video")
+        if self.type != "video" and (self.fps, self.max_side) != (None, None):
+            raise ValueError("'fps' and 'max_side' are for a param of type video")
+        if self.type not in ("video", "audio") and (self.min_seconds, self.max_seconds) != (None, None):
+            raise ValueError("'min_seconds' and 'max_seconds' are for a param of type video or audio")
+        if self.type != "audio" and (self.within, self.quoted_in, self.transcript_slot) != (None,) * 3:
+            raise ValueError("'within', 'quoted_in' and 'transcript_slot' are for a param of type audio")
+        if self.wires is not None and (self.type not in MEDIA or self.required):
+            raise ValueError("'wires' is for an image, video or audio param that is not required")
         return self
 
     def coerce(self, value: Any) -> int | float | str:
@@ -227,6 +256,15 @@ class Output(BaseModel):
     model_config = ConfigDict(extra="forbid")
     node: str
     type: Literal["video", "image", "audio"]
+    #: For an audio of someone speaking: the param that holds the words, kept with the
+    #: audio for the workflows that need them.
+    transcript: str | None = None
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Output:
+        if self.transcript is not None and self.type != "audio":
+            raise ValueError("'transcript' is for an output of type audio")
+        return self
 
 
 class Operation(BaseModel):
@@ -1129,6 +1167,8 @@ def _validate_operation(pkg: ModelPackage, op_name: str, op: Operation, graph: d
             raise PackageError(f"{where}: output node '{op.output.node}' is not in the workflow")
         if op.sizes and not {"width", "height"} <= set(op.slots):
             raise PackageError(f"{where}: 'sizes' needs the slots 'width' and 'height'")
+        if op.output.transcript is not None and op.output.transcript not in op.params:
+            raise PackageError(f"{where}: output 'transcript' names no param of this workflow")
         for name in op.params:
             if name in RESERVED_INPUTS:
                 raise PackageError(f"{where}: '{name}' is an input of run_workflow itself; "
@@ -1141,6 +1181,22 @@ def _validate_operation(pkg: ModelPackage, op_name: str, op: Operation, graph: d
         for name, param in op.params.items():
             if param.slot is not None:
                 slots.resolve(graph, f"params.{name}", param.slot)
+            if param.transcript_slot is not None:
+                slots.resolve(graph, f"params.{name}", param.transcript_slot)
+            if param.within is not None:
+                length = op.params.get(param.within.param)
+                if length is None or length.type not in ("int", "float") or length.default is None:
+                    raise slots.SlotError(f"param '{name}': 'within' needs a number param of "
+                                          "this workflow with a default")
+            if param.wires is not None:
+                if op.single or op_name == "generate":
+                    raise slots.SlotError(f"param '{name}': 'wires' is for a workflow of "
+                                          "run_workflow with no 'single' form")
+                if param.slot is None or not {node for node, _ in slots.resolve(
+                        graph, f"params.{name}", param.slot)} <= slots.reached(
+                        slots.wired(graph, param.wires), op.output.node):
+                    raise slots.SlotError(f"param '{name}': its node does not reach the output "
+                                          "with its 'wires' in place")
             for value, preset in (param.sets or {}).items():
                 if preset.unless is not None and preset.unless.param not in {
                         *pkg.params, *op.params}:
