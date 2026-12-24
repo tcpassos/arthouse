@@ -4,7 +4,8 @@ comfyforge writes a config.json with one list of models for ComfyUI to download.
 When a person replaces a package's model with a file of their own (a fine-tune, a
 merged checkpoint), that one entry carries `"role": "arthouse:<package>.<param>"`,
 such as `arthouse:krea2.model` or `arthouse:wan22.model_low`. Nothing else in the
-config is about arthouse.
+config is about arthouse. ARTHOUSE_PACKAGES can name such files too (see arthouse.wanted):
+for the same package, the setting wins.
 
 arthouse applies such a file the way `use_file` would, once it is downloaded, and
 only once per file: `roles-applied.json` in the data directory records what it applied, so
@@ -65,25 +66,31 @@ def read(config: Path) -> dict[str, dict[str, str]]:
     return found
 
 
+def in_effect(config: Path | None, asked: dict[str, dict[str, str]] | None = None
+              ) -> dict[str, dict[str, str]]:
+    """The roles named now: the config's, and in their place the setting's for a package it
+    names. All of a package's come from one of them, since a pair is applied as one."""
+    return {**(read(config) if config is not None else {}), **(asked or {})}
+
+
 def applied(data_dir: Path) -> dict[str, dict[str, str]]:
     return state.load(data_dir / APPLIED)
 
 
 def pending(config: Path | None, data_dir: Path,
             stamp: Callable[[str, dict[str, str]], str | None] | None = None,
-            *, shared: bool = False) -> dict[str, dict[str, str]]:
-    """The roles of the config not applied yet, by package: all of a package's
-    roles when any of them changed, since a pair is applied as one, and {} for a
+            *, asked: dict[str, dict[str, str]] | None = None,
+            shared: bool = False) -> dict[str, dict[str, str]]:
+    """The roles of the config, and of the setting (`asked`), not applied yet, by package:
+    all of a package's roles when any of them changed, since a pair is applied as one, and {} for a
     package whose roles were applied and are no longer in the config. A refused
     package comes back when `stamp` (its files' sizes and times) says they changed.
 
     `shared`: the record is kept with the models, where machines with other configs keep
     theirs. A role is then applied once for all of them, and none is undone: two configs
     that differ would otherwise change the model back and forth at every start."""
-    if config is None:
-        return {}
     done = applied(data_dir)
-    now = read(config)
+    now = in_effect(config, asked)
     refused = state.load(data_dir / REFUSED) if stamp is not None else {}
 
     def changed(package: str, files: dict[str, str]) -> bool:
@@ -104,11 +111,19 @@ def pending(config: Path | None, data_dir: Path,
     return todo
 
 
+def refusal(data_dir: Path, package: str, files: dict[str, str]) -> str | None:
+    """Why `files` were refused for a package, or None when they were not."""
+    record = state.load(data_dir / REFUSED).get(package)
+    if not isinstance(record, dict) or record.get("files") != files:
+        return None
+    return str(record.get("why") or "arthouse refused it")
+
+
 def mark(data_dir: Path, package: str, files: dict[str, str], *,
-         refused: str | None = None, shared: bool = False) -> None:
+         refused: str | None = None, why: str = "", shared: bool = False) -> None:
     """Record that a package's roles were applied, or refused: then `refused` is the
-    files' stamp, and they are tried again only when it changes. {} records that none
-    is in effect."""
+    files' stamp, and they are tried again only when it changes; `why` is for whoever
+    tells the person. {} records that none is in effect."""
     if shared:
         def keep(data: dict) -> None:
             seen = [*(data.get(package) or []), applied(data_dir).get(package), files]
@@ -117,6 +132,6 @@ def mark(data_dir: Path, package: str, files: dict[str, str], *,
     state.change(data_dir / APPLIED, lambda data: data.update({package: files}))
     if refused is not None:
         state.change(data_dir / REFUSED, lambda data: data.update(
-            {package: {"files": files, "stamp": refused}}))
+            {package: {"files": files, "stamp": refused, "why": why}}))
     elif package in state.load(data_dir / REFUSED):
         state.change(data_dir / REFUSED, lambda data: data.pop(package, None))

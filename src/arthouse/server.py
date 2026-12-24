@@ -55,6 +55,7 @@ from arthouse import (
     modelpkg,
     pages,
     poses,
+    preinstall,
     profiles,
     removed,
     roles,
@@ -394,6 +395,32 @@ def _is_installed(pkg: ModelPackage, listed: dict[str, list[str]]) -> bool:
 _applying_roles = False
 
 
+class _RoleRefused(Exception):
+    """`use_file` refused a file named for a package, and why."""
+
+
+def _asked_roles() -> dict[str, dict[str, str]]:
+    """{package: {param: file}} of ARTHOUSE_PACKAGES. A package whose entry has a slip keeps
+    the files it had: a mistyped setting must not change the model in use. When the slip is
+    in a name, it can be of any package the setting does not name."""
+    cfg, known = settings(), packages()
+    if not cfg.packages:
+        return {}
+    applied = roles.applied(cfg.model_state_dir)
+    asked: dict[str, dict[str, str]] = {}
+    for each in cfg.packages:
+        if each.name not in known:
+            continue
+        if preinstall.mistaken(each, known.get(each.name)):
+            asked[each.name] = applied.get(each.name, {})
+        elif each.own:
+            asked[each.name] = each.files()
+    if any(each.name not in known for each in cfg.packages):
+        named = {each.name for each in cfg.packages} | set(roles.in_effect(cfg.comfyui_config))
+        asked.update({name: files for name, files in applied.items() if name not in named})
+    return asked
+
+
 async def _apply_roles() -> None:
     """Make each file the deploy config names for a package's model the one in use,
     through `use_file`, once ComfyUI lists it in full (see arthouse.roles). A file not
@@ -407,7 +434,7 @@ async def _apply_roles() -> None:
     try:  # a record that cannot be read does not make a role new again
         state.read(cfg.model_state_dir / roles.APPLIED)
         todo = roles.pending(cfg.comfyui_config, cfg.model_state_dir, _role_stamp,
-                             shared=shared)
+                             asked=_asked_roles(), shared=shared)
     except state.Unreadable as exc:
         logger.warning("the config's roles were not looked at: %s", exc)
         return
@@ -417,19 +444,24 @@ async def _apply_roles() -> None:
     try:
         known = packages()
         for name, files in todo.items():
+            why = ""
             try:
                 outcome = await _apply_package_roles(known.get(name), name, files)
             except ComfyError:
                 continue  # ComfyUI not up yet: tried again at the next call
-            except Exception:  # never let a role break the call that triggered it
+            except _RoleRefused as exc:
+                outcome, why = "refused", str(exc)
+            except Exception as exc:  # never let a role break the call that triggered it
                 logger.exception("config role for %s could not be applied", name)
-                outcome = "refused"
+                outcome, why = "refused", type(exc).__name__
             try:
                 if outcome == "applied":
                     roles.mark(cfg.model_state_dir, name, files, shared=shared)
+                    for param in files:  # what was said of it is over
+                        jobs.forget(preinstall.own_key(name, param))
                 elif outcome == "refused":
                     roles.mark(cfg.model_state_dir, name, files, shared=shared,
-                               refused=_role_stamp(name, files) or "")
+                               refused=_role_stamp(name, files) or "", why=why)
             except (OSError, state.Unreadable):
                 logger.exception("could not record the config role for %s", name)
     finally:
@@ -471,49 +503,73 @@ def _role_stamp(name: str, files: dict[str, str]) -> str | None:
 async def _apply_package_roles(pkg: ModelPackage | None, name: str,
                                files: dict[str, str]) -> str:
     """Apply one package's roles; {} undoes the ones applied before. "applied",
-    "wait" (a file still downloading, ComfyUI busy) or "refused"."""
+    or "wait" (a file still downloading, ComfyUI busy)."""
     cfg = settings()
     if pkg is None:
         logger.warning("config role for %s: arthouse has no such package", name)
         return "applied"
     kinds = {kind: entry for kind, entry in pkg.library.items() if entry.insert is None}
+    before = roles.applied(cfg.model_state_dir).get(name, {})
+    in_use = {param: file for param, (_, file) in _chosen_files(pkg).items()}
+
+    def ours(param: str | None) -> bool:
+        """Whether the file in use for a param is the one a role put there."""
+        return bool(param and param in before and param in in_use
+                    and library.same_file(in_use[param], before[param]))
     if not files:
-        before = roles.applied(cfg.model_state_dir).get(name, {})
-        chosen = choices.read(cfg.model_state_dir, name)
         for kind, entry in kinds.items():
-            if entry.param in before and chosen.get(entry.param) == before[entry.param]:
+            high = in_use.get(entry.param)
+            if entry.param not in before and ours(entry.pair):
+                # Only the low half was a role's: the high one, if chosen, stays.
+                own = pkg.params[entry.param].default
+                back = json.loads(await use_file(
+                    kind, None if high == own else high, package=name,
+                    params=None if high == own else {"low": pkg.params[entry.pair].default}))
+            elif ours(entry.param):
                 back = json.loads(await use_file(kind, None, package=name))
-                if back.get("status") != "ok":
-                    return "wait"  # the package's own file is still downloading
+            else:
+                continue
+            if back.get("status") != "ok":
+                return "wait"  # the package's own file is still downloading
         return "applied"
     wanted = {kind: entry for kind, entry in kinds.items()
               if entry.param in files or (entry.pair and entry.pair in files)}
     if not wanted:
         logger.warning("config role for %s names nothing arthouse can use: %s", name, files)
         return "applied"
+    spelled: dict[str, str] = {}
     for entry in wanted.values():
         listed = await _entry_files(entry)
-        if not all(library.file_installed(listed, files[p])
-                   for p in (entry.param, entry.pair) if p and p in files):
-            return "wait"  # still downloading
+        for param in (entry.param, entry.pair):
+            if param and param in files:
+                if (name_there := library.listed_as(listed, files[param])) is None:
+                    return "wait"  # still downloading
+                spelled[param] = name_there
     paths = _role_paths(name, files) or []
     if any(await asyncio.to_thread(lambda: [weights.incomplete(p) for p in paths])):
         return "wait"  # listed, but still downloading or cut short
-    refused = False
+    refused: list[str] = []
     for kind, entry in wanted.items():
-        # A low-noise half alone goes with the high-noise file in use.
-        high = files.get(entry.param) or choices.read(cfg.model_state_dir, name).get(entry.param) \
+        # A low-noise half alone goes with the high-noise file in use, unless that one is
+        # of the roles before these.
+        high = spelled.get(entry.param) or (None if ours(entry.param) else in_use.get(entry.param)) \
             or (pkg.params.get(entry.param).default if pkg.params.get(entry.param) else None)
-        low = files.get(entry.pair) if entry.pair else None
+        low = spelled.get(entry.pair) if entry.pair else None
+        if low is None and ours(entry.pair):  # it left: the package's own comes back
+            low = pkg.params[entry.pair].default
         result = json.loads(await use_file(kind, high, package=name,
                                            params={"low": low} if low else None))
         if result.get("kind") == "ComfyError":
             return "wait"
         if result.get("status") != "ok":
-            refused = True
-            logger.warning("config role %s.%s = %s not applied: %s", name, entry.param, high,
-                           result.get("error") or result.get("problems"))
-    return "refused" if refused else "applied"
+            if _installing(pkg):
+                return "wait"  # the package's other files, such as a pair's half, are coming
+            why = result.get("error") or "; ".join(result.get("problems") or [])
+            refused.append(why)
+            logger.warning("config role %s.%s = %s not applied: %s", name, entry.param, high, why)
+    if refused:
+        raise _RoleRefused("; ".join(refused))
+    return "applied"
 
 
 async def available() -> list[str] | None:
@@ -630,7 +686,8 @@ async def active_package(params: dict[str, Any] | None = None, *,
     and what decided the variant.
 
     In order: the variant whose file the render names or `use_file` chose ("file"),
-    the first whose files ComfyUI has ("installed"), the first declared ("default").
+    the first whose files ComfyUI has ("installed"), the one ARTHOUSE_PACKAGES names or
+    else the first declared ("default").
     A package without variants is returned as loaded, with None.
 
     A model file in `params` that another package declares is refused: this one would
@@ -644,8 +701,14 @@ async def active_package(params: dict[str, Any] | None = None, *,
     if name is None and detect:
         name, source = await _installed_variant(pkg), "installed"
     if name is None:
-        name, source = next(iter(pkg.variants)), "default"
+        name, source = _named_variant(pkg) or next(iter(pkg.variants)), "default"
     return _with_variant(pkg, name), source
+
+
+def _named_variant(pkg: ModelPackage) -> str | None:
+    """The variant ARTHOUSE_PACKAGES names for this package, if any."""
+    return next((asked.variant for asked in settings().packages
+                 if asked.name == pkg.name and asked.variant in pkg.variants), None)
 
 
 def comfyui_url() -> tuple[str, str]:
@@ -2019,7 +2082,9 @@ def _lacking_lines(pkg: ModelPackage, workflow: str, lacking: dict[str, list[Any
 
 
 def _installing(pkg: ModelPackage) -> bool:
-    """Whether `install_package` is installing this package now."""
+    """Whether this package is being installed now, or is in line (ARTHOUSE_PACKAGES)."""
+    if any(asked.name == pkg.name for asked in preinstall.waiting()):
+        return True
     job = jobs.get(f"package:{pkg.name}")
     return job is not None and job.status == "running"
 
@@ -2322,7 +2387,7 @@ async def check_environment(wait_seconds: int = 0, package: str | None = None) -
             "Images and records from before are in earlier_data_dir: this chat program did "
             "not fill in the data folder's name. Tell the person once; they may move its "
             "contents into data_dir.")
-    working = jobs.reports()
+    working = jobs.reports() + preinstall.reports()
     if working:
         report["installing"] = working
     try:
@@ -3915,6 +3980,15 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
             use stays.
         confirm: True only after the person agreed to a file this warned about.
     """
+    return await _install_file(url, kind, name, package, use, confirm, ctx)
+
+
+async def _install_file(url: str, kind: str, name: str | None, package: str | None,
+                        use: bool, confirm: bool, ctx: Context | None, *,
+                        alone: bool = False) -> str:
+    """`install_file`. `alone`: nobody is there to answer (ARTHOUSE_PACKAGES), so the link
+    is the file they chose, whatever its size, a missing key is a refusal, and it returns
+    when it ended."""
     await _ask_comfyui_folders()
     reason = _install_unavailable()
     if reason:
@@ -3942,7 +4016,7 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
     if use and (entry.insert is not None or spec is None):
         return _fail(ValueError(f"'{kind}' is not chosen once for all renders: leave `use` "
                                 "out"))[0]
-    limit = (entry.max_mb or cfg.install_max_mb) * 2**20
+    limit = sys.maxsize if alone else (entry.max_mb or cfg.install_max_mb) * 2**20
     ref = _reference_file(pkg, in_use=True) if entry.insert is not None else None
     lora_of = comfy_paths.under(models_root / ref[0], ref[1]) if ref else None
     # The page first: a file its page says is for another model is not downloaded.
@@ -3969,7 +4043,7 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
             f"the page of this file says it is for {pages.clean(str(page.get('base_model')), 60)}, "
             f"not for the model of {pkg.name}. It would not work here.")},
             ensure_ascii=False, indent=2)
-    chosen_file = _file_to_get(link, page, entry, limit, confirm)
+    chosen_file = None if alone else _file_to_get(link, page, entry, limit, confirm)
     if isinstance(chosen_file, dict):
         return json.dumps(chosen_file, ensure_ascii=False, indent=2)
     url = chosen_file or url
@@ -3999,13 +4073,16 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
     key = f"file:{entry.folder}:{_download_key(url, page) or url}"
     try:
         try:
-            report = await _download_job(key, use, download, finish)
+            report = await _download_job(key, use, download, finish,
+                                         wait=None if alone else DOWNLOAD_WAIT)
         except install_mod.KeyNeeded as exc:
+            if alone:
+                raise
             asked = await _ask_key(ctx, exc.service, f"Downloading this file {exc}")
             if asked["status"] != "saved":
                 return json.dumps({"status": "refused", "error": str(exc), "key": asked},
                                   ensure_ascii=False, indent=2)
-            report = await _download_job(key, use, download, finish)
+            report = await _download_job(key, use, download, finish, wait=DOWNLOAD_WAIT)
     except install_mod.InstallError as exc:
         return json.dumps({"status": "refused", "error": str(exc)}, ensure_ascii=False, indent=2)
     except Exception as exc:  # network errors and the like
@@ -4040,11 +4117,12 @@ def _download_key(url: str, page: dict | None) -> str | None:
 
 
 async def _download_job(key: str, use: bool, download: Callable[[Any], install_mod.Installed],
-                        finish: Callable[[install_mod.Installed, Callable[[], bool]], Any]
-                        ) -> dict[str, Any]:
+                        finish: Callable[[install_mod.Installed, Callable[[], bool]], Any],
+                        *, wait: float | None) -> dict[str, Any]:
     """Run `download` as a job and `finish` after it. Waits for the checks that come
-    before the download, whose refusals are raised here, and then up to DOWNLOAD_WAIT:
-    the finished report, or what is running."""
+    before the download, whose refusals are raised here, and then up to `wait` seconds:
+    the finished report, or what is running. Without `wait`, until it ended, also when it
+    was started by another call."""
     loop = asyncio.get_running_loop()
     begun, ended = asyncio.Event(), asyncio.Event()
     result: dict[str, Any] = {}
@@ -4083,12 +4161,14 @@ async def _download_job(key: str, use: bool, download: Callable[[Any], install_m
         try:
             await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
             if not ended.is_set():
-                await asyncio.wait(waits[1:], timeout=DOWNLOAD_WAIT)
+                await asyncio.wait(waits[1:], timeout=wait)
         finally:
-            for wait in waits:
-                wait.cancel()
+            for waiting in waits:
+                waiting.cancel()
     elif use and not current.then.get("asked"):
         current.then["use"] = True  # asked for while it downloads
+    while wait is None and current.status == "running":
+        await asyncio.sleep(0.5)
     if "error" in result:
         jobs.forget(key)  # said here: not once more by check_environment
         raise result["error"]
@@ -4328,11 +4408,25 @@ def _replaced_files(pkg: ModelPackage) -> set[tuple[str, str]]:
     """(folder, file) of the package's own model files that another file, chosen with
     `use_file` and on the disk, stands in for: they are not missing when deleted."""
     root = _comfyui_models_dir()
-    chosen = _chosen_files(pkg) if root is not None else {}
+    if root is None:
+        return set()
+    # A file the setting or the config named and does not any more goes out of use as
+    # soon as the package's own is there (see _apply_roles).
+    cfg = settings()
+    now = roles.in_effect(cfg.comfyui_config, _asked_roles()).get(pkg.name, {})
+    leaving = {param: file for param, file in
+               roles.applied(cfg.model_state_dir).get(pkg.name, {}).items()
+               if not library.same_file(now.get(param, ""), file)} if cfg.shared_state_dir is None else {}
+    return _stood_in(pkg, {param: at for param, at in _chosen_files(pkg).items()
+                           if _has_model_file(root, *at) and not library.same_file(leaving.get(param, ""), at[1])})
+
+
+def _stood_in(pkg: ModelPackage, chosen: dict[str, tuple[str, str]]) -> set[tuple[str, str]]:
+    """(folder, file) of the package's own model files that `chosen` ({param: (folder,
+    file)}) makes unnecessary: every one of its model for a single-file checkpoint, whose
+    text encoder and VAE the package's other forms still use."""
     found: set[tuple[str, str]] = set()
     for param, (folder, file) in chosen.items():
-        if not _has_model_file(root, folder, file):  # type: ignore[arg-type]
-            continue
         single = pkg.single_kind()
         if single is not None and param == single.param:  # one file for the whole model
             found |= {(entry.folder, own) for entry in pkg.library.values()
@@ -4549,6 +4643,25 @@ ADD_NODE = ("the person adds it in ComfyUI themselves, from its `url` at that `r
 INSTALL_HEADROOM = 2 << 30
 
 
+async def _measure(model: dict[str, Any]) -> str | None:
+    """Ask the host the file's size; the service whose key it lacks, if that is why
+    it refused."""
+    try:
+        model.pop("cannot", None)
+        model.pop("unreachable", None)
+        size = await asyncio.to_thread(install_mod.size_of, model["url"])
+        model["size_mb"] = round(size / 2**20)
+    except install_mod.KeyNeeded as exc:
+        model["cannot"] = str(exc)
+        return exc.service
+    except install_mod.InstallError as exc:
+        model["cannot"] = str(exc)
+    except Exception as exc:  # network errors and the like
+        model["cannot"] = f"the host could not be asked ({type(exc).__name__})"
+        model["unreachable"] = True
+    return None
+
+
 async def _install(key: str, title: str, models: list[dict[str, Any]],
                    wanted: list[dict[str, Any]], confirm: bool,
                    license: str | None = None, remember: str | None = None,
@@ -4595,23 +4708,9 @@ async def _install(key: str, title: str, models: list[dict[str, Any]],
             node.setdefault("cannot", "arthouse does not have ComfyUI's custom_nodes folder (it "
                             "is not beside the models folder), so it cannot put a custom node "
                             "there: " + ADD_NODE)
-    async def measure(model: dict[str, Any]) -> str | None:
-        """Ask the host the file's size; the service whose key it lacks, if that is why
-        it refused."""
-        try:
-            size = await asyncio.to_thread(install_mod.size_of, model["url"])
-            model["size_mb"] = round(size / 2**20)
-        except install_mod.KeyNeeded as exc:
-            model["cannot"] = str(exc)
-            return exc.service
-        except install_mod.InstallError as exc:
-            model["cannot"] = str(exc)
-        except Exception as exc:  # network errors and the like
-            model["cannot"] = f"the host could not be asked ({type(exc).__name__})"
-        return None
 
     lacking_key = {m["url"]: service for m in models if "cannot" not in m
-                   and (service := await measure(m)) and not m.get("optional")}
+                   and (service := await _measure(m)) and not m.get("optional")}
     asked_keys: dict[str, dict[str, Any]] = {}
     for service in dict.fromkeys(lacking_key.values()):
         asked_keys[service] = await _ask_key(ctx, service, f"Installing the {title}")
@@ -4619,7 +4718,7 @@ async def _install(key: str, title: str, models: list[dict[str, Any]],
             for model in models:
                 if lacking_key.get(model["url"]) == service:
                     model.pop("cannot", None)
-                    await measure(model)
+                    await _measure(model)
     # An optional file that cannot be had does not hold back the rest: it is skipped.
     skipped = [m for m in models if "cannot" in m and m.get("optional")]
     models = [m for m in models if m not in skipped]
@@ -5155,7 +5254,7 @@ def _whose(entry: Any, name: str) -> tuple[ModelPackage, str] | None:
     mine = {_plain(path) for path in _paths_of(entry.folder, name)}
     earlier = {_plain(old) for old, new in
                (removed.read(root) if root is not None else {}).items() if _plain(new) in mine}
-    named = roles.read(cfg.comfyui_config) if cfg.comfyui_config is not None else {}
+    named = roles.in_effect(cfg.comfyui_config, _asked_roles())
     for wanted in (mine, earlier):
         for pkg in packages().values():
             for each in pkg.library.values():
@@ -7787,6 +7886,8 @@ from arthouse import elements_server, elements_page, pose_server, scene_server  
 def main() -> None:
     logging.basicConfig(level=logging.INFO, stream=sys.stderr,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    # It logs the address of every request, and a download link can carry a key.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     cfg = settings()
     if cfg.transport == "stdio":
         mcp.run()
@@ -7806,7 +7907,9 @@ def main() -> None:
         app = http.build_app(mcp, host=cfg.http_host, token=cfg.http_token,
                              images_dir=cfg.images_dir, uploads=uploads,
                              public_url=cfg.public_url,
-                             signing_secret=cfg.signing_secret)
+                             signing_secret=cfg.signing_secret,
+                             on_start=(lambda: preinstall.run(cfg.packages))
+                             if cfg.packages else None)
     except http.HttpConfigError as exc:
         sys.exit(f"arthouse: {exc}")
     except connection.ConnectionError_ as exc:

@@ -12,6 +12,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from arthouse import wanted
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 logger = logging.getLogger(__name__)
@@ -118,6 +120,10 @@ class PluginSettings:
     scratch_dir: Path | None = None
     #: Largest file `install_file` downloads, in MB.
     install_max_mb: int = 8192
+    #: Packages whose missing model files are downloaded when the HTTP server starts, such
+    #: as `anima` or `krea2:turbo_nvfp4`, with the person's own model file when they gave
+    #: one (see arthouse.wanted and arthouse.preinstall).
+    packages: tuple[wanted.Wanted, ...] = ()
     #: Command that restarts ComfyUI, for a machine that has one (the chat image does).
     #: Used after a custom node is installed. Unset, arthouse asks ComfyUI-Manager when
     #: ComfyUI has it, and otherwise tells the person to restart ComfyUI.
@@ -171,6 +177,7 @@ def load_settings() -> PluginSettings:
         comfyui_output_dir=_optional_path("ARTHOUSE_COMFYUI_OUTPUT_DIR"),
         scratch_dir=_optional_path("ARTHOUSE_SCRATCH_DIR"),
         install_max_mb=int(os.environ.get("ARTHOUSE_INSTALL_MAX_MB", "8192")),
+        packages=wanted.parse(os.environ.get("ARTHOUSE_PACKAGES", "")),
         comfyui_restart=os.environ.get("ARTHOUSE_COMFYUI_RESTART", "").strip(),
         comfyui_config=_optional_path("ARTHOUSE_COMFYUI_CONFIG"),
         shared_state_dir=_optional_path("ARTHOUSE_MODEL_STATE_DIR"),

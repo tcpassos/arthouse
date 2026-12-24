@@ -337,6 +337,7 @@ All through environment variables.
 | `ARTHOUSE_MODEL_STATE_DIR` | empty | A folder that lives as long as the models, for what was chosen for them (the file in use, its values, where files came from). Unset, the data directory. The chat image sets it, in the models folder, when the models are on a Global volume: the next pod then starts with the same model. What the data directory had is copied there once |
 | `ARTHOUSE_INSTALL_MAX_MB` | `8192` | Largest file `install_file` downloads, where the package sets no limit of its own for the kind |
 | `ARTHOUSE_DIRECTION` | empty | Experimental art direction to turn on, by name and separated by commas (e.g. `light`), to try it before it is on for everyone. See [docs/adding-art-direction.md](docs/adding-art-direction.md) |
+| `ARTHOUSE_PACKAGES` | empty | Packages whose missing model files the HTTP server downloads when it starts, one after another, such as `anima,wan22`; `krea2:turbo_nvfp4` picks a variant. Naming one is your agreement to its files and their size. It needs `ARTHOUSE_COMFYUI_MODELS_DIR`, waits for ComfyUI to answer, never installs a custom node, and `check_environment` shows how it goes under `installing`. A file you delete comes back at the next start while its package is named. `anima+model=mine.safetensors` uses a file ComfyUI has in place of the package's model, `anima+model=mine.safetensors@https://...` downloads it first (Civitai or Hugging Face); the package's own is then not downloaded. Wan 2.2 takes `+model_high=` and `+model_low=`, or `+checkpoint=`. In a file name, encode a comma, space, `+` or `%` (`%2C`, `%20`, `%2B`, `%25`) |
 | `ARTHOUSE_COMFYUI_RESTART` | empty | Command that restarts ComfyUI, run after a custom node is installed and ComfyUI is idle. Unset, arthouse asks ComfyUI-Manager when ComfyUI has it, and otherwise tells the person to restart ComfyUI |
 | `HF_TOKEN`, `CIVITAI_TOKEN` | empty | Keys `install_file` and `install_package` send to huggingface.co and to civitai.com or civitai.red (gated or login-only files), and the plugin gives to their MCP servers. When set they win over a key saved on the key page (see [Your Civitai and Hugging Face keys](#your-civitai-and-hugging-face-keys)). Never taken from chat |
 
@@ -434,7 +435,8 @@ docker run -d --name arthouse -p 127.0.0.1:8765:8765 -v arthouse-data:/data \
 ```
 
 The last volume and variable are optional: without them arthouse renders, and does not
-install models or read their files. Custom nodes are added in ComfyUI itself. On Linux,
+install models or read their files. With them, `-e ARTHOUSE_PACKAGES=anima` has the model
+files of a package downloaded at start. Custom nodes are added in ComfyUI itself. On Linux,
 ComfyUI has to listen on an address the container reaches (`--listen`), and the
 container's user (id 1000) needs to write in the models folder.
 

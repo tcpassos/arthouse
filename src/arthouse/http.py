@@ -10,10 +10,12 @@ token comes from the environment only and is compared in constant time.
 """
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import hmac
 import json
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -129,19 +131,40 @@ def transport_security(host: str, public_url: str) -> TransportSecuritySettings 
     return TransportSecuritySettings(allowed_hosts=hosts, allowed_origins=origins)
 
 
+def _run_beside(app: Any, work: Callable[[], Coroutine[Any, Any, None]]) -> None:
+    """Have the Starlette `app` run `work` as a task of its own while it serves."""
+    inner = app.router.lifespan_context
+
+    @contextlib.asynccontextmanager
+    async def lifespan(scope: Any) -> AsyncIterator[Any]:
+        async with inner(scope) as state:
+            task = asyncio.create_task(work())
+            try:
+                yield state
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+    app.router.lifespan_context = lifespan
+
+
 def build_app(server: Any, *, host: str, token: str, images_dir: Path | None = None,
               uploads: images.Uploads | None = None, path: str = "/mcp",
-              public_url: str = "", signing_secret: str = "") -> ASGIApp:
+              public_url: str = "", signing_secret: str = "",
+              on_start: Callable[[], Coroutine[Any, Any, None]] | None = None) -> ASGIApp:
     """The MCP server's streamable HTTP app, behind the token when one is set.
 
     With `images_dir`, `/images/<file>` serves generated images to signed URLs
     (see arthouse.images; signed with `signing_secret`, else the token), and with
     `uploads` takes the pictures it is waiting for. `public_url` is the address a proxy
-    in front of a loopback bind is reached at: requests that name it are let through."""
+    in front of a loopback bind is reached at: requests that name it are let through.
+    `on_start` runs beside the server, from its start until it ends."""
     check_config(host, token)
     app: ASGIApp = server.streamable_http_app(
         streamable_http_path=path, host=host,
         transport_security=transport_security(host, public_url))
+    if on_start is not None:
+        _run_beside(app, on_start)
     if token:
         app = BearerTokenMiddleware(app, token)
     else:

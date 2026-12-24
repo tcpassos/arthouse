@@ -79,7 +79,7 @@ async def test_a_role_in_a_subfolder_is_used(demo):
                      "role": "arthouse:demo.model"})
     use([f"ANIMA\\{FINE}"])                        # as ComfyUI on Windows lists it
     assert await server.available() == ["demo"]
-    assert choices.read(data, "demo") == {"model": f"ANIMA/{FINE}"}
+    assert choices.read(data, "demo") == {"model": f"ANIMA\\{FINE}"}   # and as it takes it
 
 
 @pytest.mark.asyncio
