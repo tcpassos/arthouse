@@ -143,6 +143,7 @@ timeline:
         text: text_to_video}
   image_at: image_at
   words_before: "overall_soundscape:"
+  speech: "{who} says (S1): <d>{text}</d> Then {who} stays silent."
   carries: last_frames
   size_param: megapixels
   size_default: 0.4

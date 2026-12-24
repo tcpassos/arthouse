@@ -86,8 +86,24 @@ def _media_seconds(scene: Scene) -> dict[str, float]:
     return out
 
 
+def _voices(scene: Scene) -> dict[str, scenes.Speaker]:
+    """Who the scene's blocks have saying a line, and their voice."""
+    found = {}
+    for who in {b.speech.who for b in scene.blocks if b.speech is not None}:
+        try:
+            entry = elements_mod.load(_cfg().data_dir, who)
+        except elements_mod.ElementError:
+            continue
+        found[who] = scenes.Speaker(entry.name, elements_mod.voice_mark(entry))
+    return found
+
+
 def _plans(scene: Scene) -> list[dict[str, Any]]:
-    return scenes.plans(scene, _pkg(scene), _media_seconds(scene))
+    # A line whose audio is gone is one still to be made.
+    there = {bid: [x for x in lines if _gen(x.generation_id) is not None]
+             for bid, lines in scene.lines.items()}
+    return scenes.plans(scene.model_copy(update={"lines": there}), _pkg(scene),
+                        _media_seconds(scene), _voices(scene))
 
 
 def _check_media(scene: Scene) -> list[str]:
@@ -240,15 +256,19 @@ def _media_entry(gen: Generation) -> dict[str, Any]:
     return entry
 
 
+def _kinds(tl: Any) -> tuple[tuple[str, str | None], ...]:
+    """The kinds of block the editor tells apart, with the operation that makes each."""
+    return (("image", tl.ops.image), ("image_end", tl.ops.image_end), ("loop", tl.ops.loop),
+            ("continue", tl.ops.continue_), ("text", tl.ops.text))
+
+
 def _rates(pkg: ModelPackage, size: Any) -> dict[str, dict[str, float]]:
     """Seconds it takes to make one second of each kind of block, by pace ("" for an
     operation that has none), at the scene's size: what the editor's estimate uses."""
     tl = pkg.timeline
     assert tl is not None
     out: dict[str, dict[str, float]] = {}
-    for kind, name in (("image", tl.ops.image), ("image_end", tl.ops.image_end),
-                       ("loop", tl.ops.loop), ("continue", tl.ops.continue_),
-                       ("text", tl.ops.text)):
+    for kind, name in _kinds(tl):
         if not name or name not in pkg.workflows():
             continue
         spec = pkg.workflows()[name].params.get("motion")
@@ -293,15 +313,17 @@ def _caps(pkg: ModelPackage) -> dict[str, Any]:
             "fps": tl.fps, "end_frame": tl.end_frame, "loop": bool(tl.ops.loop),
             "continue": bool(tl.ops.continue_), "carries": tl.carries,
             "text_start": bool(tl.ops.text), "audio": tl.audio,
+            # Which kinds of block take a line of speech, when one can be made here.
+            "speech": {kind: bool(tl.speech and srv.can_say_lines() and name
+                                  and scenes.line_param(pkg.workflows()[name]))
+                       for kind, name in _kinds(tl)},
             "size_param": tl.size_param, "size_allowed": tl.size_allowed,
             "size_default": tl.size_default, "motions": scenes.runnable_motions(pkg),
             "motion_default": tl.motion_default,
             # Which kinds of block take a pace, and whether a block can end near its
             # end image rather than on it.
             "pace": {kind: bool(name and "motion" in pkg.workflows()[name].params)
-                     for kind, name in (("image", tl.ops.image), ("image_end", tl.ops.image_end),
-                                        ("loop", tl.ops.loop), ("continue", tl.ops.continue_),
-                                        ("text", tl.ops.text))},
+                     for kind, name in _kinds(tl)},
             "end_match": bool(tl.ops.image_end and "end" in pkg.workflows()[tl.ops.image_end].params)}
 
 
@@ -342,15 +364,16 @@ def _job_alive(scene_id: str) -> bool:
 def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
     """The scene as the page and the assistant see it."""
     pkg = _pkg(scene)
-    from arthouse import elements_server  # imports this module
+    from arthouse import elements_server, scene_lines  # import this module
     pl = _plans(scene)
     drawing = set(elements_server.drawing(scene.id))
+    saying = scene_lines.making(scene.id)
     everyone = elements_mod.entries(_cfg().data_dir) if for_page else []
     model_now = elements_server.scene_model(scene, everyone if for_page else None)
     blocks = []
     for n, (b, p) in enumerate(zip(scene.blocks, pl), 1):
         item: dict[str, Any] = {"n": n, **b.model_dump(exclude_defaults=False)}
-        item["plan"] = {k: v for k, v in p.items() if k not in ("sig", "end_ref")}
+        item["plan"] = {k: v for k, v in p.items() if k not in ("sig", "end_ref", "speech")}
         if b.kind == "gen":
             takes = scene.takes.get(b.id) or []
             cur = scenes.current_take(scene, b.id, p["sig"])
@@ -390,6 +413,9 @@ def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
                 # The last pictures made for its start, oldest first: the editor shows
                 # up to 4 to choose from.
                 item["pictures"] = [k.generation_id for k in b.keyframes[-PICTURES_SHOWN:]]
+            item.update(_line_view(scene, b, p, for_page=for_page))
+            if b.id in saying:
+                item["line_making"] = True
             if b.id in drawing:
                 item["drawing"] = True
             failed = elements_server.picture_error(scene.id, b.id)
@@ -399,7 +425,8 @@ def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
                 item["progress"] = _progress(scene, b.id)
         blocks.append(item)
     todo = scenes.to_render(scene, pl)
-    cost = {b.id: _typical_seconds(scene.model, pl[i]["op"], b.seconds, scene.size,
+    cost = {b.id: _typical_seconds(scene.model, pl[i]["op"],
+                                   max(b.seconds, pl[i]["min_seconds"]), scene.size,
                                    pl[i].get("pace"))
             for i, b in enumerate(scene.blocks)
             if pl[i].get("op") and pl[i]["state"] in ("none", "stale", "failed", "queued",
@@ -428,6 +455,7 @@ def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
         "generating": bool(scene.queue or scene.running), "stopping": scene.stopping,
         "joining": scene.joining,
         **({"drawing": True} if drawing else {}),
+        **({"saying": True} if saying else {}),
     }
     if scene.join_error:
         out["join_error"] = scene.join_error
@@ -480,6 +508,27 @@ def view(scene: Scene, *, for_page: bool) -> dict[str, Any]:
             out["picture_with"] = with_
         out["page_epoch"] = scene.page_epoch
     return out
+
+
+def _line_view(scene: Scene, b: scenes.Block, p: dict[str, Any], *, for_page: bool
+               ) -> dict[str, Any]:
+    """The audio of what the block says now (`line`), and why it could not be made
+    (again: the one it had stays)."""
+    from arthouse import scene_lines  # imports this module
+    speech = p.get("speech")
+    if not speech or b.speech is None:
+        return {}
+    failed = scene_lines.error(scene.id, b.id, speech["key"])
+    out: dict[str, Any] = {"line_error": failed} if failed else {}
+    line = speech["line"]
+    if line is None:
+        return out
+    told: dict[str, Any] = {"generation_id": line.generation_id, "seconds": line.seconds}
+    gen = _gen(line.generation_id) if for_page else None
+    if gen is not None and gen.images:
+        told.update(b.speech.model_dump(), needs=speech.get("needs", 0),
+                    url=srv._image_url(gen.images[0]))
+    return {**out, "line": told}
 
 
 def _to_tell(scene: Scene, out: dict[str, Any] | None = None,
@@ -560,6 +609,7 @@ def _cast_entries(scene: Scene) -> list[dict[str, Any]]:
         out.append({"id": entry.id, "name": entry.name, "kind": entry.kind,
                     "in_scene": entry.id in scene.elements,
                     "image": _cast_picture(entry, None), "looks": looks,
+                    "voice": elements_mod.voice_mark(entry) is not None,
                     "blocks": [n for n, b in enumerate(scene.blocks, 1)
                                if any(w.id == entry.id for w in b.who)]})
     return out
@@ -788,7 +838,7 @@ def take_upload(name: str, data: bytes) -> dict[str, Any]:
 
 _BLOCKS_HELP = (
     "Each block is {id, kind: 'gen', prompt (in English), seconds, start?, end?, joined?, motion?, "
-    "end_match?, seed?, start_plan?, who?, picture?} (a clip to generate: `start`/`end` are "
+    "end_match?, seed?, start_plan?, who?, picture?, speech?} (a clip to generate: `start`/`end` are "
     "generation_ids of images, never an element's portrait; `who` lists the element names in its start "
     "picture (\"Mira\", \"Mira:winter\"; a place given as {\"id\": \"Corner Cafe\", "
     "\"words\": true} goes by its words, not its picture's view: for a close-up or another "
@@ -797,7 +847,10 @@ _BLOCKS_HELP = (
     "them, in place of `start` (scene_keyframe or the editor makes it); "
     "`motion` sets this block's pace when not the scene's; `end_match` 'similar' lets it "
     "end near its end image rather than on it; `seed` keeps it from changing when made "
-    "again) or {id, kind: 'video', media, cut_in?, cut_out?, joined?} (a finished video, "
+    "again; `speech` {who, text} is one line someone in the block says, in their own voice "
+    "(\"Mira\", who has a voice in the elements; only the words, in their language, never "
+    "in `prompt` too): the clip is made around it, one speaker a block) "
+    "or {id, kind: 'video', media, cut_in?, cut_out?, joined?} (a finished video, "
     "cut in seconds). `joined` (true for a new block) joins a block to the one before in one "
     "continuous shot; false is a cut. `id` may be left out for a new block (one is "
     "given), and `kind` too: 'video' when the block has `media`, else 'gen'. A field "
@@ -1286,6 +1339,7 @@ async def scene_edit(scene_id: str, version: int | None = None,
                picks: dict[str, int] | None = None,
                quality: dict[str, bool] | None = None,
                motion: str | None = None, image_file: str | None = None,
+               again: bool = False,
                ctx: Context | None = None) -> CallToolResult:
     """For the scene editor page, not for the assistant: save what the user changed and
     act on it in one call (`render` lists the blocks to generate, again with a new seed;
@@ -1294,12 +1348,14 @@ async def scene_edit(scene_id: str, version: int | None = None,
     "picture" draws `block`'s start picture from its text and who is in it, again with a
     new seed when it has one; `motion` the scene's pace, for every block that sets none;
     action "image_file" makes `image_file`, the own file of one of its characters, the
-    file of the scene's pictures, and "" goes back to its first character's)."""
+    file of the scene's pictures, and "" goes back to its first character's; action
+    "line" makes the audio of what `block` says, `again` when it has one)."""
     srv.page_ran(ctx, srv.TIMELINE)
-    from arthouse import elements_server  # imports this module
+    from arthouse import elements_server, scene_lines  # import this module
     cfg = _cfg()
     cancel: list[Generation] = []
     picture: str | None = None
+    line: str | None = None
     if action == "tell":
         # "The video is done" goes to the chat from one editor only, once per video:
         # the one `view` names as still to tell (kept with the scene, so a restart or an
@@ -1373,6 +1429,8 @@ async def scene_edit(scene_id: str, version: int | None = None,
                 _join_start(scene)
             elif action == "picture":
                 picture = _picture_block(scene, block)
+            elif action == "line":
+                line = _line_block(scene, block, again)
             elif action == "image_file":
                 _choose_image_file(scene, image_file)
             if isinstance(quality, dict):
@@ -1395,6 +1453,8 @@ async def scene_edit(scene_id: str, version: int | None = None,
         await _after(scene, cancel)
         if picture is not None:
             elements_server.ask_picture(scene.id, picture)
+        if line is not None:
+            scene_lines.ask(scene.id, line)
         if render is not None:
             _start_job(scene.id)
         return _told(view(scene, for_page=True))
@@ -1416,6 +1476,17 @@ def _picture_block(scene: Scene, block: str | None) -> str:
     if not scenes.picture_text(b):
         raise SceneError(f"block {i + 1}: write what happens first")
     return b.id
+
+
+def _line_block(scene: Scene, block: str | None, again: bool) -> str | None:
+    """The block whose line the editor asks for, if it is still to be made (or `again`)."""
+    found = next(((b, p) for b, p in zip(scene.blocks, _plans(scene)) if b.id == block), None)
+    if found is None or found[0].speech is None:
+        raise SceneError("that block says nothing")
+    speech = found[1].get("speech")
+    if speech is None:
+        raise SceneError(found[1].get("problem") or "that block says nothing")
+    return None if speech["line"] is not None and not again else found[0].id
 
 
 def _final_source(scene: Scene, pl: list[dict[str, Any]] | None = None) -> Generation | None:
@@ -1480,6 +1551,24 @@ def _wanted(scene: Scene, ids: list[str], *, pictures: bool = False) -> list[sce
             and b.id not in scene.running and b.id not in scene.queue]
 
 
+def _unsaid(p: dict[str, Any]) -> bool:
+    """Whether a block's line is still to be made, before its clip."""
+    return bool(p.get("speech")) and p["speech"]["line"] is None
+
+
+def _cannot_say(info: dict[str, Any]) -> dict[str, Any] | None:
+    """What to answer when this ComfyUI cannot say a line in a character's voice."""
+    from arthouse import elements_server  # imports this module
+    voice = srv.packages().get(elements_server.VOICES)
+    if voice is not None and not workflow_mod.missing(voice, elements_server.VOICE_SPEAK, info):
+        return None
+    return {"status": "error",
+            "error": "a block has a line to say, and this ComfyUI cannot say it yet: it lacks "
+                     "package voice. Nothing was queued; do not tell the user it started.",
+            **({"install_package": voice.name, "next": srv._package_remedy(voice)}
+               if voice is not None else {})}
+
+
 async def _cannot_run(scene_id: str, ids: list[str]) -> dict[str, Any] | None:
     """What to answer, before anything is queued, when this ComfyUI cannot run a
     workflow the blocks to generate need (with the file `use_file` chose); None when it
@@ -1491,9 +1580,11 @@ async def _cannot_run(scene_id: str, ids: list[str]) -> dict[str, Any] | None:
         pl = {b.id: p for b, p in zip(scene.blocks, _plans(scene))}
         # A block waiting for its picture or with a problem is refused by _queue, with
         # its own reason.
-        ops = {pl[b.id]["op"] for b in _wanted(scene, ids) if pl[b.id].get("op")
-               and not pl[b.id].get("needs_keyframe") and not pl[b.id].get("problem")}
-    if not ops:
+        sound = [pl[b.id] for b in _wanted(scene, ids) if not pl[b.id].get("problem")]
+        ops = {p["op"] for p in sound if p.get("op") and not p.get("needs_keyframe")}
+        says = {p["op"] for p in sound if p.get("speech")}
+        unsaid = any(_unsaid(p) for p in sound)
+    if not ops and not unsaid:
         return None
     try:
         info = await srv._object_info()
@@ -1501,6 +1592,11 @@ async def _cannot_run(scene_id: str, ids: list[str]) -> dict[str, Any] | None:
         return None
     tl = pkg.timeline
     fallback = tl.ops.continue_fallback if tl else None
+
+    if unsaid:
+        short = _cannot_say(info)
+        if short is not None:
+            return short
 
     def lacks(op: str) -> dict[str, list[Any]]:
         try:
@@ -1512,7 +1608,7 @@ async def _cannot_run(scene_id: str, ids: list[str]) -> dict[str, Any] | None:
     short: dict[str, dict[str, list[Any]]] = {}
     for op in sorted(ops):
         missing = lacks(op)
-        if missing and tl and op == tl.ops.continue_ and fallback \
+        if missing and tl and op == tl.ops.continue_ and fallback and op not in says \
                 and fallback in pkg.workflows() and not lacks(fallback):
             continue  # the plainer continuation runs instead
         if missing:
@@ -1741,7 +1837,7 @@ def _resume_if_lost(scene: Scene) -> None:
 
 
 async def _work(scene_id: str, job: jobs.Job) -> None:
-    from arthouse import elements_server  # imports this module
+    from arthouse import elements_server, scene_lines  # import this module
     cfg = _cfg()
     unreachable = 0
     while True:
@@ -1776,6 +1872,28 @@ async def _work(scene_id: str, job: jobs.Job) -> None:
                 break
             else:
                 bid, gen, sig = scene.queue[0], None, None
+        # The lines of every block waiting first: the voice model is loaded once.
+        unsaid = _next_line(scene) if gen is None else None
+        if unsaid is not None:
+            job.step(f"line of block {unsaid}")
+            failed = None
+            try:
+                said = await scene_lines.make(
+                    scene_id, unsaid, stop=lambda: unsaid not in scenes.load(  # noqa: B023
+                        cfg.data_dir, scene_id).queue)
+                if said == "busy":  # asked by the editor right now
+                    await asyncio.sleep(1.0)
+            except Exception as exc:
+                if not isinstance(exc, scene_lines.EXPECTED):
+                    logger.exception("line of block %s of %s", unsaid, scene_id)
+                failed = str(exc) or type(exc).__name__
+            if failed:
+                with scenes.lock():
+                    scene = scenes.load(cfg.data_dir, scene_id)
+                    scene.queue = [b for b in scene.queue if b != unsaid]
+                    scene.errors[unsaid] = f"its line could not be made: {failed}"
+                    scenes.save(cfg.data_dir, scene)
+            continue
         if gen is None and _needs_picture(scene, bid):
             job.step(f"picture of block {bid}")
             try:
@@ -1837,6 +1955,18 @@ async def _work(scene_id: str, job: jobs.Job) -> None:
 UNREACHABLE_TRIES = 30
 
 
+def _next_line(scene: Scene) -> str | None:
+    """The first block waiting to be generated whose line is still to be made, or is being
+    made again: its clip waits for the new one."""
+    from arthouse import scene_lines  # imports this module
+    if all(b.speech is None for b in scene.blocks):
+        return None
+    again = scene_lines.making(scene.id)
+    pl = {b.id: p for b, p in zip(scene.blocks, _plans(scene))}
+    return next((bid for bid in scene.queue if bid in pl and (_unsaid(pl[bid]) or bid in again)
+                 and not pl[bid].get("problem")), None)
+
+
 def _needs_picture(scene: Scene, bid: str) -> bool:
     """Whether the block waits for its start picture (made before its clip)."""
     pl = _plans(scene)
@@ -1875,11 +2005,16 @@ async def _submit(scene_id: str, bid: str) -> tuple[Generation | None, str | Non
     spec = workflow_mod.inputs_of(pkg, op)
     inputs: dict[str, Any] = {}
     from arthouse import elements_server  # imports this module
-    prompt = elements_server.video_text(scene, b, p["start"], tl.words_before)
+    prompt = elements_server.spoken_text(scene, b, p["start"], tl)
     if scene.style:
         prompt = scenes.with_words(prompt, scene.style, tl.words_before)
     if "prompt" in spec:
         inputs["prompt"] = prompt
+    speech = p.get("speech")
+    if speech:
+        if speech["line"] is None:
+            raise SceneError("its line is not made yet")
+        inputs[speech["param"]] = speech["line"].generation_id
     secs = min(max(b.seconds, p["min_seconds"]), p["max_seconds"])
     for key in ("seconds", "add_seconds"):
         if key in spec:
@@ -1935,6 +2070,8 @@ async def _submit(scene_id: str, bid: str) -> tuple[Generation | None, str | Non
         if op != tl.ops.continue_ or not fallback or fallback not in pkg.workflows():
             raise
         takes = workflow_mod.inputs_of(pkg, fallback)
+        if speech and speech["param"] not in takes:
+            raise  # never made without its line
         try:
             gen = await _start_workflow(pkg, fallback, {k: v for k, v in inputs.items()
                                                         if k in takes or k == "loras"})
@@ -1958,8 +2095,10 @@ async def _submit(scene_id: str, bid: str) -> tuple[Generation | None, str | Non
     return gen, p["sig"]
 
 
-async def _start_workflow(pkg: ModelPackage, name: str, inputs: dict[str, Any]) -> Generation:
-    """What run_workflow does up to sending the workflow; a refusal raises."""
+async def _start_workflow(pkg: ModelPackage, name: str, inputs: dict[str, Any], *,
+                          operation: str | None = None) -> Generation:
+    """What run_workflow does up to sending the workflow; a refusal raises. `operation`:
+    as `workflow_mod.start` takes it."""
     cfg = _cfg()
     client = srv._client()
     info = await srv._object_info(client)
@@ -1976,7 +2115,8 @@ async def _start_workflow(pkg: ModelPackage, name: str, inputs: dict[str, Any]) 
     if lacking:
         raise _Lacking(" ".join(srv._lacking_lines(pkg, f"{pkg.name}.{name}", lacking)))
     gen = await workflow_mod.start(client, pkg, name, cfg.generations_dir,
-                                   values=values, media=media, notes=notes)
+                                   values=values, media=media, notes=notes,
+                                   operation=operation)
     await srv._look_up_run(gen)
     return gen
 

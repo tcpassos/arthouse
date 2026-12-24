@@ -17,6 +17,7 @@ the same voice, so a character sounds the same in every video.
    about 4 to 12 seconds.
 4. **Make the video** with `h3`: pass the line's generation_id as `speech`. Read
    `get_guide(package="h3")` first. Other video models here do not take a ready line.
+   In a scene with `h3`, skip steps 3 and 4: the block's `speech` {who, text} does both.
 
 You cannot hear the audio: play it, and do not say how it sounds.
 

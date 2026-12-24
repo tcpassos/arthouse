@@ -33,7 +33,7 @@ import secrets
 import threading
 import time
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 from pydantic import (
     AliasChoices,
@@ -61,6 +61,24 @@ class SceneError(ValueError):
 
 class Outdated(SceneError):
     """The change was made on an older version of the scene than the one kept."""
+
+
+#: The most characters of a block's line of speech.
+SPEECH_MAX = 300
+
+
+class Speech(BaseModel):
+    """What a character says in a block: the words, in their own language."""
+    model_config = ConfigDict(extra="forbid")
+    #: An element's id; the line is said in the voice kept there.
+    who: str = Field(pattern=r"^[A-Za-z0-9_-]{1,80}$")
+    text: str = Field(max_length=SPEECH_MAX)
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def _plain(cls, value: Any) -> Any:
+        # < and > are the prompt's own marks (<d>).
+        return " ".join(re.sub(r"[<>]", " ", value).split()) if isinstance(value, str) else value
 
 
 class Block(BaseModel):
@@ -96,6 +114,14 @@ class Block(BaseModel):
     #: `who` and the scene's style, as the editor's "Generate image" asks (no
     #: start_plan). Read as "cast" too, its name before.
     picture: Literal["elements"] | None = None
+    #: The line someone in the block (`who`) says. Its audio is made in their voice
+    #: (Scene.lines) and the clip around it.
+    speech: Speech | None = None
+
+    @field_validator("speech", mode="after")
+    @classmethod
+    def _no_words(cls, value: Speech | None) -> Speech | None:
+        return value if value is not None and re.search(r"[^\W_]", value.text) else None
 
     @field_validator("picture", mode="before")
     @classmethod
@@ -154,6 +180,21 @@ def wants_picture(block: Block) -> bool:
     return bool(block.start_plan and block.start_plan.strip()) or block.picture == "elements"
 
 
+class Line(BaseModel):
+    """The audio of a line of speech, and what it was made from (`line_key`)."""
+    model_config = ConfigDict(extra="forbid")
+    generation_id: str
+    key: str
+    seconds: float
+
+
+class Speaker(NamedTuple):
+    """Who may say a line: their name, and what their voice is (elements.voice_mark;
+    None when they have none)."""
+    name: str
+    voice: str | None
+
+
 class Take(BaseModel):
     model_config = ConfigDict(extra="forbid")
     #: The generation the workflow made, and the block's own clip cut from it.
@@ -209,6 +250,9 @@ class Scene(BaseModel):
     #: Every take of a block, oldest first, and the one chosen (an index), by block id.
     takes: dict[str, list[Take]] = Field(default_factory=dict)
     picks: dict[str, int] = Field(default_factory=dict)
+    #: The audios of a block's lines, oldest first, by block id. The one in use is the
+    #: newest made from what the block says now (`current_line`).
+    lines: dict[str, list[Line]] = Field(default_factory=dict)
     #: Blocks waiting to be generated, in order, and the one being generated with the
     #: generation it is (kept so a restart can collect it).
     queue: list[str] = Field(default_factory=list)
@@ -354,7 +398,7 @@ def normalize(blocks: list[Block], tl: Timeline) -> list[str]:
                 said.append(f"block {i + 1} ends at its own image, so the seam to block "
                             f"{i + 2} was cut")
         else:
-            b.start = b.end = b.start_plan = b.picture = None
+            b.start = b.end = b.start_plan = b.picture = b.speech = None
             b.keyframes = []
             b.who = []
             b.seed = b.motion = None
@@ -373,15 +417,66 @@ def _sig(*parts: Any) -> str:
     return hashlib.sha256(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
-def plans(scene: Scene, pkg: ModelPackage, media_seconds: dict[str, float] | None = None
-          ) -> list[dict[str, Any]]:
+#: How many of a block's lines are kept, one per text and voice.
+LINES_KEPT = 3
+
+
+def line_key(speech: Speech, voice: str) -> str:
+    """What a line's audio is made from."""
+    return _sig("line", speech.who, voice, speech.text)
+
+
+def current_line(scene: Scene, block_id: str, key: str) -> Line | None:
+    """The newest audio made from what the block says now."""
+    return next((x for x in reversed(scene.lines.get(block_id) or []) if x.key == key), None)
+
+
+def keep_line(scene: Scene, block_id: str, line: Line) -> None:
+    """Put a new audio in use for the block. Of the ones it had, the last few made from
+    something else stay: going back to an earlier text finds its audio, and its clip."""
+    others = [x for x in scene.lines.get(block_id) or [] if x.key != line.key]
+    scene.lines[block_id] = [*others[-(LINES_KEPT - 1):], line]
+
+
+def line_param(op_spec: Any) -> tuple[str, Any] | None:
+    """The input an operation takes a line of speech in: (name, its spec)."""
+    return next(((name, spec) for name, spec in (op_spec.params if op_spec else {}).items()
+                 if spec.type == "audio" and spec.quoted_in), None)
+
+
+def _speech_plan(scene: Scene, b: Block, op_spec: Any, tl: Timeline,
+                 voices: dict[str, Speaker]) -> tuple[dict[str, Any] | None, str | None]:
+    """The line of a block that has one: what its audio is made from (`key`) and the one
+    in use (`line`), or why it cannot be said."""
+    assert b.speech is not None
+    speaker = voices.get(b.speech.who)
+    if not tl.speech:
+        return None, "this model takes no line of speech"
+    if line_param(op_spec) is None:
+        return None, "this kind of block takes no line of speech"
+    if speaker is None:
+        return None, "who says its line is no longer in the elements"
+    if speaker.voice is None:
+        return None, f"{speaker.name} has no voice yet: give them one in the elements"
+    if all(w.id != b.speech.who for w in b.who):
+        return None, f"{speaker.name} says its line and is not in the block (`who`)"
+    if "<d>" in b.prompt:
+        return None, "its text has a line in <d> and it has a `speech` too: keep one"
+    key = line_key(b.speech, speaker.voice)
+    return {"key": key, "line": current_line(scene, b.id, key)}, None
+
+
+def plans(scene: Scene, pkg: ModelPackage, media_seconds: dict[str, float] | None = None,
+          voices: dict[str, Speaker] | None = None) -> list[dict[str, Any]]:
     """For each block: how it is made, its limits, its signature and its state.
 
     A plan has `op` (the workflow name within the package, None for a video block),
     `start` ("image", "continue", "text"), `end` ("own", "next_image", "next_video",
     "free"), `min_seconds`, `max_seconds`, `seconds` (what it lasts in the scene),
     `trim_before` (frames the block before loses where this one blends over it), `sig`,
-    `state` and `warnings`. A block that cannot be made has `problem`."""
+    `state` and `warnings`. A block that cannot be made has `problem`. One with a line of
+    speech has `speech`: the `param` it goes in, its `key` and its audio (`line`, None while
+    it is still to be made). `voices`: who may say one, by element id."""
     tl = pkg.timeline
     if tl is None:
         raise SceneError(f"{pkg.name} makes no scenes")
@@ -457,8 +552,23 @@ def plans(scene: Scene, pkg: ModelPackage, media_seconds: dict[str, float] | Non
         hi = float(seconds_spec.max) if seconds_spec and seconds_spec.max is not None else tl.max_seconds
         if op in tl.op_max_seconds:
             hi = min(hi, tl.op_max_seconds[op])
+        speech = None
+        if b.speech is not None and op_spec is not None:
+            speech, wrong = _speech_plan(scene, b, op_spec, tl, voices or {})
+            problem = problem or wrong
+            if speech is not None:
+                name, spec = line_param(op_spec)  # type: ignore[misc]
+                speech["param"] = name
+                if speech["line"] is not None and spec.within is not None:
+                    # The clip holds the whole line.
+                    needs = speech["needs"] = spec.within.needs(speech["line"].seconds)
+                    if needs > hi:
+                        problem = problem or (
+                            f"its line lasts {speech['line'].seconds:g} s, and one clip holds "
+                            f"up to {hi:g} s: split it in two blocks")
+                    lo = min(max(lo, float(needs)), hi)
         secs = min(max(b.seconds, lo), hi)
-        if secs != b.seconds:
+        if secs != b.seconds and not (speech and speech["line"] and b.seconds < lo):
             warnings.append(f"{op} takes {lo:g} to {hi:g} seconds; it will make {secs:g}")
         # A clip of n seconds has n*fps+1 frames; a continuation shows those less
         # the ones it blends over the clip before.
@@ -474,6 +584,11 @@ def plans(scene: Scene, pkg: ModelPackage, media_seconds: dict[str, float] | Non
             # scene from before they existed stay current. The seed is not signed: a
             # take is matched to it by the seed it was made with (current_take).
             sig = _sig(sig, signed)
+        if b.speech is not None:
+            # Signed only by a block that says something, as above.
+            line = speech["line"] if speech else None
+            sig = _sig(sig, "speech", speech["key"] if speech else b.speech.model_dump(),
+                       line.generation_id if line else None)
         pace_spec = op_spec.params.get("motion") if op_spec is not None else None
         pace = (str(params.get("motion") or pace_spec.default)
                 if pace_spec is not None and (params.get("motion") or pace_spec.default)
@@ -484,6 +599,7 @@ def plans(scene: Scene, pkg: ModelPackage, media_seconds: dict[str, float] | Non
                     "trim_before": trim_before, "sig": sig, "warnings": warnings,
                     **({"needs_keyframe": True} if pending else {}),
                     **({"needs_text": True} if pending and not picture_text(b) else {}),
+                    **({"speech": speech} if speech else {}),
                     **({"problem": problem} if problem else {})})
     for i, b in enumerate(blocks):
         out[i]["state"] = state(scene, b, out[i])

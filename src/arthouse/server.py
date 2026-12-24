@@ -155,7 +155,8 @@ NEEDS_READY = {"plan_scene": "scenes", "scene_update": "scenes",
 #: How long what is ready counts as known before the tool list looks again, in seconds.
 READY_TTL = 300.0
 
-#: What is ready ("scenes", "finishing", "speech"); None while not known, when every tool shows.
+#: What is ready ("scenes", "finishing", "speech", "voice": a line can be said in a
+#: character's voice); None while not known, when every tool shows.
 _ready: frozenset[str] | None = None
 _ready_at = 0.0
 #: Counts `forget_ready` calls: a look that began before one does not count as fresh.
@@ -182,7 +183,15 @@ def _ready_from(states: dict[str, dict[str, list[Any]]]) -> frozenset[str]:
             spec.quoted_in or spec.voice_sample for spec in workflow_mod.inputs_of(pkg, w).values())])
            for name, pkg in packages().items()):
         found.add("speech")
+    if ready("voice", ("speak",)):
+        found.add("voice")
     return frozenset(found)
+
+
+def can_say_lines() -> bool:
+    """Whether a line can be said in a character's voice here, as last looked (True while
+    not known)."""
+    return _ready is None or "voice" in _ready
 
 
 def hidden_tools() -> set[str]:
@@ -1810,7 +1819,8 @@ def _profiled(pkg: ModelPackage) -> ModelPackage:
 #: portraits, tries, voices and lines of the Elements page): kept
 #: so workflows can take them, never offered as the user's recent media.
 INTERNAL_OPERATIONS = frozenset({"clip", "frame", "cast_ref", "cast_portrait", "cast_try",
-                                 "cast_voice_ref", "cast_voice", "cast_line"})
+                                 "cast_voice_ref", "cast_voice", "cast_line",
+                                 "scene_line"})
 
 
 def _recent_media(kind: str) -> list[str]:
