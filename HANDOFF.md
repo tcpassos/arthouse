@@ -1,6 +1,6 @@
 # arthouse — passagem de bastão
 
-Estado em 24 de dezembro de 2026 (versão 0.24.0). Este arquivo resume o projeto, o que foi feito, o que
+Estado em 24 de dezembro de 2026 (versão 0.25.0). Este arquivo resume o projeto, o que foi feito, o que
 falta e o que é preciso para continuar em outra máquina ou em outra sessão.
 
 ## 1. O que é
@@ -43,10 +43,10 @@ a fonte das regras de pose e de roupa.
 
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
-| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.24.0`; o motor |
+| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.25.0`; o motor |
 | mcp-danbooru (até a 0.1.0, mcp-danbooru-characters) | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru | `main`, fixado pela tag `v0.3.0`; `master` congelada na 0.1.0 para as imagens até a 0.18.1; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
-| comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge (privado) | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.24.0`) |
+| comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge (privado) | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.25.0`) |
 | comfyui-docker | `C:\dev\comfyui-docker` | github.com/tcpassos/comfyui-docker | `master`; a imagem base do ComfyUI na nuvem. Até a 0.24.0, a pasta `chat/` tinha as imagens do chat |
 | arthouse-chat | `C:\dev\arthouse-chat` | github.com/tcpassos/arthouse-chat (público, MIT) | `main`; a imagem do chat no pod (`comfyui-cloud-chat`, sobre uma versão fixa da base) e, em `lite/`, só o chat para o PC (`arthouse-chat`). O site lê `presets/` direto da `main` |
 | comfyforge-plugin | — | github.com/tcpassos/comfyforge-plugin (público) | plugin de agente que sobe um pod com os pacotes escolhidos de `models/index.json`; `DEFAULT_REF` em `catalog.mjs` |
@@ -62,7 +62,7 @@ mudaram) e o template do chat no Runpod.
 ### Estrutura do arthouse
 
 ```
-.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.24.0)
+.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.25.0)
 .mcp.json                                      registra o arthouse, o mcp-danbooru, o civitai e o huggingface
 skills/generate-image/SKILL.md                 ciclo: pedido, ficha da cena, prompt, render, correção
 skills/generate-video/SKILL.md                 vídeo: qual caminho, o primeiro get_guide, arquivos que faltam
@@ -73,6 +73,8 @@ skills/civitai/, skills/huggingface/           busca de LoRAs e modelos pelos se
 models/anima/                                  model.yaml, guide.md, generate.json, comfyforge.json
 models/krea2/                                  o mesmo, mais comfyforge.turbo_nvfp4.json (a outra variante)
 models/wan22/, models/ltx25/, models/video/    pacotes só de workflows (`operations:`), rodados por `run_workflow`
+models/h3/, models/h3_ref/                     vídeo com som do MiniMax H3; o h3_ref parte das imagens dos elementos
+models/voice/                                  extra de vídeo: cria uma voz e fala linhas com ela
 models/angles/                                 extra de imagem (outro ângulo do lugar), também por `run_workflow`
 models/index.json                              catálogo dos pacotes, gerado por `python -m arthouse.catalog`
 src/arthouse/                                     server.py, http.py, settings.py, modelpkg.py, catalog.py,
@@ -176,12 +178,12 @@ As imagens geradas pelo plugin instalado ficam em
   de teste do chat (`3ctbupfv6hspgc`) já não existem.
 - **Templates públicos do Runpod**: `9q2fj7ovm4` ("ComfyUI One-Click Deploy", imagem
   `tcpassos/comfyui-cloud:cu130`, volume de 50 GB) e `ga9y5isj3z` ("ComfyUI One-Click
-  Deploy with Chat", imagem `tcpassos/comfyui-cloud-chat:0.24.0`, portas 8080 e 8188,
-  `ARTHOUSE_REF=v0.24.0`, `CONFIG_URL` no config do Anima da mesma tag, sem
+  Deploy with Chat", imagem `tcpassos/comfyui-cloud-chat:0.25.0`, portas 8080 e 8188,
+  `ARTHOUSE_REF=v0.25.0`, `CONFIG_URL` no config do Anima da mesma tag, sem
   `ARTHOUSE_MODEL`, disco do contêiner de 40 GB e volume de 60 GB). O volume fica em
   60 GB por decisão do Tiago de 13/12; o texto do template avisa que vídeo (`wan22` ou `ltx25`,
   cerca de 40 GB cada) pede um pod com 110 GB, e os dois juntos cerca de 150 GB.
-  Regravado para a 0.24.0 no lançamento (item 84, imagem do chat 0.24.0), sem as variáveis
+  Regravado para a 0.25.0 no lançamento (item 85, imagem do chat 0.25.0), sem as variáveis
   `LLM_*` e `MMPROJ_*`: o LLM vem do bloco `chat` do config, ou do padrão da imagem
   (Qwen4-35B-A3B de 3 bits, `LLM_PARALLEL` 2, `LLM_CTX` 98304). Também sem
   `COMFYUI_TOKEN` nem senha no env. O texto do template está em
@@ -1432,6 +1434,18 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     é uma pasta de arquivos (#143; nenhum pacote usa ainda). mcp-danbooru 0.3.0, com
     `browse_tags`. **Testada antes do lançamento** num pod com A40, com os arquivos novos
     por cima da imagem 0.23.0: o que foi visto e o que não foi está na issue #48 do
+    comfyui-docker.
+
+85. **Versão 0.25.0** (12/2026). Vozes: o pacote `voice` cria uma voz e fala linhas com ela, cada
+    personagem guarda a sua (feita ou gravada), e no H3 a boca segue a fala, também nos
+    blocos das cenas (#146, #148, #151, #156). `h3_ref` faz clipes a partir das imagens dos
+    elementos, sem imagem inicial (#157). `edit_pose` abre um boneco 3D para escolher a pose
+    (#149). Direção de arte por assunto, ainda desligada (`ARTHOUSE_DIRECTION`, #153, #154).
+    `ARTHOUSE_PACKAGES` baixa ao iniciar os pacotes escolhidos, também com um arquivo de
+    modelo da própria pessoa (#155). Checagem de compatibilidade com o ComfyUI (#150). O
+    chat saiu do comfyui-docker para o arthouse-chat, com um Compose único para o computador
+    da pessoa e um zip por versão, e o arthouse passa a ter imagem própria no Docker Hub,
+    `tcpassos/arthouse`. O que foi testado e o que falta está nas issues #49 e #51 do
     comfyui-docker.
 
 ## 6. O que falta

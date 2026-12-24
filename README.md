@@ -79,10 +79,11 @@ the player and the comparison from [mcp-media](https://github.com/tcpassos/mcp-m
 
 ## Status
 
-Version 0.24.0, still young. Images (Anima, Krea 2), video (Wan 2.2, LTX 2.5 and
-MiniMax H3 with sound), video finishing and views of a place (`angles`) render against a real ComfyUI on
-Runpod pods, and a local LLM in the chat image has driven them from plain requests,
-including installing a missing model package from the chat. Scenes of several clips
+Version 0.25.0, still young. Images (Anima, Krea 2), video (Wan 2.2, LTX 2.5 and
+MiniMax H3 with sound), video finishing, character voices and views of a place (`angles`)
+render against a real ComfyUI on Runpod pods; all but video finishing also ran on a
+computer with an 8 GB card. On the pods, a local LLM in the chat image has driven images
+and video from plain requests, including installing a missing model package from the chat. Scenes of several clips
 keep characters and places by their picture, and their sound through the montage. With
 more than one image or video model installed, the chat chooses between them by rules
 the server gives it. Each guide was corrected from those renders, but only a limited set
@@ -164,8 +165,9 @@ and can start from the packages in `models/index.json`. The
 up such a pod and hand its address to arthouse. The chat image with `CHAT=off` is also
 ComfyUI and arthouse ready on a pod, without the chat: your own MCP client reaches its
 `/mcp` with a token (see [Serving over HTTP](#serving-over-http)). For the same chat on
-your own computer, [`tcpassos/arthouse-chat`](https://github.com/tcpassos/arthouse-chat/tree/main/lite)
-is a light image that talks to such a pod and to an LLM you choose.
+your own computer, [arthouse-chat](https://github.com/tcpassos/arthouse-chat/tree/main/lite)
+has a Docker Compose with the chat, for an LLM you choose. It can also run arthouse, for your
+own ComfyUI, or use the arthouse of such a pod.
 
 ## Supported models
 
@@ -423,17 +425,18 @@ A client on another machine has no `skills/` folder to read, so each skill is al
 resource with the same text, `skill://<name>/SKILL.md` (for example
 `skill://generate-image/SKILL.md`).
 
-The repository's `Dockerfile` builds an image that serves over HTTP, for a ComfyUI that
-runs outside the container. On the same computer:
+From 0.25.0 on, each release is also a Docker image, `tcpassos/arthouse:<version>` (built from the
+repository's `Dockerfile`), that serves over HTTP, for a ComfyUI that runs outside the
+container. The [arthouse-chat Compose](https://github.com/tcpassos/arthouse-chat/tree/main/lite)
+runs it together with a chat. On its own, on the same computer:
 
 ```bash
-docker build -t arthouse .
 docker run -d --name arthouse -p 127.0.0.1:8765:8765 -v arthouse-data:/data \
   --add-host host.docker.internal:host-gateway \
   -e ARTHOUSE_HTTP_TOKEN -e ARTHOUSE_PUBLIC_URL=http://localhost:8765 \
   -e ARTHOUSE_COMFYUI_URL=http://host.docker.internal:8188 \
   -v /path/to/ComfyUI/models:/comfyui/models -e ARTHOUSE_COMFYUI_MODELS_DIR=/comfyui/models \
-  arthouse
+  tcpassos/arthouse:0.25.0
 ```
 
 The last volume and variable are optional: without them arthouse renders, and does not
