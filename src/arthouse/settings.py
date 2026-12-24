@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -134,6 +135,9 @@ class PluginSettings:
     #: Global volume). Unset, the data directory.
     shared_state_dir: Path | None = None
 
+    #: The experimental art direction to turn on, by name (see arthouse.direction).
+    direction: frozenset[str] = frozenset()
+
     @property
     def model_state_dir(self) -> Path:
         return self.shared_state_dir or self.data_dir
@@ -171,4 +175,5 @@ def load_settings() -> PluginSettings:
         comfyui_config=_optional_path("ARTHOUSE_COMFYUI_CONFIG"),
         shared_state_dir=_optional_path("ARTHOUSE_MODEL_STATE_DIR"),
         openwebui_url=os.environ.get("ARTHOUSE_OPENWEBUI_URL", "").strip().rstrip("/"),
+        direction=frozenset(re.findall(r"[^\s,]+", os.environ.get("ARTHOUSE_DIRECTION", ""))),
     )

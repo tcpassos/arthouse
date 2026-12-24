@@ -20,6 +20,8 @@ def _only_package(request, monkeypatch, tmp_path_factory):
     monkeypatch.setattr(server, "_settings", None)
     monkeypatch.setattr(server, "_packages", None)
     monkeypatch.setattr(server, "_last_available", None)
+    # A direction under trial in this shell is not part of what ships.
+    monkeypatch.delenv("ARTHOUSE_DIRECTION", raising=False)
     # Nor from what an earlier test found ready: every tool shows until a test asks.
     # The tool list looks at what is ready in the background only in a module that sets
     # `CHECKS_READY = True`: elsewhere it would ask whatever ComfyUI answers by default.

@@ -67,6 +67,7 @@ mudaram) e o template do chat no Runpod.
 skills/generate-image/SKILL.md                 ciclo: pedido, ficha da cena, prompt, render, correção
 skills/generate-video/SKILL.md                 vídeo: qual caminho, o primeiro get_guide, arquivos que faltam
 src/arthouse/guides/video/                      vídeo clipe por clipe e cenas; o get_guide o dá com cada pacote de vídeo
+src/arthouse/guides/image/references/           direção de arte por assunto (direction.py), igual para todo modelo de imagem; experimental fica desligada (ARTHOUSE_DIRECTION)
 skills/setup-environment/                      SKILL.md, local.md, troubleshooting.md
 skills/civitai/, skills/huggingface/           busca de LoRAs e modelos pelos servidores MCP dos sites
 models/anima/                                  model.yaml, guide.md, generate.json, comfyforge.json
