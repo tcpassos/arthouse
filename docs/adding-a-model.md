@@ -59,6 +59,8 @@ chat's two LLMs about half the time.
 - For a package that makes video, `src/arthouse/guides/video` is a guide of the same shape
   that every such package shares. When both have a part of one name, the chat gets the
   shared one first, then the package's, which holds where they differ.
+- What suits a mood or a story (light, framing) is not the model's: it is art direction, which
+  every image model gets. See [adding-art-direction.md](adding-art-direction.md).
 
 A link to no file, and a file nothing names, stop the package from loading.
 

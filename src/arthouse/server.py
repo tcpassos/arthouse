@@ -45,6 +45,7 @@ from arthouse import (
     canvas,
     choices,
     connection,
+    direction,
     guide_parts,
     i18n,
     images,
@@ -1032,13 +1033,24 @@ async def get_guide(package: str | None = None, topic: str | None = None) -> str
                   "the rest in plain language."]
     if package is None:
         lines += await _video_lines()
-    lines += ["", "---", "", guide_parts.shown(pkg.guide.text, pkg.name), ""]
+    lines += ["", "---", "", guide_parts.shown(pkg.guide.text, pkg.name),
+              *direction.lines(_directions(), pkg.name), ""]
     return "\n".join(lines)
 
 
+def _directions() -> dict[str, direction.Direction]:
+    """The art direction that is on here (see arthouse.direction)."""
+    return direction.turned_on(settings().direction)
+
+
 def _shared_guide(pkg: ModelPackage) -> guide_parts.Guide:
-    """What every package that makes video shares; nothing for an image model or an extra."""
-    return _making_video() if pkg.workflows() and not pkg.works_on else guide_parts.Guide()
+    """What the packages of one kind share: for one that makes images, the art
+    direction that is on; for one that makes video, how to make a video; nothing for an extra."""
+    shared = _making_video() if pkg.workflows() and not pkg.works_on else guide_parts.Guide()
+    if gen_mod.OPERATION in pkg.operations:
+        on = {name: it.part() for name, it in _directions().items()}
+        shared = guide_parts.Guide(shared.text, {**shared.parts, **on})
+    return shared
 
 
 def _part_texts(pkg: ModelPackage, topic: str) -> list[str]:
