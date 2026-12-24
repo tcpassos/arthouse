@@ -1,0 +1,10 @@
+# Only what the server needs to run.
+*
+!LICENSE
+!README.md
+!pyproject.toml
+!uv.lock
+!models
+!skills
+!src
+**/__pycache__

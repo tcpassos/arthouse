@@ -257,3 +257,134 @@ def test_a_file_in_an_older_folder_name_is_found_for_its_lookup(tmp_path, monkey
         (models / "unet" / "old.safetensors").resolve()
     assert server._model_file(models, "diffusion_models", "../loras") is None
     assert server._model_file(models, "diffusion_models", "none.safetensors") is None
+
+
+# --- a ComfyUI on Windows, seen from a container, and a configured folder ----------------
+
+NIJI = "ANIMA\\Styles\\niji.safetensors"
+
+
+def _put(models: Path, *parts: str) -> Path:
+    path = models.joinpath(*parts)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"x")
+    return path
+
+
+def _configured(monkeypatch, tmp_path, models: Path, transport, url="http://comfy.example:8188"):
+    real = comfy_paths.reads
+    monkeypatch.setattr(comfy_paths, "reads",
+                        lambda url, models, **kw: real(url, models, transport=transport))
+    monkeypatch.setenv("ARTHOUSE_COMFYUI_MODELS_DIR", str(models))
+    monkeypatch.setenv("ARTHOUSE_COMFYUI_URL", url)
+    monkeypatch.setenv("ARTHOUSE_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(server, "_settings", None)
+
+
+def test_a_file_listed_with_backslashes_is_found(tmp_path, monkeypatch):
+    models, transport, _ = _comfyui(tmp_path, listed={"loras": [NIJI]})
+    path = _put(models, "loras", "ANIMA", "Styles", "niji.safetensors")
+    assert comfy_paths.under(models / "loras", NIJI) == path
+    _configured(monkeypatch, tmp_path, models, transport)
+    assert server._model_file(models, "loras", NIJI) == path.resolve()
+    assert server._has_model_file(models, "loras", NIJI)
+    assert server._holds(models / "loras", NIJI, path.resolve())
+    assert server._model_file(models, "loras", "..\\unet") is None
+    _put(models, "unet", "secret.safetensors")
+    assert server._model_file(models, "loras", "..\\unet\\secret.safetensors") is None
+    # And it proves that the disk is shared.
+    assert comfy_paths.discover("http://127.0.0.1:8188", transport=transport) is not None
+
+
+def test_a_configured_folder_that_comfyui_reads_is_used(tmp_path, monkeypatch):
+    models, transport, asked = _comfyui(tmp_path, listed={"diffusion_models": ["old.safetensors"]},
+                                        paths={})
+    _put(models, "unet", "old.safetensors")  # the older name of the folder counts
+    _configured(monkeypatch, tmp_path, models, transport)
+    server._check_configured_folder()
+    assert server._shares_disk() and server._install_unavailable() is None
+    assert server._models_dir() == models == server._models_dir_known()
+    before = len(asked)
+    server._check_configured_folder()
+    assert before and len(asked) == before  # remembered
+
+
+def test_a_render_never_asks_about_the_configured_folder(tmp_path, monkeypatch):
+    models, transport, asked = _comfyui(tmp_path, listed={"loras": ["a.safetensors"]})
+    _configured(monkeypatch, tmp_path, models, transport)
+    assert server._shares_disk() and server._models_dir() == models and not asked
+
+
+@pytest.mark.asyncio
+async def test_a_configured_folder_of_another_comfyui_is_not_used(tmp_path, monkeypatch):
+    models, transport, _ = _comfyui(tmp_path, listed={"loras": [NIJI], "vae": ["a.safetensors"]},
+                                    paths={"loras": ["/somewhere/else/loras"]})
+    _put(models, "loras", "other.safetensors")
+    _configured(monkeypatch, tmp_path, models, transport)
+    answer = json.loads(await server.install_package("video"))
+    assert answer["status"] == "not_applicable"
+    assert "none of the files" in answer["reason"] and str(models) in answer["reason"]
+    assert not server._shares_disk() and server._models_dir() is None
+    assert server._models_dir_known() is None
+    report: dict = {}
+    server._report_models_dir(report)
+    assert list(report) == ["comfyui_models_dir_problem"]
+    # Corrected: it counts the next time it is asked, without a wait.
+    _put(models, "vae", "a.safetensors")
+    await server._ask_comfyui_folders()
+    assert server._shares_disk()
+    server._report_models_dir(report)
+    assert sorted(report) == ["comfyui_models_dir", "comfyui_models_dir_source"]
+
+
+@pytest.mark.asyncio
+async def test_after_connect_the_configured_folder_is_not_blamed(tmp_path, monkeypatch):
+    models, transport, asked = _comfyui(tmp_path, listed={"loras": ["on-the-pod.safetensors"]})
+    _configured(monkeypatch, tmp_path, models, transport)
+    monkeypatch.setattr(server, "comfyui_url", lambda: ("https://pod.example", "connect"))
+    await server._ask_comfyui_folders()
+    assert not asked and not server._shares_disk()
+    assert "arthouse is connected to https://pod.example" in server._install_unavailable()
+    report: dict = {}
+    server._report_models_dir(report)
+    assert report == {}
+
+
+def test_an_empty_folder_that_comfyui_names_is_its_own(tmp_path):
+    # Its only file is in another folder it also reads (extra_model_paths.yaml).
+    models, transport, _ = _comfyui(tmp_path, listed={"vae": ["elsewhere.safetensors"]})
+    assert comfy_paths.reads("http://127.0.0.1:8188", models, transport=transport) is True
+
+
+def test_the_same_path_on_another_machine_proves_nothing(tmp_path):
+    # Two containers that both mount their models at the same path.
+    models, transport, _ = _comfyui(tmp_path, listed={"vae": ["elsewhere.safetensors"]})
+    assert comfy_paths.reads("http://comfyui:8188", models, transport=transport) is False
+
+
+def test_a_file_far_down_the_list_proves_the_folder(tmp_path):
+    many = [f"a{n:03}.safetensors" for n in range(80)] + [NIJI]
+    models, transport, _ = _comfyui(tmp_path, listed={"loras": many}, paths={})
+    assert comfy_paths.reads("http://c.example", models, transport=transport) is False
+    _put(models, "loras", "ANIMA", "Styles", "niji.safetensors")
+    assert comfy_paths.reads("http://c.example", models, transport=transport) is True
+
+
+def test_a_configured_folder_is_trusted_when_comfyui_does_not_say(tmp_path, monkeypatch):
+    models, transport, _ = _comfyui(tmp_path, paths={})  # it lists no file yet
+    _configured(monkeypatch, tmp_path, models, transport)
+    server._check_configured_folder()
+    assert server._shares_disk() and server._install_unavailable() is None
+
+
+def test_a_comfyui_that_stops_answering_does_not_change_what_it_said(tmp_path):
+    models, transport, _ = _comfyui(tmp_path, listed={"loras": ["a.safetensors"]}, paths={})
+    url = "http://c.example"
+
+    def down(request):
+        raise httpx.ConnectError("not up yet")
+    off = httpx.MockTransport(down)
+    assert comfy_paths.reads(url, models, transport=off) is None
+    assert comfy_paths.reads(url, models, transport=transport) is False
+    assert comfy_paths.reads(url, models, transport=off) is False
+    assert comfy_paths.last_said(url, models) is False

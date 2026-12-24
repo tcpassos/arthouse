@@ -20,6 +20,7 @@ from pathlib import Path
 import httpx
 
 from arthouse import state
+from arthouse.comfy_paths import under
 
 FILE_NAME = "sources.json"
 BY_HASH = "https://civitai.com/api/v1/model-versions/by-hash/"
@@ -49,7 +50,7 @@ def _entry(data_dir: Path, folder: str, name: str, models_dir: Path | None) -> d
     if models_dir is not None:
         try:
             where = entry.get("path")
-            stat = (Path(where) if isinstance(where, str) else models_dir / folder / name).stat()
+            stat = (Path(where) if isinstance(where, str) else under(models_dir / folder, name)).stat()
         except OSError:
             return entry
         if stat.st_size != entry.get("size") or entry.get("mtime", stat.st_mtime_ns) != stat.st_mtime_ns:
@@ -125,7 +126,7 @@ def identify(data_dir: Path, models_dir: Path, folder: str, name: str, *,
     try:
         if path is None:
             root = (models_dir / folder).resolve()
-            path = (root / name).resolve()
+            path = under(root, name).resolve()
             if not path.is_relative_to(root):
                 return None
         if not path.is_file():
