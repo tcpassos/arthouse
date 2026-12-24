@@ -87,6 +87,10 @@ def _main(pkg: ModelPackage) -> list[dict]:
                         for ext, loader in entry.loaders.items() if loader.node},
             "max_mb": entry.max_mb,
             "replaces": model_files if entry.single else own,
+            # The words of a file's name that say which form of the model it is, for a
+            # model whose two forms are apart in two packages.
+            **({"forms": entry.forms.model_dump(include={"own", "other", "both"})}
+               if entry.forms else {}),
         })
     return main
 

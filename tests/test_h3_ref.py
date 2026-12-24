@@ -436,3 +436,13 @@ def test_a_hybrid_is_of_both_forms():
 def test_references_take_only_a_known_kind():
     with pytest.raises(ValueError):
         modelpkg.References.model_validate({**_refs().model_dump(), "keep": {"style": "x"}})
+
+
+def test_the_catalog_says_the_words_of_each_form():
+    """comfyforge tells by them which of the two packages a workflow's file is for."""
+    from arthouse import catalog
+    mains = {p["name"]: p["main"][0] for p in catalog.build_index(MODELS)["packages"] if p.get("main")}
+    assert mains["h3"]["forms"] == {"own": ["fl2va", "fl2v"], "other": ["ref2va", "ref2v"],
+                                    "both": ["hybrid"]}
+    assert mains["h3_ref"]["forms"]["own"] == mains["h3"]["forms"]["other"]
+    assert "forms" not in mains["anima"]
