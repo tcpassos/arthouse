@@ -9,8 +9,10 @@ voice each time.
    generation_id in `speech`, and the length (`seconds`, or `add_seconds`) at least half a
    second longer than the line.
 3. In the prompt, the person says the very words of the line, once, inside `<d>`. One
-   person speaks: `The girl looks up and says in Brazilian Portuguese (S1): <d>[Portuguese]
-   Você chegou bem na hora.</d> Then she stays silent.` No voice description is needed.
+   person speaks: `The girl looks up and speaks. The girl (S1) says in Brazilian Portuguese:
+   <d>[Portuguese] Você chegou bem na hora.</d> Then she closes her lips and stays silent.`
+   Keep "speaks": without it, after a clip with no speech, the mouth seldom moves. No voice
+   description is needed.
 
 The line starts as the clip does. It is the only sound of the clip: no rain, no steps, no
 music. Tell the person, and write `overall_soundscape: A very quiet scene with almost
