@@ -31,7 +31,7 @@ from arthouse import elements as elements_mod
 from arthouse import modelpkg, recipes, scene_server, scenes, voices
 from arthouse import server as srv
 from arthouse.elements import ElementError, Entry
-from arthouse.modelpkg import ModelPackage
+from arthouse.modelpkg import ModelPackage, References
 from arthouse.render import control as control_mod
 from arthouse.render import generate as gen_mod
 from arthouse.render import library
@@ -449,7 +449,8 @@ def _previews(data_dir: Path, pairs: list[tuple[Entry, str | None]]) -> list[Any
 
 _ELEMENTS_DOC = """Keep the user's characters, places, things and styles (the elements), to use in
 any picture or scene by name (elements_studio opens the page where the user edits them by
-hand): a `render` prompt, a prompt of scene_keyframe or a block's start_plan writes @Name
+hand): a `render` prompt, a video workflow that follows their pictures, a prompt of
+scene_keyframe or a block's start_plan writes @Name
 (@[Name With Spaces]), or @Name:variant. Keeping one is offered, never done unasked.
 
 Args:
@@ -928,8 +929,14 @@ def _cast_next(entry: Entry, variant: str | None) -> str:
              f"For a scene: plan_scene with elements [\"{entry.name}\"] (and no `start`: the "
              "first picture is made from the elements, never from this portrait); in a "
              f"block's start_plan, write {mention}. ")
+    follows = next((f"{pkg.name}.{name}" for pkg in srv.packages().values()
+                    for name, op in pkg.workflows().items() if op.references is not None
+                    and entry.kind in op.references.keep), None)
+    clip = (f"For one clip with no start image: write {mention} in the prompt of `{follows}`, "
+            "when get_guide lists it as ready. "
+            if follows and own_anchor(entry, variant) is not None else "")
     return (f"For a picture with {entry.name}: write {mention} in the render prompt. "
-            f"{scene}Its words, image and LoRAs go in by themselves.")
+            f"{clip}{scene}Its words, image and LoRAs go in by themselves.")
 
 
 # --- keyframes ---------------------------------------------------------------------------
@@ -1415,6 +1422,116 @@ async def for_render(prompt: str, *, package: str | None, size: str | None,
                      elements=[elements_mod.mention(e, v) for e, v in wanted],
                      negative=used.negative,
                      brought=brought(wanted, base.name))
+
+
+#: The order the elements take a workflow's pictures in, when it has room for only some.
+_FOLLOW_ORDER = {"character": 0, "place": 1, "object": 2}
+
+
+def _reference_problems(text: str, wanted: list[tuple[Entry, str | None]],
+                        everyone: list[Entry], refs: References, fields: list[str]) -> list[str]:
+    """What is wrong with a prompt for a workflow that follows the elements' pictures, all of
+    it before anything runs: such a clip takes minutes, and one with someone missing is lost.
+    `text` is without its speech."""
+    # A handle or a name on a sign (in quotes) is the text's own.
+    text = re.sub(r'"[^"\n]*"', '""', text)
+    wrong = elements_mod.resolve(text, everyone)[1]
+    bare = elements_mod.without_mentions(text)
+    wrong += [f"{e.name} is written without @: write {elements_mod.mention(e)} every time, or "
+              "another word if it is not the element" for e in everyone if written(bare, e.name)]
+    ids = [e.id for e, _ in wanted]
+    wrong += [f"{e.name} is named with two looks: a clip takes one look of each"
+              for e in {e.id: e for e, _ in wanted if ids.count(e.id) > 1}.values()]
+    wrong += [f"{elements_mod.mention(e, v)} has no picture of its own, and the main one of "
+              f"{e.name} shows another look: make its picture and give it with elements update "
+              f"(variant \"{v}\"), or write {elements_mod.mention(e)}"
+              for e, v in wanted if v is not None and e.kind in refs.keep
+              and not e.variants[v].pictures and own_anchor(e, v) is not None]
+    wrong += [f"the prompt has `{one}`: arthouse writes who is in each picture, and the clip is "
+              "one shot. Write each element as its @Name, in the form of the guide"
+              for one in refs.reserved if one.casefold() in text.casefold()]
+    wrong += [f"the prompt lacks `{mark}`" for mark in
+              dict.fromkeys([*(t.mark for t in refs.text), *refs.needs]) if mark not in text]
+    at = [text.find(f"{field}:") for field in fields]
+    if at != sorted(at):
+        wrong.append("the fields go in this order: " + ", ".join(f"`{f}:`" for f in fields))
+    return wrong
+
+
+def for_references(prompt: str, refs: References, fields: list[str]) -> workflow_mod.Followed:
+    """A prompt that names elements (@Name) as a workflow that follows their pictures reads
+    it: each one with a picture becomes a numbered subject, up to `refs.max`, people first,
+    then places, then objects; the others go by their words, and a note says which. The
+    server writes who is in which picture (`refs.text`). What is said inside <d>...</d> keeps
+    the names. `fields` are the package's `prompt_fields`. ElementError when the prompt
+    cannot go as it is (`_reference_problems`) or no picture can be followed."""
+    cfg = _cfg()
+    everyone = elements_mod.entries(cfg.data_dir)
+    spoken = iter([elements_mod.said(s) for s in _SPOKEN.findall(prompt)])
+    text = _SPOKEN.sub("<d></d>", prompt)
+    # A field written as a Markdown title or in bold is the field.
+    text = re.sub(rf"(?m)^[ \t#*]*({'|'.join(map(re.escape, fields))}):\**", r"\1:", text)
+    wanted, _ = elements_mod.resolve(text, everyone, strict=False)
+    if wrong := _reference_problems(text, wanted, everyone, refs, fields):
+        raise ElementError("; ".join(wrong))
+    able = [(e, v, own_anchor(e, v)) for e, v in wanted if e.kind in refs.keep]
+    able = sorted(((e, v, pic) for e, v, pic in able if pic is not None),
+                  key=lambda one: _FOLLOW_ORDER[one[0].kind])
+    if not able:
+        have = [elements_mod.mention(e) for e in everyone
+                if e.kind in refs.keep and own_anchor(e, None) is not None]
+        raise ElementError(
+            "this workflow makes the clip from the pictures of the elements its prompt names, "
+            "and this prompt names none with a picture. "
+            + (f"With one: {', '.join(have[:8])}. " if have else "No element has one yet. ")
+            + "Name one as @Name, or use a workflow that starts from an image or the prompt")
+    shown = able[:refs.max]
+    pictures = []
+    for e, v, pic in shown:
+        path = elements_mod.picture_path(cfg.data_dir, e, pic)
+        if not path.is_file():
+            raise ElementError(f"the picture of {e.name} cannot be read: give it again with "
+                               "elements update")
+        pictures.append((path, {"name": elements_mod.mention(e, v), "id": e.id,
+                                "file": pic.file, "from_generation": pic.from_generation}))
+    subject = {e.id: refs.name.replace("{n}", str(n)) for n, (e, _, _) in enumerate(shown, 1)}
+
+    def look(e: Entry, v: str | None) -> str:
+        about = elements_mod.describe(e, v).rstrip(".")
+        if not about:
+            return _STAND_IN_LABEL[e.kind]
+        a_noun = re.match(r"(an?|the)\s", e.traits or about, re.IGNORECASE)
+        return about if a_noun else refs.listed.get(e.kind, "{look}").replace("{look}", about)
+
+    def lines(of: Callable[[Entry], str]) -> str:
+        return "\n".join(of(e).replace("{n}", str(n)).replace("{look}", look(e, v))
+                         for n, (e, v, _) in enumerate(shown, 1))
+
+    rest = [(e, v) for e, v in wanted if e.id not in subject]
+    names = elements_mod.named(wanted)
+    words = [f"{e.name if e.kind in names else _STAND_IN_LABEL[e.kind]}: {about}"
+             for e, v in rest if (about := elements_mod.describe(e, v).rstrip("."))]
+    text = elements_mod.plain_text(text, wanted, subject).strip()
+    if words:
+        text = scenes.with_words(text, ". ".join(words) + ".", refs.words_before)
+    for one in refs.text:
+        put = (one.put.replace("{define}", lines(lambda _e: refs.define))
+               .replace("{keep}", lines(lambda e: refs.keep[e.kind])))
+        at = text.index(one.mark)
+        if one.after is None:
+            text = text[:at] + put + text[at:]
+        else:
+            text = text[:at + len(one.mark)] + put + text[at + len(one.mark):].lstrip()
+    notes = ["by their pictures: " + ", ".join(about["name"] for _, about in pictures)]
+    if rest:
+        late = {e.id for e, _, _ in able[refs.max:]}
+        notes.append("by their words: " + ", ".join(
+            f"{elements_mod.mention(e, v)} ("
+            + (f"only {refs.max} pictures fit" if e.id in late else
+               "a style" if e.kind == "style" else "no picture") + ")" for e, v in rest))
+    return workflow_mod.Followed(
+        prompt=_SPOKEN.sub(lambda _m: next(spoken), text), pictures=pictures, notes=notes,
+        elements=[elements_mod.mention(e, v) for e, v in wanted])
 
 
 def _without(entry: Entry, names: list[str]) -> Entry:

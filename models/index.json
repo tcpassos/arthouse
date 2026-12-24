@@ -11,6 +11,9 @@
         "angle",
         "angle_part"
       ],
+      "makes": [
+        "image"
+      ],
       "library": [],
       "controls": [],
       "vocabulary": null,
@@ -87,6 +90,9 @@
         "instruct",
         "redraw",
         "upscale"
+      ],
+      "makes": [
+        "image"
       ],
       "library": [
         "lora",
@@ -250,6 +256,9 @@
         "loop",
         "text_to_video"
       ],
+      "makes": [
+        "video"
+      ],
       "library": [
         "lora",
         "model"
@@ -341,6 +350,99 @@
       ]
     },
     {
+      "name": "h3_ref",
+      "title": "MiniMax H3 from references",
+      "description": "Video with stereo sound (speech, music, effects) made from the pictures of up to 3 characters, places and objects of the elements, with no start image, 5 to 10 seconds a call. Its licence excludes the EU, the UK, South Korea and the US.",
+      "status": "tested",
+      "operations": [
+        "elements_to_video"
+      ],
+      "makes": [
+        "video"
+      ],
+      "library": [
+        "model"
+      ],
+      "controls": [],
+      "vocabulary": null,
+      "requirements": {
+        "min_vram_gb": 8,
+        "ran_on": [
+          {
+            "vram_gb": 8,
+            "ram_gb": 32
+          }
+        ],
+        "full_vram_gb": 24,
+        "container_disk_gb": 20,
+        "volume_gb": 60
+      },
+      "config": {
+        "schemaVersion": 1,
+        "nodes": [],
+        "models": [
+          {
+            "category": "diffusion_models",
+            "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/4b53a35191437de05370da548e59aeabe2a5a09a/diffusion_models/minimax_h3_ref2va_pruned_w6a8.safetensors",
+            "sha256": "ece96bbbce76670ec782de84acc888fd9d9b210bd2ab97c1957b39896734f9f1"
+          },
+          {
+            "category": "text_encoders",
+            "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/4b53a35191437de05370da548e59aeabe2a5a09a/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+            "sha256": "35a88d51044231fe332301d7a62aa81e3f2cba62febeb446e2c1e3e0ef76f2c6"
+          },
+          {
+            "category": "vae",
+            "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/4b53a35191437de05370da548e59aeabe2a5a09a/vae/minimax_h3_video_vae_int8_convrot.safetensors",
+            "sha256": "52a2c8c73583c86e4f41cdcce3a6ad0ea562987bc0bf3d60a0cef5f5c8e60c0e"
+          },
+          {
+            "category": "vae",
+            "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/4b53a35191437de05370da548e59aeabe2a5a09a/vae/minimax_h3_audio_vae_fp32.safetensors",
+            "sha256": "8e505d95dd1561d47abd43d4238fd40d9bb1ae9e147ed0a4cba778d76ae4db48"
+          },
+          {
+            "category": "loras",
+            "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/4b53a35191437de05370da548e59aeabe2a5a09a/loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
+            "sha256": "2339acdf19bfe123f46b971ea35d367a84adb85de43627e1eceafa5a5b2b111e"
+          }
+        ],
+        "workflows": []
+      },
+      "base_models": {
+        "civitai": [
+          "MiniMax H3"
+        ],
+        "huggingface": [
+          "MiniMaxAI/MiniMax-H3",
+          "Comfy-Org/MiniMax-H3"
+        ]
+      },
+      "main": [
+        {
+          "kind": "model",
+          "param": "model",
+          "pair": null,
+          "single": false,
+          "folder": "diffusion_models",
+          "subfolders": true,
+          "extensions": [
+            ".safetensors"
+          ],
+          "loaders": {},
+          "max_mb": 70000,
+          "replaces": [
+            "diffusion_models/minimax_h3_ref2va_pruned_w6a8.safetensors"
+          ]
+        }
+      ],
+      "identity": [
+        [
+          "diffusion_models/minimax_h3_ref2va_pruned_w6a8.safetensors"
+        ]
+      ]
+    },
+    {
       "name": "krea2",
       "title": "Krea 2",
       "description": "Photos, illustrations and designs from a plain description, with text in the image and style LoRAs.",
@@ -353,6 +455,9 @@
         "instruct",
         "redraw",
         "upscale"
+      ],
+      "makes": [
+        "image"
       ],
       "library": [
         "lora",
@@ -712,6 +817,9 @@
         "loop",
         "text_to_video"
       ],
+      "makes": [
+        "video"
+      ],
       "library": [
         "lora",
         "model"
@@ -824,6 +932,9 @@
         "upscale",
         "upscale_anime"
       ],
+      "makes": [
+        "video"
+      ],
       "library": [],
       "controls": [],
       "vocabulary": null,
@@ -883,6 +994,9 @@
       "operations": [
         "design",
         "speak"
+      ],
+      "makes": [
+        "audio"
       ],
       "library": [],
       "controls": [],
@@ -969,6 +1083,9 @@
         "first_last",
         "image_to_video",
         "loop"
+      ],
+      "makes": [
+        "video"
       ],
       "library": [
         "checkpoint",

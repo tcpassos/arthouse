@@ -279,6 +279,86 @@ class Output(BaseModel):
         return self
 
 
+class ReferenceLoader(BaseModel):
+    """The node that loads one picture, and its input that takes the file's name."""
+    model_config = ConfigDict(extra="forbid")
+    class_type: str
+    input: str
+    output: int = Field(ge=0, default=0)
+
+
+class ReferenceInput(BaseModel):
+    """The node that reads the pictures, and the name of its input for each one: `{i}` is
+    the picture's place, from 0."""
+    model_config = ConfigDict(extra="forbid")
+    class_type: str
+    input: str
+
+    @field_validator("input")
+    @classmethod
+    def _counts(cls, value: str) -> str:
+        if value.count("{i}") != 1:
+            raise ValueError("input holds {i} once, for the picture's place")
+        return value
+
+
+class ReferenceText(BaseModel):
+    """Words arthouse puts in the prompt, beside a mark the caller writes: before it, or
+    right after it (in place of the space there). `{define}` and `{keep}` are the lines of
+    every picture (see `References`)."""
+    model_config = ConfigDict(extra="forbid")
+    before: str | None = Field(default=None, min_length=1)
+    after: str | None = Field(default=None, min_length=1)
+    put: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _one_place(self) -> ReferenceText:
+        if (self.before is None) == (self.after is None):
+            raise ValueError("a text goes `before` or `after` one mark")
+        return self
+
+    @property
+    def mark(self) -> str:
+        return self.before or self.after or ""
+
+
+class References(BaseModel):
+    """For a workflow that makes a clip from the pictures of the elements its prompt names
+    (@Name). The workflow file holds no picture: for each one of a run, a `loader` node is
+    added and linked to `into`. In the prompt sent, a mention becomes `name`, and `text`
+    says who is in which picture. In `name`, `define` and `keep`, `{n}` is the picture's
+    number, from 1."""
+    model_config = ConfigDict(extra="forbid")
+    loader: ReferenceLoader
+    into: ReferenceInput
+    #: The most pictures one run takes, one for each element.
+    max: int = Field(ge=1)
+    name: str
+    #: One line for each picture. `{look}` is the element in words.
+    define: str
+    #: What is kept of the picture, by the element's kind. A kind that is not here never
+    #: goes in by its picture.
+    keep: dict[Literal["character", "place", "object"], str] = Field(min_length=1)
+    text: list[ReferenceText] = Field(min_length=1)
+    #: Marks the prompt must have, beside `prompt_fields` and the ones of `text`.
+    needs: list[Annotated[str, Field(min_length=1)]] = Field(default_factory=list)
+    #: What the caller must not write (any case): what arthouse puts in itself, and what
+    #: the form does not cover.
+    reserved: list[Annotated[str, Field(min_length=1)]] = Field(default_factory=list)
+    #: How a kind is defined when its words are a list ("amber eyes, silver hair") and not
+    #: a noun with its article ("a woman with..."), so that the line reads as a sentence.
+    listed: dict[Literal["character", "place", "object"], str] = Field(default_factory=dict)
+    #: Where the words of an element without a picture go in: before this field.
+    words_before: str | None = Field(default=None, min_length=1)
+
+    @field_validator("name", "define")
+    @classmethod
+    def _numbered(cls, value: str) -> str:
+        if "{n}" not in value:
+            raise ValueError("it holds {n}, the picture's number")
+        return value
+
+
 class Operation(BaseModel):
     """One workflow and the slots that drive it. `generate` is the image workflow the
     image tools are built on. Any other is run by name through `run_workflow` and says
@@ -301,6 +381,8 @@ class Operation(BaseModel):
     #: match the main workflow's where they do the same thing, so the package's params
     #: land in it; a param whose nodes it lacks does not apply to it.
     single: str | None = None
+    #: For a workflow that follows the pictures of the elements its prompt names.
+    references: References | None = None
 
 
 class Upscaler(BaseModel):
@@ -479,18 +561,28 @@ class Forms(BaseModel):
     model_config = ConfigDict(extra="forbid")
     own: list[str] = Field(min_length=1)
     other: list[str] = Field(min_length=1)
+    #: The words of a file that is both forms at once (a "hybrid"), and the package that
+    #: runs the other one.
+    both: list[str] = Field(default_factory=list)
+    both_in: str | None = None
     #: Why the other form does not work here, in one sentence.
     help: str
 
-    def other_in(self, name: str) -> str | None:
-        """The word that says a file is only of the other form, or None."""
-        low = name.lower()
+    @staticmethod
+    def _said(words: list[str], text: str) -> str | None:
+        low = text.lower().replace("_", " ")
+        return next((w for w in words
+                     if re.search(rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", low)), None)
 
-        def said(words: list[str]) -> str | None:
-            return next((w for w in words
-                         if re.search(rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", low.replace("_", " "))),
-                        None)
-        return None if said(self.own) else said(self.other)
+    def both_forms(self, name: str, page: str = "") -> bool:
+        """Whether a file's name, or its page's title, says it is both forms at once."""
+        return self._said(self.both, f"{name} {page}") is not None
+
+    def other_in(self, name: str, page: str = "") -> str | None:
+        """The word that says a file is only of the other form, or None."""
+        if self._said(self.own, name) or self.both_forms(name, page):
+            return None
+        return self._said(self.other, name)
 
 
 class LibraryEntry(BaseModel):
@@ -1213,6 +1305,8 @@ def _validate_operation(pkg: ModelPackage, op_name: str, op: Operation, graph: d
             raise PackageError(f"{where}: 'sizes' needs the slots 'width' and 'height'")
         if op.output.transcript is not None and op.output.transcript not in op.params:
             raise PackageError(f"{where}: output 'transcript' names no param of this workflow")
+        if op.references is not None:
+            _check_references(where, op, op.references, graph)
         for name in op.params:
             if name in RESERVED_INPUTS:
                 raise PackageError(f"{where}: '{name}' is an input of run_workflow itself; "
@@ -1254,6 +1348,15 @@ def _validate_operation(pkg: ModelPackage, op_name: str, op: Operation, graph: d
                     _applies(graph, name, param.slot)
     except slots.SlotError as exc:
         raise PackageError(f"{where}: {exc}") from None
+
+
+def _check_references(where: str, op: Operation, refs: References, graph: dict) -> None:
+    if "positive" not in op.slots or op.single:
+        raise PackageError(f"{where}: 'references' is for a workflow that takes a `prompt` and "
+                           "has no 'single' form")
+    if len(slots.find_nodes(graph, refs.into.class_type)) != 1:
+        raise PackageError(f"{where}: 'references' needs one node of type "
+                           f"{refs.into.class_type} in the workflow")
 
 
 def _validate_package_params(pkg: ModelPackage) -> None:

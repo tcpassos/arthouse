@@ -16,7 +16,8 @@ import math
 import re
 import secrets
 import time
-from collections.abc import Awaitable, Callable, Collection
+from collections.abc import Awaitable, Callable, Collection, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -527,10 +528,11 @@ def _preset_problems(pkg: ModelPackage, name: str, specs: dict[str, ParamSpec],
 
 def build(pkg: ModelPackage, name: str, values: dict[str, Any],
           files: dict[str, str], *, transcripts: dict[str, str] | None = None,
-          whole: bool = False) -> dict:
+          pictures: Sequence[str] = (), whole: bool = False) -> dict:
     """A ready-to-submit copy of the workflow, with every checked value in its slot.
     `files` holds, for each image, video or audio input, the name ComfyUI knows the file
-    by; `transcripts`, the words an audio says. `whole` keeps the nodes that wait for an
+    by; `transcripts`, the words an audio says; `pictures`, the names of the elements'
+    pictures a workflow with `references` follows, in order. `whole` keeps the nodes that wait for an
     input this call does not give."""
     op = pkg.workflows()[name]
     specs = inputs_of(pkg, name)
@@ -568,6 +570,8 @@ def build(pkg: ModelPackage, name: str, values: dict[str, Any],
                 _bypass(graph, [node for node, _ in where], spec.bypass.input)
         for key, text in (transcripts or {}).items():
             slots.apply(graph, targets(graph, key, specs[key].transcript_slot), text)
+        if pictures:
+            _add_pictures(graph, op, pictures)
         if any(spec.wires for spec in specs.values()):
             for key, spec in specs.items():
                 if spec.wires and key in files:
@@ -580,10 +584,41 @@ def build(pkg: ModelPackage, name: str, values: dict[str, Any],
     return graph
 
 
+def _add_pictures(graph: dict, op: Operation, pictures: Sequence[str]) -> None:
+    """Add one loader node for each picture, linked to the node that follows them."""
+    refs = op.references
+    if refs is None or len(pictures) > refs.max:
+        raise slots.SlotError(f"this workflow follows up to {refs.max if refs else 0} pictures")
+    [reader] = slots.find_nodes(graph, refs.into.class_type)
+    for i, name in enumerate(pictures):
+        new_id = library.fresh_id(graph)
+        graph[new_id] = {"class_type": refs.loader.class_type,
+                         "_meta": {"title": f"reference {i + 1}"},
+                         "inputs": {refs.loader.input: name}}
+        graph[reader]["inputs"][refs.into.input.replace("{i}", str(i))] = [
+            new_id, refs.loader.output]
+
+
+@dataclass(frozen=True)
+class Followed:
+    """What a workflow with `references` is sent for the elements its prompt names (see
+    `elements_server.for_references`)."""
+    #: The prompt as the model reads it.
+    prompt: str
+    #: The elements named, as mentioned.
+    elements: list[str]
+    #: Each picture followed, in order: its file on the disk, and what is kept of it
+    #: (`Generation.references`).
+    pictures: list[tuple[Path, dict[str, Any]]]
+    notes: list[str]
+
+
 async def start(client: ComfyClient, pkg: ModelPackage, name: str, generations_dir: Path, *,
                 values: dict[str, Any], media: dict[str, Generation],
-                notes: list[str], operation: str | None = None) -> Generation:
+                notes: list[str], operation: str | None = None,
+                followed: Followed | None = None) -> Generation:
     """Upload the files the inputs name, submit the workflow and persist it as "running".
+    `followed` is what the elements bring to a workflow that follows their pictures.
     `operation` labels it, when arthouse makes it for itself (the workflow's name else)."""
     values = dict(values)
     op = pkg.workflows()[name]
@@ -596,8 +631,11 @@ async def start(client: ComfyClient, pkg: ModelPackage, name: str, generations_d
         files[key] = await client.upload_image(
             f"{source.id}{suffix}", path.read_bytes(),
             content_type={**VIDEO_TYPES, **AUDIO_TYPES}.get(suffix, "image/png"))
+    pictures = [await client.upload_image(f"{path.parent.name}-{path.name}", path.read_bytes())
+                for path, _ in (followed.pictures if followed else [])]
     specs = inputs_of(pkg, name)
-    graph = build(pkg, name, values, files, transcripts={
+    sent = {**values, "prompt": followed.prompt} if followed else values
+    graph = build(pkg, name, sent, files, pictures=pictures, transcripts={
         key: source.transcript for key, source in media.items()
         if specs[key].transcript_slot is not None and source.transcript})
     ui_workflow = pkg.ui_workflows.get(name)
@@ -613,6 +651,9 @@ async def start(client: ComfyClient, pkg: ModelPackage, name: str, generations_d
         params={key: value for key, value in values.items()
                 if key not in ("prompt", "negative_prompt", "seed", "size")},
         run=runinfo.read_run(graph), comfyui_url=client.base_url, notes=notes,
+        prompt_sent=followed.prompt if followed else None,
+        elements=followed.elements if followed else None,
+        references=[about for _, about in followed.pictures] if followed else None,
         transcript=values.get(op.output.transcript) if op.output else None)
     save_generation(generations_dir, gen)
     return gen

@@ -338,6 +338,20 @@ it follows best before naming one.
   is given (`{"10.latent_image": "79.0"}`: that input then reads output 0 of node 79).
   Keep the nodes that serve it in the workflow file: they are not sent in a call without
   it. `models/h3` does this for `speech`.
+- `references`, on a workflow: it makes the clip from the pictures of the elements its
+  prompt names (`@Name`), with no start image. The workflow file holds no picture: for
+  each one, arthouse adds a `loader` node linked to the `{i}` input of `into` (from 0), up
+  to `max`, people first, then places, then objects. In the prompt a mention becomes
+  `name` (`{n}` counts from 1), and `text` puts the lines of `define` and `keep` before or
+  after the marks the chat writes; `keep` has a line for each kind of element, and a kind
+  left out goes by its words. `needs` lists marks the prompt must have, `reserved`
+  what the chat must not write, `listed` the words around a description that is a list of
+  traits, `words_before` the
+  field the words of an element without a picture go before. `models/h3_ref` is the
+  example.
+- `forms`, on a library kind whose files come in two forms that only the name tells apart:
+  the words of the package's `own` form, of the `other`, and of files that are `both`, with
+  the package that runs the other form (`both_in`).
 - `suggestions`: starter prompts for a chat's empty screen.
 - `gated`: the Hugging Face repositories (`owner/name`) of the package's files that
   ask each account to accept their terms. Without that the files never download;

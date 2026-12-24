@@ -41,7 +41,7 @@ generate-image skill says when):
 
 1. Search `search_models` with the character's name and type LoRA, filtered to the
    active **image** model's base model. Do not look for a character LoRA for a video
-   model: a video takes the character from its first image.
+   model: a video takes the character from its first image or the elements' pictures.
 2. Show at most 3 results, as in step 2 above but with one example image each. Prefer
    one whose examples show the character alone and clearly.
 3. When none fits the base model, say so, and ask for a picture of the character

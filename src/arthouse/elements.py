@@ -613,10 +613,11 @@ def named(found: list[tuple[Entry, str | None]]) -> set[str]:
     return {k for k in kinds if kinds.count(k) > 1}
 
 
-def plain_text(text: str, found: list[tuple[Entry, str | None]]) -> str:
+def plain_text(text: str, found: list[tuple[Entry, str | None]],
+               instead: dict[str, str] | None = None) -> str:
     """The text as the model reads it: each mention replaced by the entry's name when
     the names are needed to tell entries apart (`named`), else by "the character", "the
-    place"..."""
+    place"... `instead` gives, by entry id, the words for the ones that go in another way."""
     names = named(found)
 
     def name_of(m: re.Match) -> str:
@@ -631,8 +632,14 @@ def plain_text(text: str, found: list[tuple[Entry, str | None]]) -> str:
         variant = m.group(3)
         if variant and fold(variant).replace(" ", "-").rstrip("-") not in entry.variants:
             tail += ":" + variant  # "@Mira:10pm": the colon was the text's own
-        return (entry.name if entry.kind in names else _STAND_IN[entry.kind]) + tail
+        own = (instead or {}).get(entry.id)
+        return (own or (entry.name if entry.kind in names else _STAND_IN[entry.kind])) + tail
     return _MENTION.sub(name_of, text or "")
+
+
+def without_mentions(text: str) -> str:
+    """The text with each mention taken out."""
+    return _MENTION.sub(" ", text or "")
 
 
 def said(text: str) -> str:

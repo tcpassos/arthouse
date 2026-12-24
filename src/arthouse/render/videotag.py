@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from arthouse.render import pnginfo
-from arthouse.render.generate import Generation, replace_file
+from arthouse.render.generate import Generation, read_prompt, replace_file
 
 #: What `text` is written into.
 SUFFIXES = (".mp4", ".webm")
@@ -98,12 +98,12 @@ def own(gen: Generation) -> Made | None:
     """What `gen`'s own run made its video with. None for a run that read no prompt: it
     worked on a video another run made (an upscale, added frames), and its model is not
     the one the video was made with."""
-    if not gen.run or not (gen.prompt or "").strip():
+    if not gen.run or not read_prompt(gen):
         return None
     samplers = gen.run.get("samplers") or []
     sampler = next((s for s in samplers if s.get("steps") and s.get("sampler_name")), {})
     seed = next((s["seed"] for s in samplers if "seed" in s), gen.seed)
-    return {"prompts": [gen.prompt.strip()],
+    return {"prompts": [read_prompt(gen)],
             "negative_prompt": (gen.negative_prompt or "").strip() or None,
             "sampler": {key: sampler[key] for key in ("steps", "sampler_name", "scheduler", "cfg")
                         if key in sampler},

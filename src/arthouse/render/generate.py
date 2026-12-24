@@ -95,6 +95,12 @@ class Generation(BaseModel):
     control: dict[str, Any] | list[dict[str, Any]] | None = None
     #: The elements a `render` put in from its prompt's @Name mentions (as mentioned).
     elements: list[str] | None = None
+    #: The prompt as the model read it, when arthouse wrote part of it (the names and the
+    #: pictures of the elements): `prompt` then stays as the caller wrote it, to send again.
+    prompt_sent: str | None = None
+    #: The elements' pictures a workflow followed, in order: [{name, id, file,
+    #: from_generation}].
+    references: list[dict[str, Any]] | None = None
     #: The LoRAs each of those elements has for this model: [{name, kind, loras}], so that
     #: a recipe taken from the image leaves a character's with the character.
     brought: list[dict[str, Any]] | None = None
@@ -135,6 +141,11 @@ def kind_of_file(name: str) -> str:
 def kind_of(gen: Generation) -> str:
     """"image", "video" or "audio": what the file of a finished generation is."""
     return kind_of_file(gen.images[0]) if gen.images else "image"
+
+
+def read_prompt(gen: Generation) -> str:
+    """The prompt the model read: what was sent, where it is not the caller's."""
+    return (gen.prompt if gen.prompt_sent is None else gen.prompt_sent).strip()
 
 
 def random_seed() -> int:

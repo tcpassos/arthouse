@@ -1227,6 +1227,7 @@ async def _video_lines() -> list[str]:
     makers: list[str] = []
     extras: list[str] = []
     scene_makers = 0  # ready packages that make clips in scenes
+    followers: list[str] = []  # the workflows that follow the elements' pictures
     for name, pkg in packages().items():
         ready = [w for w in pkg.workflows() if states is None or not states[f"{name}.{w}"]]
         if not ready:
@@ -1247,6 +1248,9 @@ async def _video_lines() -> list[str]:
                 if pkg.choose.weak_at:
                     line += f" Weak at: {pkg.choose.weak_at}."
             scene_makers += 1
+        if (found := _follows_elements(pkg, ready)) is not None:
+            line += " " + _reference_facts(pkg, found)
+            followers.append(f"{name}.{found}")
         others = [w for w in pkg.workflows() if w not in ready
                   and states is not None and _lacks_package_files(pkg, states[f"{name}.{w}"])]
         if others and _install_unavailable() is None and not _installing(pkg):
@@ -1268,6 +1272,7 @@ async def _video_lines() -> list[str]:
     lines: list[str] = []
     if makers:
         lines += ["", "## Video", "These make video, with `run_workflow`:", *makers, *unanswered,
+                  *([_reference_choice(followers, len(makers) > len(followers))] if followers else []),
                   *(VIDEO_CHOICE if scene_makers > 1 else [])]
     if extras:
         lines += ["", "## Extras",
@@ -1304,6 +1309,41 @@ VIDEO_CHOICE = [
     ("Say which you used. A scene keeps the model it was planned with (`model` of "
      "plan_scene). Times are for a 48 GB card."),
 ]
+
+
+def _follows_elements(pkg: ModelPackage, ready: list[str]) -> str | None:
+    """The package's workflow that makes a clip from the elements' pictures, if it is ready."""
+    return next((name for name, op in pkg.workflows().items()
+                 if op.references is not None and name in ready), None)
+
+
+def _reference_facts(pkg: ModelPackage, name: str) -> str:
+    op = pkg.workflows()[name]
+    longest = op.params["seconds"].max if "seconds" in op.params else None
+    return (f"It has no start image: it follows the pictures of up to {op.references.max} "
+            "elements named in the prompt (@Name)."
+            + (f" Up to {_number(longest)} s a call, one clip and no scenes." if longest else ""))
+
+
+def _reference_choice(workflows: list[str], others: bool) -> str:
+    """When the chat makes a clip from the elements' pictures: before any other choice.
+    `others`: another package that makes clips is ready."""
+    return ("\nFirst: one clip with someone, somewhere or something of the elements that has a "
+            "picture, and no image given to start from: "
+            + " or ".join(f"`{one}`" for one in workflows)
+            + ", with no start image. An image given or meant, a first picture the person "
+            "wants to approve, a scene of several clips, another model named by the person: "
+            + ("one of the others." if others else "it cannot, and no other is ready here."))
+
+
+def _continued_by(pkg: ModelPackage, gen: Generation) -> str | None:
+    """The workflow of another package that continues a clip of a package that has none for
+    it: one of the same base model that takes videos at the clip's frame rate."""
+    bases = {*pkg.base_models.civitai, *pkg.base_models.huggingface}
+    return next((f"{other.name}.{other.timeline.ops.continue_}" for other in packages().values()
+                 if other.timeline is not None and other.timeline.ops.continue_
+                 and gen.fps in (None, other.timeline.fps)
+                 and bases & {*other.base_models.civitai, *other.base_models.huggingface}), None)
 
 
 def _video_facts(pkg: ModelPackage, ready: list[str]) -> str:
@@ -1965,7 +2005,11 @@ def _draft_offer(gen: Generation) -> str | None:
                     + " or ".join({"sharper": "larger"}.get(k, k) for k in raises)
                     + " (improve_video, which keeps the motion)")
     tl = pkg.timeline
-    if tl is None or gen.workflow != tl.ops.loop:
+    if pkg.workflows()[gen.workflow].references is not None:
+        if (other := _continued_by(pkg, gen)) is not None:
+            ways.append(f"continuing it with `{other}` (if that package is installed), which "
+                        "sees its last frames and not the elements' pictures")
+    elif tl is None or gen.workflow != tl.ops.loop:
         ways.append("continuing it")
     return (f"Made as a draft ({made}). Once the person has seen it, offer them, briefly and "
             f"once: {'; or '.join(ways)}. To make it again, send the same call with "
@@ -2289,11 +2333,22 @@ async def run_workflow(workflow: str | None = None,
                             + f'. Read `get_guide(package="{pkg.name}")` again, write the '
                             "whole prompt as it says, and send this call again. Nothing was "
                             "run."])
+        followed = None
+        refs = pkg.workflows()[name].references
+        if refs is not None:
+            from arthouse import elements_server  # imports this module
+            try:
+                followed = elements_server.for_references(values["prompt"], refs,
+                                                          pkg.prompt_fields)
+            except elements_server.ElementError as exc:
+                return _refuse([f"{exc}. Nothing was run."])
+            notes += followed.notes
         if preferred:
             notes.append("the server's draft choice: " + ", ".join(
                 f"{k} {v}" for k, v in preferred.items()))
         gen = await workflow_mod.start(client, pkg, name, cfg.generations_dir,
-                                       values=values, media=media, notes=notes)
+                                       values=values, media=media, notes=notes,
+                                       followed=followed)
         await _look_up_run(gen)
         gen = await _finish_workflow_noting(
             client, gen, cfg.generations_dir, cfg.images_dir,
@@ -3373,10 +3428,30 @@ def _suggested(name: str, page: dict | None, specs: dict[str, Any]
         "speed_lora is 0, if not, 1.")
 
 
-def _other_form(entry: Any, name: str) -> str | None:
-    """Why a file is of the form of the model this package does not run, by its name."""
-    word = entry.forms.other_in(name) if entry.forms is not None else None
+def _other_form(entry: Any, name: str, page: dict[str, Any] | None = None) -> str | None:
+    """Why a file is of the form of the model this package does not run, by its name. A
+    file whose name or page says it is both forms at once is not."""
+    word = entry.forms.other_in(name, _page_title(page)) if entry.forms is not None else None
     return f"its name says `{word}`. {entry.forms.help}" if word else None
+
+
+def _page_title(page: dict[str, Any] | None) -> str:
+    """The title of a file's version. Not the model's, which may list every form it has."""
+    return str((page or {}).get("version") or "")
+
+
+def _also_runs_in(kind: str, entry: Any, name: str, page: dict[str, Any] | None) -> str | None:
+    """For a file that is both forms of the model at once: the other package, where the
+    same file is chosen apart."""
+    forms = entry.forms
+    if forms is None or forms.both_in not in packages() \
+            or not forms.both_forms(name, _page_title(page)):
+        return None
+    if choices.read(settings().model_state_dir, forms.both_in).get(entry.param) == name:
+        return None
+    return (f"This file is a hybrid: by its authors it also runs in `{forms.both_in}`, with no "
+            "other download. Not tested here. Offer it to the person as an option: "
+            f'use_file(kind="{kind}", name="{name}", package="{forms.both_in}")')
 
 
 async def _detail(pkg: ModelPackage, kind: str, entry: Any, name: str,
@@ -3395,7 +3470,7 @@ async def _detail(pkg: ModelPackage, kind: str, entry: Any, name: str,
     if recipe:
         prior = profiles.read(settings().model_state_dir, pkg.name, name)
         detail["profile"] = (prior or {}).get("params")
-    if (other := _other_form(entry, name)):
+    if (other := _other_form(entry, name, page)):
         detail["other_form"] = other
     if recipe:
         values, summary, ask = _suggested(name, page, _recipe_specs(pkg))
@@ -4055,7 +4130,7 @@ async def _install_file(url: str, kind: str, name: str | None, package: str | No
                     f"the disk of {place} does not have room for {file}: it is "
                     f"{size / 2**30:.1f} GB and {free / 2**30:.1f} GB are free. Nothing was "
                     "downloaded")
-        if (other := _other_form(entry, source)) and not confirm:
+        if (other := _other_form(entry, source, page)) and not confirm:
             raise install_mod.InstallError(
                 f"{source} may not work here: {other} {_OTHER_FORM_NEXT}")
 
@@ -4221,7 +4296,7 @@ def _file_to_get(link: str | None, page: dict | None, entry: Any, limit: int, co
             return "not a format ComfyUI loads here"
         if (file.get("size") or 0) > limit:
             return "larger than this package takes"
-        return _other_form(entry, file["name"])
+        return _other_form(entry, file["name"], page)
 
     usable = [f for f in files if why_not(f) is None]
     if len(files) == 1 or (confirm and not usable):
@@ -4335,7 +4410,7 @@ async def _installed_report(pkg: ModelPackage, kind: str, entry: Any,
     if reference is not None:
         report["checked_against"] = done.checked or (
             f"not checked: '{reference.name}' is not installed and could not be read")
-    if entry.insert is None and (other := _other_form(entry, done.name)):
+    if entry.insert is None and (other := _other_form(entry, done.name, page)):
         report["other_form"] = other
     if entry.insert is None:
         forget_available()
@@ -5548,8 +5623,10 @@ async def _use_recipe_file(pkg: ModelPackage, kind: str, entry: Any, name: str |
         report["page"] = excerpt
     if ask and "speed_lora" not in params:
         report["ask"] = ask
-    if (other := _other_form(entry, name)):
+    if (other := _other_form(entry, name, page)):
         report["other_form"] = f"This file may not work here: {other}"
+    if (also := _also_runs_in(kind, entry, name, page)):
+        report["also_runs_in"] = also
     if not profile["params"] and not ask:
         report["note"] = (
             "This file runs with the package's own recipe. If its page gives other steps "
