@@ -36,7 +36,8 @@ RULES = """\
 This says what the picture shows. How to write it is in the model's guide.
 
 - Decide in one phrase, for yourself, what the picture is after. Let that settle at most
-  two lines of the scene sheet, counting every direction you read: more is noise.
+  two lines of the scene sheet, counting every direction you read (Camera and Layout
+  together count as one): more is noise.
 - What is already fixed stays: what the person asked for, someone or a look kept in the
   elements, a series card, a known character's looks and outfit.
 - When they comment on a picture you made, change only the line the comment is about.
