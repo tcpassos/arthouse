@@ -31,14 +31,16 @@ Tags, prompt structure and negative prompts come from its guide, never from memo
 ## 2. Decide whether to ask
 
 - **The request already fixes subject, action and setting** ("Frieren reading in a
-  library at dusk"): do not ask anything. Go to step 3.
+  library at dusk"): go to step 3.
 - **The request is open** ("something with Frieren", "a cozy scene"): offer two to
   four concepts, one line each, and let the user pick. Make them differ on a named
   axis, not just in wording: the moment (calm, tense, funny, aftermath), the framing
   (close portrait, full scene, unusual angle), the relationship between the characters,
-  or the setting. If the user says to surprise them, pick one yourself and continue.
+  or the setting. If the user says to surprise them, pick one yourself.
   When more than one image model is installed and the concepts would not all use the
   same one, end each line with the model it would use.
+- **They want options, or cannot decide** on a pose, a face, an outfit: `open_tagbook`
+  (mcp-danbooru), if there, shows pictures; their pick comes back.
 
 One round of questions at most. Never ask about tags, weights or technical settings.
 
@@ -90,7 +92,7 @@ Rules for the sheet:
 - **Something should be happening:** an action over a pose.
 
 Show the sheet to the user only when you had to choose a concept for them in step 2,
-or when they ask. Otherwise keep going.
+or when they ask.
 
 ## 4. Write the prompt
 
@@ -108,8 +110,7 @@ picture prompts. Keep names, @Name mentions and look names, tags and LoRA trigge
 words exactly as they are, and leave text the user typed in a page as they wrote it.
 The scene sheet, titles and labels, and what you tell the user, stay in their language.
 
-Do not show the prompt unless the user asks for it. They are talking about a picture,
-not about tags.
+Do not show the prompt unless the user asks for it.
 
 ## 5. Render
 
@@ -201,7 +202,7 @@ her finger points at the other character, even if everything else is right. Say 
 you actually see before you decide it matches.
 
 - **It matches:** show it, and stop. Do not render again "to be sure" or with the same
-  prompt: one image that matches is the result. To show it, in this order:
+  prompt. To show it, in this order:
   when "Comparing images" below applies, call `compare_images`; else, when the result's
   `next` says to call `show_images`, call it; else, when the result has an `image_url`,
   put it in the reply as a markdown image (`![](image_url)`); else give the image path.
