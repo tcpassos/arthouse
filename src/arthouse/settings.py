@@ -157,6 +157,29 @@ class PluginSettings:
         return self.data_dir / "generations"
 
 
+class SettingsError(ValueError):
+    """A setting arthouse cannot start with."""
+
+
+def _http_token() -> str:
+    """The HTTP token, or the one in the file ARTHOUSE_HTTP_TOKEN_FILE names: another
+    program may make it (the chat that runs beside arthouse)."""
+    token = os.environ.get("ARTHOUSE_HTTP_TOKEN", "").strip()
+    path = _optional_path("ARTHOUSE_HTTP_TOKEN_FILE")
+    if path is None:
+        return token
+    if token:
+        raise SettingsError("ARTHOUSE_HTTP_TOKEN and ARTHOUSE_HTTP_TOKEN_FILE are both set: keep one")
+    try:
+        token = path.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise SettingsError(f"ARTHOUSE_HTTP_TOKEN_FILE: {path} cannot be read "
+                            f"({type(exc).__name__})") from None
+    if not token:
+        raise SettingsError(f"ARTHOUSE_HTTP_TOKEN_FILE: {path} is empty")
+    return token
+
+
 def load_settings() -> PluginSettings:
     return PluginSettings(
         comfyui_url=os.environ.get("ARTHOUSE_COMFYUI_URL", "http://127.0.0.1:8188").strip(),
@@ -167,7 +190,7 @@ def load_settings() -> PluginSettings:
         transport=os.environ.get("ARTHOUSE_TRANSPORT", "stdio").strip().lower() or "stdio",
         http_host=os.environ.get("ARTHOUSE_HTTP_HOST", "127.0.0.1").strip() or "127.0.0.1",
         http_port=int(os.environ.get("ARTHOUSE_HTTP_PORT", "8765")),
-        http_token=os.environ.get("ARTHOUSE_HTTP_TOKEN", "").strip(),
+        http_token=_http_token(),
         public_url=os.environ.get("ARTHOUSE_PUBLIC_URL", "").strip().rstrip("/"),
         signing_secret=os.environ.get("ARTHOUSE_SIGNING_KEY", "").strip(),
         # Not resolved: on a pod `models` may be a link to another disk (a Runpod

@@ -79,6 +79,34 @@ def test_exposed_server_without_token_does_not_start(tmp_path):
     assert done.returncode != 0 and "ARTHOUSE_HTTP_TOKEN" in done.stderr
 
 
+def test_the_token_may_come_from_a_file(tmp_path, monkeypatch):
+    from arthouse.settings import SettingsError, load_settings
+
+    file = tmp_path / "token"
+    monkeypatch.setenv("ARTHOUSE_HTTP_TOKEN_FILE", str(file))
+    monkeypatch.delenv("ARTHOUSE_HTTP_TOKEN", raising=False)
+    with pytest.raises(SettingsError, match="cannot be read"):
+        load_settings()
+    file.write_text("\n", encoding="utf-8")
+    with pytest.raises(SettingsError, match="is empty"):
+        load_settings()
+    file.write_text(TOKEN + "\n", encoding="utf-8")
+    assert load_settings().http_token == TOKEN
+    monkeypatch.setenv("ARTHOUSE_HTTP_TOKEN", TOKEN)
+    with pytest.raises(SettingsError, match="both set"):
+        load_settings()
+
+
+def test_a_missing_token_file_stops_the_start(tmp_path):
+    env = _env(tmp_path, ARTHOUSE_HTTP_HOST="0.0.0.0", ARTHOUSE_HTTP_PORT=str(_free_port()),
+               ARTHOUSE_HTTP_TOKEN_FILE=str(tmp_path / "none"))
+    env.pop("ARTHOUSE_HTTP_TOKEN", None)
+    done = subprocess.run([sys.executable, "-m", "arthouse.server"], env=env, cwd=str(tmp_path),
+                          capture_output=True, text=True, timeout=60, check=False)
+    assert done.returncode != 0 and "ARTHOUSE_HTTP_TOKEN_FILE" in done.stderr
+    assert "Traceback" not in done.stderr
+
+
 def _start_server(tmp_path, comfy, **extra):
     """arthouse over HTTP on a free loopback port; yields (port, process)."""
     port = _free_port()

@@ -330,6 +330,7 @@ All through environment variables.
 | `ARTHOUSE_HTTP_HOST` | `127.0.0.1` | Address the HTTP server binds to. Anything but loopback requires a token |
 | `ARTHOUSE_HTTP_PORT` | `8765` | Port of the HTTP server; the endpoint is `/mcp` |
 | `ARTHOUSE_HTTP_TOKEN` | empty | Bearer token every HTTP request must carry, at least 24 characters. A client that sends its own `Authorization` (Open WebUI forwarding the user's session) sends it as `X-Arthouse-Token: <token>` instead |
+| `ARTHOUSE_HTTP_TOKEN_FILE` | empty | A file with that token, in place of the variable (a Docker secret, or one that a program beside arthouse makes). arthouse does not start with both set, nor while the file is missing or empty |
 | `ARTHOUSE_OPENWEBUI_URL` | empty | Open WebUI's address as arthouse reaches it (`http://127.0.0.1:3000` in the chat image). With it, `import_image(attachment=...)` reads a picture attached in the chat a request comes from: Open WebUI must send the user's session (`auth_type: session`) and the headers `X-Arthouse-Chat-Id: {{CHAT_ID}}` and `X-Arthouse-User-Message-Id: {{USER_MESSAGE_ID}}` |
 | `ARTHOUSE_IMPORT_DIRS` | empty | More folders `import_image(path=...)` may read files from, separated by `:` (`;` on Windows). Over stdio only |
 | `ARTHOUSE_PUBLIC_URL` | empty | Address the HTTP server is reached at from outside. When set, results carry a signed `image_url`. Requests that name it (`Host`, `Origin`) pass the MCP SDK's DNS rebinding check when arthouse is bound to loopback behind a proxy |

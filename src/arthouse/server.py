@@ -82,7 +82,7 @@ from arthouse.render.client import (ComfyClient, ComfyError, ComfyExecutionFaile
                                     ComfyUnreachable, UnknownModelFolder, images_of)
 from arthouse.render.generate import Generation, RenderInputError
 from arthouse import comfy_paths
-from arthouse.settings import (PROJECT_ROOT, PluginSettings, load_settings,
+from arthouse.settings import (PROJECT_ROOT, PluginSettings, SettingsError, load_settings,
                                unreplaced_data_dir)
 
 logger = logging.getLogger("arthouse.server")
@@ -7965,7 +7965,10 @@ def main() -> None:
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     # It logs the address of every request, and a download link can carry a key.
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    cfg = settings()
+    try:
+        cfg = settings()
+    except SettingsError as exc:
+        sys.exit(f"arthouse: {exc}")
     if cfg.transport == "stdio":
         mcp.run()
         return
