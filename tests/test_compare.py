@@ -37,7 +37,8 @@ async def test_an_upscale_beside_its_original(comfy, public, monkeypatch):  # no
     result = server.compare_images([original, upscaled])
     assert not result.is_error
     config = result.meta["mcp-media"]
-    assert config["kind"] == "compare" and config["mode"] == "slider" and config["subtitle"] == "anima"
+    assert config["kind"] == "compare" and config["subtitle"] == "anima"
+    assert "mode" not in config  # the page chooses: side by side, or the slider
     first, second = config["items"]
     assert (first["label"], first["meta"], first["width"]) == ("Original", "64 × 64", 64)
     assert (second["label"], second["meta"], second["height"]) == ("Upscale", "128 × 128", 128)
