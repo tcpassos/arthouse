@@ -192,8 +192,9 @@ As imagens geradas pelo plugin instalado ficam em
 - **Pod criado para uso do dono**: os templates públicos não trazem chaves, então copiar
   só as variáveis deles deixa o pod sem acesso à conta do Civitai e do Hugging Face.
   Um pod que o dono pede para usar leva, além das variáveis do template,
-  `CIVITAI_TOKEN={{ RUNPOD_SECRET_CIVITAI_TOKEN }}`,
-  `HF_TOKEN={{ RUNPOD_SECRET_HF_TOKEN }}` e `CIVITAI_ACCOUNT_LEVEL=true`. São
+  `CIVITAI_TOKEN={{ RUNPOD_SECRET_CIVITAI_TOKEN }}`
+  e `HF_TOKEN={{ RUNPOD_SECRET_HF_TOKEN }}` (até a 0.25.0, também
+  `CIVITAI_ACCOUNT_LEVEL=true`; depois dela, o nível da conta vale sempre com o token). São
   referências aos secrets da conta do Runpod, nunca os valores. Sem elas o servidor do
   Civitai consulta no nível padrão do site e responde "image not found" para imagens
   acima desse nível (visto em 11 de dezembro no pod `m22ug6p6tufjak`, já encerrado).
@@ -297,7 +298,8 @@ As imagens geradas pelo plugin instalado ficam em
     imagem, `CIVITAI_BROWSE_ONLY` (só as 7 ferramentas de leitura) e chave vazia
     tratada como ausente. Usa-se `node` e não `npx` porque no Windows o `npx` é um
     `.cmd`, que um cliente não inicia sem shell. Na imagem do chat o mesmo arquivo roda
-    em HTTP na porta 8767, e o nível da conta só vale com `CIVITAI_ACCOUNT_LEVEL=true`.
+    em HTTP na porta 8767, e segue sempre o nível da conta (até a 0.25.0, só com
+    `CIVITAI_ACCOUNT_LEVEL=true`).
     As correções ainda não foram propostas ao Civitai; se forem aceitas, o fork some.
 
 23. **Pacote do Krea 2 e variantes** (arthouse 0.3.5). `models/krea2/` é o segundo pacote:
