@@ -79,7 +79,7 @@ the player and the comparison from [mcp-media](https://github.com/tcpassos/mcp-m
 
 ## Status
 
-Version 0.25.0, still young. Images (Anima, Krea 2), video (Wan 2.2, LTX 2.5 and
+Version 0.26.0, still young. Images (Anima, Krea 2), video (Wan 2.2, LTX 2.5 and
 MiniMax H3 with sound), video finishing, character voices and views of a place (`angles`)
 render against a real ComfyUI on Runpod pods; all but video finishing also ran on a
 computer with an 8 GB card. On the pods, a local LLM in the chat image has driven images
@@ -133,7 +133,7 @@ it), install the skills, and register the server. For Codex:
 git clone https://github.com/tcpassos/arthouse
 npx skills add tcpassos/arthouse --skill generate-image generate-video setup-environment -g -y -a codex
 codex mcp add arthouse --env ARTHOUSE_COMFYUI_AUTH="Bearer <token>" -- uv run --frozen --project /path/to/arthouse python -m arthouse.server
-codex mcp add danbooru -- uvx --from https://github.com/tcpassos/mcp-danbooru/archive/refs/tags/v0.3.0.tar.gz mcp-danbooru
+codex mcp add danbooru -- uvx --from https://github.com/tcpassos/mcp-danbooru/archive/refs/tags/v0.4.0.tar.gz mcp-danbooru
 ```
 
 Codex passes only a few environment variables to MCP servers, so give arthouse's with
@@ -144,7 +144,7 @@ Codex passes only a few environment variables to MCP servers, so give arthouse's
 {
   "mcpServers": {
     "arthouse": { "command": "uv", "args": ["run", "--frozen", "--project", "/path/to/arthouse", "python", "-m", "arthouse.server"] },
-    "danbooru": { "command": "uvx", "args": ["--from", "https://github.com/tcpassos/mcp-danbooru/archive/refs/tags/v0.3.0.tar.gz", "mcp-danbooru"] }
+    "danbooru": { "command": "uvx", "args": ["--from", "https://github.com/tcpassos/mcp-danbooru/archive/refs/tags/v0.4.0.tar.gz", "mcp-danbooru"] }
   }
 }
 ```
@@ -437,7 +437,7 @@ docker run -d --name arthouse -p 127.0.0.1:8765:8765 -v arthouse-data:/data \
   -e ARTHOUSE_HTTP_TOKEN -e ARTHOUSE_PUBLIC_URL=http://localhost:8765 \
   -e ARTHOUSE_COMFYUI_URL=http://host.docker.internal:8188 \
   -v /path/to/ComfyUI/models:/comfyui/models -e ARTHOUSE_COMFYUI_MODELS_DIR=/comfyui/models \
-  tcpassos/arthouse:0.25.0
+  tcpassos/arthouse:0.26.0
 ```
 
 The last volume and variable are optional: without them arthouse renders, and does not
@@ -634,7 +634,9 @@ arthouse renders; it does not know any tag. For a tag-trained model such as Anim
 plugin also registers [mcp-danbooru](https://github.com/tcpassos/mcp-danbooru)
 (`.mcp.json`, server `danbooru`), which serves `check_tags`, `search_tags`,
 `suggest_tags`, `browse_tags` (Danbooru's own groups of tags, and what a tag means),
-the character lookups and related tags. A character lookup gives the
+the character lookups and related tags. `open_tagbook` opens the
+[Tagbook](https://huggingface.co/spaces/tcpassos/tagbook) in a chat that shows MCP Apps: the
+tags by group with pictures, to pick poses or expressions from. A character lookup gives the
 character's usual appearance and outfit. The model guide and the generate-image
 skill name those tools; without that server the agent writes the tags it is sure of
 and says the rest in plain language.

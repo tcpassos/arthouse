@@ -1,6 +1,6 @@
 # arthouse — passagem de bastão
 
-Estado em 24 de dezembro de 2026 (versão 0.25.0). Este arquivo resume o projeto, o que foi feito, o que
+Estado em 25 de dezembro de 2026 (versão 0.26.0). Este arquivo resume o projeto, o que foi feito, o que
 falta e o que é preciso para continuar em outra máquina ou em outra sessão.
 
 ## 1. O que é
@@ -43,8 +43,8 @@ a fonte das regras de pose e de roupa.
 
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
-| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.25.0`; o motor |
-| mcp-danbooru (até a 0.1.0, mcp-danbooru-characters) | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru | `main`, fixado pela tag `v0.3.0`; `master` congelada na 0.1.0 para as imagens até a 0.18.1; tags e personagens do Danbooru |
+| **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.26.0`; o motor |
+| mcp-danbooru (até a 0.1.0, mcp-danbooru-characters) | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru | `main`, fixado pela tag `v0.4.0`; `master` congelada na 0.1.0 para as imagens até a 0.18.1; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
 | comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge (privado) | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_REF` de `web/src/lib/chatAssistant.ts` (hoje `v0.25.0`) |
 | comfyui-docker | `C:\dev\comfyui-docker` | github.com/tcpassos/comfyui-docker | `master`; a imagem base do ComfyUI na nuvem. Até a 0.24.0, a pasta `chat/` tinha as imagens do chat |
@@ -62,7 +62,7 @@ mudaram) e o template do chat no Runpod.
 ### Estrutura do arthouse
 
 ```
-.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.25.0)
+.claude-plugin/plugin.json, marketplace.json   manifesto do plugin (versão 0.26.0)
 .mcp.json                                      registra o arthouse, o mcp-danbooru, o civitai e o huggingface
 skills/generate-image/SKILL.md                 ciclo: pedido, ficha da cena, prompt, render, correção
 skills/generate-video/SKILL.md                 vídeo: qual caminho, o primeiro get_guide, arquivos que faltam
@@ -178,12 +178,12 @@ As imagens geradas pelo plugin instalado ficam em
   de teste do chat (`3ctbupfv6hspgc`) já não existem.
 - **Templates públicos do Runpod**: `9q2fj7ovm4` ("ComfyUI One-Click Deploy", imagem
   `tcpassos/comfyui-cloud:cu130`, volume de 50 GB) e `ga9y5isj3z` ("ComfyUI One-Click
-  Deploy with Chat", imagem `tcpassos/comfyui-cloud-chat:0.25.0`, portas 8080 e 8188,
-  `ARTHOUSE_REF=v0.25.0`, `CONFIG_URL` no config do Anima da mesma tag, sem
+  Deploy with Chat", imagem `tcpassos/comfyui-cloud-chat:0.26.0`, portas 8080 e 8188,
+  `ARTHOUSE_REF=v0.26.0`, `CONFIG_URL` no config do Anima da mesma tag, sem
   `ARTHOUSE_MODEL`, disco do contêiner de 40 GB e volume de 60 GB). O volume fica em
   60 GB por decisão do Tiago de 13/12; o texto do template avisa que vídeo (`wan22` ou `ltx25`,
   cerca de 40 GB cada) pede um pod com 110 GB, e os dois juntos cerca de 150 GB.
-  Regravado para a 0.25.0 no lançamento (item 85, imagem do chat 0.25.0), sem as variáveis
+  Regravado para a 0.26.0 no lançamento (item 86, imagem do chat 0.26.0), sem as variáveis
   `LLM_*` e `MMPROJ_*`: o LLM vem do bloco `chat` do config, ou do padrão da imagem
   (Qwen4-35B-A3B de 3 bits, `LLM_PARALLEL` 2, `LLM_CTX` 98304). Também sem
   `COMFYUI_TOKEN` nem senha no env. O texto do template está em
@@ -1449,6 +1449,14 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
     da pessoa e um zip por versão, e o arthouse passa a ter imagem própria no Docker Hub,
     `tcpassos/arthouse`. O que foi testado e o que falta está nas issues #49 e #51 do
     comfyui-docker.
+
+86. **Versão 0.26.0** (12/2026). O chat no computador pede só as três linhas do LLM: o token do
+    arthouse é feito pelo contêiner do chat e passado por arquivo (`ARTHOUSE_HTTP_TOKEN_FILE`,
+    #162), e o chat abre sem login, só por `localhost`, a não ser que haja uma senha
+    (arthouse-chat #5). `CIVITAI_ACCOUNT_LEVEL` saiu. O Tagbook abre dentro do chat, com
+    `open_tagbook` do mcp-danbooru 0.4.0 (#163, arthouse-chat #6). A imagem base do ComfyUI
+    segue a 0.25.0. **Não testado:** um LLM real abrindo o Tagbook, o Tagbook no Claude Desktop
+    e num celular de verdade, o chat num computador com Linux e num pod.
 
 ## 6. O que falta
 
