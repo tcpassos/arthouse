@@ -45685,6 +45685,13 @@ function browsingLevelFromUser(user) {
     return PUBLIC_BROWSING_LEVEL;
   return u.browsingLevel & ALL_BROWSING_LEVELS || PUBLIC_BROWSING_LEVEL;
 }
+var CONTENT_LEVELS = { PG: 1, PG13: 2, R: 4, X: 8, XXX: 16 };
+function narrowBrowsingLevel(account, requested) {
+  if (!requested?.length)
+    return account;
+  const mask = requested.reduce((m, r) => m | CONTENT_LEVELS[r], 0);
+  return mask & (account ?? PUBLIC_BROWSING_LEVEL);
+}
 function allowsAllLevels(level) {
   return level !== void 0 && (level & ALL_BROWSING_LEVELS) === ALL_BROWSING_LEVELS;
 }
@@ -46219,6 +46226,15 @@ async function linkedResources(id, trpc, auth) {
     return [];
   }
 }
+var IMAGE_LEVEL_NOTE = "Content rating: results are limited to the site's public default level (PG), including your own images, unless this server runs with FORWARD_USER_BROWSING_LEVEL or LOCAL_USER_BROWSING_LEVEL on; then it uses your account's browsing level, which the site still caps at PG-13 where it restricts mature content by region. An API key's scope (even a Full key) does not raise the level. `contentLevel` narrows a request to the ratings you list, within that level; it never raises it.";
+var contentLevelArg = external_exports.array(external_exports.enum(Object.keys(CONTENT_LEVELS))).min(1).optional().describe("Only these ratings (PG, PG13, R, X, XXX). Narrows within your browsing level and never goes above it; a rating your level does not allow is dropped, and a request that leaves none is an error.");
+async function requestLevel(trpc, requested) {
+  const level = narrowBrowsingLevel(await trpc.getBrowsingLevel(), requested);
+  if (level === 0) {
+    throw new Error(`contentLevel ${requested.join(", ")} allows nothing within the browsing level this server searches at for you; see the tool description.`);
+  }
+  return level;
+}
 var browseTools = (reg) => {
   reg("search_models", {
     title: "Search models",
@@ -46233,10 +46249,15 @@ var browseTools = (reg) => {
       username: external_exports.string().optional().describe("Filter by creator username"),
       supportsGeneration: external_exports.boolean().optional().describe("Only models that support on-site generation"),
       limit: external_exports.number().int().min(1).max(100).default(12).describe("Max results to return"),
-      cursor: external_exports.string().optional().describe("Pagination cursor from a previous result")
+      cursor: external_exports.string().optional().describe("Pagination cursor from a previous result"),
+      contentLevel: contentLevelArg.describe("Only these ratings (PG, PG13, R, X, XXX), within your browsing level and never above it. Models filter only safe-for-work or every level: a list without PG is an error, and anything short of every level returns safe-for-work models.")
     },
     annotations: { readOnlyHint: true, openWorldHint: true }
   }, async (args, { rest, trpc, config: config2 }) => {
+    const level = await requestLevel(trpc, args.contentLevel);
+    if (args.contentLevel && level !== void 0 && !(level & CONTENT_LEVELS.PG)) {
+      throw new Error("search_models can narrow only to safe-for-work models, so contentLevel must include PG.");
+    }
     const type = args.type ? await rest.validateEnum("type", args.type, "ModelType") : void 0;
     const sort = args.sort ? await rest.validateEnum("sort", args.sort, "ModelSort") : void 0;
     const period = args.period ? await rest.validateEnum("period", args.period, "MetricTimeframe") : void 0;
@@ -46252,7 +46273,7 @@ var browseTools = (reg) => {
       supportsGeneration: args.supportsGeneration || void 0,
       cursor: args.cursor
     };
-    if (allowsAllLevels(await trpc.getBrowsingLevel()))
+    if (allowsAllLevels(level))
       params.nsfw = true;
     const data = await rest.get("/models", params);
     const items = data.items ?? [];
@@ -46319,7 +46340,7 @@ Failed: ${errors.map((e) => `${e.id} (${e.error})`).join(", ")}`;
   });
   reg("search_images", {
     title: "Search images",
-    description: "Search Civitai images with full generation metadata (prompt, negative, sampler, steps, CFG, seed, resources). Filter by query, model, version, base model, creator, type. Returns nextCursor for pagination.",
+    description: "Search Civitai images with full generation metadata (prompt, negative, sampler, steps, CFG, seed, resources). Filter by query, model, version, base model, creator, type. Returns nextCursor for pagination. " + IMAGE_LEVEL_NOTE,
     inputSchema: {
       query: external_exports.string().optional().describe("Free-text search over prompts/tags"),
       modelId: external_exports.number().int().optional().describe("Filter to images made with this model"),
@@ -46330,10 +46351,12 @@ Failed: ${errors.map((e) => `${e.id} (${e.error})`).join(", ")}`;
       period: external_exports.string().optional().describe('Timeframe (default "AllTime")'),
       type: external_exports.string().optional().describe('"image" or "video"'),
       limit: external_exports.number().int().min(1).max(100).default(12).describe("Max results"),
-      cursor: external_exports.string().optional().describe("Pagination cursor")
+      cursor: external_exports.string().optional().describe("Pagination cursor"),
+      contentLevel: contentLevelArg
     },
     annotations: { readOnlyHint: true, openWorldHint: true }
   }, async (args, { rest, trpc }) => {
+    const browsingLevel = await requestLevel(trpc, args.contentLevel);
     const sort = args.sort ? await rest.validateEnum("sort", args.sort, "ImageSort") : void 0;
     const period = args.period ? await rest.validateEnum("period", args.period, "MetricTimeframe") : void 0;
     const data = await rest.get("/images", {
@@ -46349,7 +46372,7 @@ Failed: ${errors.map((e) => `${e.id} (${e.error})`).join(", ")}`;
       username: args.username,
       type: args.type,
       cursor: args.cursor,
-      browsingLevel: await trpc.getBrowsingLevel()
+      browsingLevel
     });
     const items = data.items ?? [];
     const text = items.length === 0 ? "No images found." : `Found ${items.length} image(s):
@@ -46363,13 +46386,14 @@ Failed: ${errors.map((e) => `${e.id} (${e.error})`).join(", ")}`;
   });
   reg("get_image", {
     title: "Get image details",
-    description: "Fetch full generation metadata for image(s) by ID (batch, concurrency 3): prompt, negative prompt, sampler, steps, CFG, seed, and the resources used. There is no /images/:id endpoint upstream; this queries /images?imageId=<id>&withMeta=true. A new image stays hidden until its scan finishes: with your own API key (MediaRead scope), your own not-yet-scanned image is listed under `processing` instead of failing as not found, your own blocked image under `blocked`, and your own image whose scan failed under `failed`.",
+    description: "Fetch full generation metadata for image(s) by ID (batch, concurrency 3): prompt, negative prompt, sampler, steps, CFG, seed, and the resources used. There is no /images/:id endpoint upstream; this queries /images?imageId=<id>&withMeta=true. A new image stays hidden until its scan finishes: with your own API key (MediaRead scope), your own not-yet-scanned image is listed under `processing` instead of failing as not found, your own blocked image under `blocked`, and your own image whose scan failed under `failed`. " + IMAGE_LEVEL_NOTE,
     inputSchema: {
-      ids: external_exports.array(external_exports.number().int()).min(1).max(20).describe("Image IDs to fetch")
+      ids: external_exports.array(external_exports.number().int()).min(1).max(20).describe("Image IDs to fetch"),
+      contentLevel: contentLevelArg
     },
     annotations: { readOnlyHint: true, openWorldHint: true }
   }, async (args, { rest, trpc, config: config2, auth }) => {
-    const browsingLevel = await trpc.getBrowsingLevel();
+    const browsingLevel = await requestLevel(trpc, args.contentLevel);
     const results = await mapWithConcurrency(args.ids, MAX_CONCURRENCY, async (id) => {
       const data = await rest.get("/images", {
         imageId: id,
@@ -46390,7 +46414,7 @@ Failed: ${errors.map((e) => `${e.id} (${e.error})`).join(", ")}`;
       if (fallback?.kind === "failed")
         return { failed: fallback.image };
       if (fallback?.kind === "hidden") {
-        throw new Error(`Image ${id} exists but the image search does not return it for you (for example, it is rated above your browsing level)`);
+        throw new Error(`Image ${id} exists but the image search does not return it for you (for example, it is rated above the browsing level this server searches at; see the get_image description)`);
       }
       if (fallback?.kind === "unchecked") {
         throw new Error(`No image found with ID ${id} (could not check whether it is still processing: your API key lacks the MediaRead scope)`);
@@ -47894,7 +47918,9 @@ var postImageInput = external_exports.object({
   url: external_exports.string().url().optional().describe("Remote image URL (uploaded automatically to get a UUID)"),
   width: external_exports.number().int().optional().describe("Image width in px"),
   height: external_exports.number().int().optional().describe("Image height in px"),
-  type: external_exports.enum(["image", "video", "audio"]).optional().describe("Media type (default image)")
+  type: external_exports.enum(["image", "video", "audio"]).optional().describe("Media type (default image)"),
+  techniques: external_exports.array(external_exports.string()).optional().describe('Technique names for this image, e.g. "txt2img", "img2img", "inpainting" (case-insensitive; an unknown name is an error that lists the valid ones)'),
+  hideMeta: external_exports.boolean().optional().describe("Hide this image's prompt and generation data from other viewers (the post editor's Hide prompt toggle)")
 }).refine((v) => !!v.uuid || !!v.url, { message: "Each image needs a uuid or a url" });
 async function resolveImageUuid(services, img) {
   if (img.uuid)
@@ -47902,10 +47928,19 @@ async function resolveImageUuid(services, img) {
   const up = await uploadImage(services, { url: img.url });
   return { uuid: up.uuid, width: img.width ?? up.width, height: img.height ?? up.height };
 }
+async function resolveTechniqueIds(services, names) {
+  const all = await services.trpc.call("technique.getAll", void 0, "GET");
+  const byName = new Map((all ?? []).map((t) => [t.name.toLowerCase(), t.id]));
+  const unknown2 = names.filter((n) => !byName.has(n.toLowerCase()));
+  if (unknown2.length) {
+    throw new Error(`Unknown technique(s): ${unknown2.join(", ")}. Valid techniques: ${(all ?? []).map((t) => t.name).join(", ")}`);
+  }
+  return new Map(names.map((n) => [n, byName.get(n.toLowerCase())]));
+}
 var postTools = (reg) => {
   reg("create_post", {
     title: "Create (and optionally publish) a post",
-    description: "Create a Civitai image post and attach images in order. This is the primary way to share creative work. Wraps the composite `post.createWithImages` endpoint in ONE atomic call: the server creates the post, attaches every image (in the given order), and optionally publishes \u2014 handling cleanup itself if any part fails. Each image is supplied by a pre-uploaded UUID or a URL (uploaded automatically first). Set publish=true to publish immediately (default false leaves it as a draft you can publish later with publish_post). New images are processing until their scan finishes and stay hidden until then (returned as processingImageIds); do not delete the post meanwhile. Requires an onboarded, non-muted account and the MediaWrite scope (a Full API key works).",
+    description: "Create a Civitai image post and attach images in order. This is the primary way to share creative work. Wraps the composite `post.createWithImages` endpoint in ONE atomic call: the server creates the post, attaches every image (in the given order), and optionally publishes \u2014 handling cleanup itself if any part fails. Each image is supplied by a pre-uploaded UUID or a URL (uploaded automatically first). Set publish=true to publish immediately (default false leaves it as a draft you can publish later with publish_post). Per image, `techniques` sets its techniques and `hideMeta` hides its prompt. These are applied to the draft before it is published; if applying them fails, the post is left as a draft and the error names it. New images are processing until their scan finishes and stay hidden until then (returned as processingImageIds); do not delete the post meanwhile. Requires an onboarded, non-muted account and the MediaWrite scope (a Full API key works).",
     inputSchema: {
       title: external_exports.string().optional().describe("Post title"),
       detail: external_exports.string().optional().describe("Post description/detail (HTML or plain text)"),
@@ -47918,6 +47953,9 @@ var postTools = (reg) => {
     annotations: { readOnlyHint: false }
   }, async (args, services) => {
     services.auth.requireKey();
+    const techniqueNames = [...new Set(args.images.flatMap((img) => img.techniques ?? []))];
+    const techniqueIds = techniqueNames.length ? await resolveTechniqueIds(services, techniqueNames) : /* @__PURE__ */ new Map();
+    const hasImageSettings = args.images.some((img) => img.techniques?.length || img.hideMeta);
     const images = [];
     for (let i = 0; i < args.images.length; i++) {
       const src = args.images[i];
@@ -47935,7 +47973,7 @@ var postTools = (reg) => {
         img.modelVersionId = args.modelVersionId;
       images.push(img);
     }
-    const input = { images, publish: args.publish };
+    const input = { images, publish: args.publish && !hasImageSettings };
     if (args.title)
       input.title = args.title;
     if (args.detail)
@@ -47951,6 +47989,34 @@ var postTools = (reg) => {
       throw new Error("post.createWithImages did not return an id");
     const imageIds = res.imageIds ?? [];
     const url = `${services.config.webUrl}/posts/${res.id}`;
+    let publishedAt = res.publishedAt ?? null;
+    if (hasImageSettings) {
+      let step = "setting its image techniques/hideMeta";
+      try {
+        if (imageIds.length !== args.images.length) {
+          throw new Error(`expected ${args.images.length} image ids, got ${imageIds.length}`);
+        }
+        const pairs = args.images.flatMap((img, i) => (img.techniques ?? []).map((name) => ({ imageId: imageIds[i], techniqueId: techniqueIds.get(name) })));
+        if (pairs.length)
+          await services.trpc.call("image.addTechniques", { data: pairs });
+        for (let i = 0; i < args.images.length; i++) {
+          if (args.images[i].hideMeta) {
+            await services.trpc.call("post.updateImage", { id: imageIds[i], hideMeta: true });
+          }
+        }
+        if (args.publish) {
+          step = "publishing it";
+          const publish = { id: res.id, publishedAt: (/* @__PURE__ */ new Date()).toISOString() };
+          if (args.collectionId)
+            publish.collectionId = args.collectionId;
+          await services.trpc.call("post.update", publish, "POST", { publishedAt: ["Date"] });
+          publishedAt = publish.publishedAt;
+        }
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        throw new Error(`Post ${res.id} was created as a draft, but ${step} failed${args.publish ? ", so it is not published" : ""}: ${reason}. Draft: ${url}`);
+      }
+    }
     const processingImageIds = imageIds;
     const processingNote = processingImageIds.length ? `
 Images processing: ${processingImageIds.join(", ")}. ${PROCESSING_ADVICE}` : "";
@@ -47963,7 +48029,7 @@ URL: ${url}${processingNote}`, {
       imageIds,
       processingImageIds,
       published: args.publish,
-      publishedAt: res.publishedAt ?? null,
+      publishedAt,
       nsfwLevel: res.nsfwLevel,
       url
     });
