@@ -8,9 +8,8 @@ The Civitai MCP server, as one file that `node` runs (Node 20 or newer). The plu
 starts it for the `civitai` server in `.mcp.json` and `mcp.json`, and the chat image
 runs the same file.
 
-- Source: https://github.com/tcpassos/civitai-mcp-server, commit `53badb0` (branch
-  `claude/project-thread-ss05gy`, on top of tag `v0.2.0-easel.3`). A fork of https://github.com/civitai/civitai-mcp-server at
-  `2f2bd74`, Apache-2.0: see `civitai-mcp-server.LICENSE`.
+- Source: https://github.com/tcpassos/civitai-mcp-server, tag `v0.2.0-easel.5`. A fork of
+  https://github.com/civitai/civitai-mcp-server at `c8a8be9`, Apache-2.0: see `civitai-mcp-server.LICENSE`.
 - What the fork changes:
   - `LOCAL_USER_BROWSING_LEVEL`: on the user's own machine, searches follow the
     browsing level of the account whose key makes the call. The official server only
