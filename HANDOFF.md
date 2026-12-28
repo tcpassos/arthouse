@@ -338,7 +338,10 @@ As imagens geradas pelo plugin instalado ficam em
       estilos" usou os dois; pedido vago ("faça um gato") gerou perguntas, sem render.
     - Sem `--disable-smart-memory`: mesma sequência de 10 renders alternando os modelos
       levou 109 a 112 s contra 104 s com a flag, e o ComfyUI segurou 5 a 11 GB de VRAM a
-      mais. A flag fica. Não foi testado vídeo, que é o motivo original dela.
+      mais. A flag ficou, sem testar vídeo, que é o motivo original dela. **Revisto em
+      28/12** (A40, ComfyUI v0.50.0): alternar modelos segue igual, mas repetir o mesmo
+      modelo cai de 10 a 11 s para 2,4 s (Anima) e de 27 a 29 s para 11 s (Krea 2) sem a
+      flag. Ver a issue comfyui-docker 66.
     - Krea 2 nvfp4 em 2048x2048: 53 s por render contra 15 s em 1024x1024 e 21 s em
       1792x1024, cerca de 8,5 GB de VRAM além do LLM, composição coerente. Virou o
       tamanho `large` do pacote. O fp8 não foi medido nesse tamanho.
