@@ -163,11 +163,11 @@ async def test_a_finished_edit_points_to_the_comparison(comfy, public):  # noqa:
     original = _image()
     cfg = server.settings()
     edited = server.gen_mod.load_generation(cfg.generations_dir, _image(source_id=original, operation="upscale"))
-    told = json.loads(server._report(edited, compare=True)[0])
+    told = json.loads(server._report(edited, pages=True)[0])
     assert "compare_images" in told["next"]
     assert "next" not in json.loads(server._report(edited)[0])
     first = server.gen_mod.load_generation(cfg.generations_dir, original)
-    assert "next" not in json.loads(server._report(first, compare=True)[0])
+    assert "compare_images" not in json.loads(server._report(first, pages=True)[0])["next"]
 
 
 async def test_pages_go_by_what_the_chat_says_never_by_its_name(comfy, monkeypatch):  # noqa: F811

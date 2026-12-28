@@ -777,19 +777,17 @@ def _on_checks(img: Any) -> Any:
     return back
 
 
-def _report(gen: Generation, *, with_inputs: bool = False, compare: bool = False,
-            show: bool = False, offer: bool = False,
-            follow: str | None = None) -> list[Any]:
+def _report(gen: Generation, *, with_inputs: bool = False, pages: bool | None = None,
+            offer: bool = False, follow: str | None = None) -> list[Any]:
     """Tool result for a generation: a JSON summary, plus a preview once it is done.
 
     `with_inputs` adds the prompt, negative prompt and scene sheet, for a caller that
     is picking a generation back up rather than one that just sent them, and where the
     area the user painted on it is (`marked_area`). `offer`, for a
     render just made (or collected), adds to `next` what the user may want kept
-    (`_keep_offer`). `compare`,
-    for a chat that shows pages, sends a finished edit to `compare_images` beside the
-    image it started from. `show`, for a chat that shows pages, sends any other
-    finished image to `show_images` when the chat has no address to load it from.
+    (`_keep_offer`). `pages`, for an image the person has not seen yet, is whether the
+    chat shows pages: `next` then says how to show it (`_show_next`). None when there is
+    nothing to show: an earlier image picked back up, or one the person brought.
     `follow` is the `next` of one still running, when not to ask again (`_follow_next`).
 
     The tools returning this opt out of structured output: the SDK can turn a mixed
@@ -831,6 +829,8 @@ def _report(gen: Generation, *, with_inputs: bool = False, compare: bool = False
         summary["next"] = follow or _CALL_AGAIN
     elif gen.status == "failed":
         summary["error"] = gen.error
+        if pages is not None and len(gen.versions or []) > 1:
+            summary["next"] = _versions_next(gen, pages)  # the others may only wait for this one
     else:
         url = _image_url(gen.images[0])
         if gen.operation == gen_mod.POSE:
@@ -839,11 +839,10 @@ def _report(gen: Generation, *, with_inputs: bool = False, compare: bool = False
         elif gen.operation == IMPORT:
             summary["next"] = _IMPORT_NEXT if gen.model else _IMPORT_VIDEO_NEXT
         elif gen.operation == BOARD:
-            summary["next"] = _BOARD_NEXT + (" " + _SHOW_NEXT if show and not url else "")
-        elif compare and gen.source_id and gen.status == "done":
-            summary["next"] = _COMPARE_NEXT
-        elif show and not url and gen.status == "done" and gen.operation != SKETCH:
-            summary["next"] = _SHOW_NEXT
+            shown = f" {_show_next(gen, pages)}" if pages is not None else ""
+            summary["next"] = _BOARD_NEXT + shown
+        elif pages is not None and gen.operation != SKETCH:
+            summary["next"] = _show_next(gen, pages)
         if offer and (keep := _keep_offer(gen)):
             summary["next"] = f"{summary.get('next', '')} {keep}".strip()
         summary["image_path"] = gen.images[0]
@@ -874,16 +873,66 @@ def _painted_on(gen: Generation) -> Any:
     return found[0] if found else None
 
 
-_SHOW_NEXT = (
-    "Call show_images with [generation_id]: the chat cannot open a file path, and this "
-    "shows the image in the chat. Do not put the path in a markdown image; give it in "
-    "one line as where the file is.")
+#: Before how to show an image, in every `next` that says it: the preview in a result
+#: is for the model, and a chat may or may not draw it.
+_UNSEEN = "The person has not been shown this yet: the preview is for you to check it. "
 
-_COMPARE_NEXT = (
-    "Call compare_images with [source_generation_id, generation_id]: the chat shows the "
-    "change beside the image it started from, under one zoom. When this is one of "
-    "several variations you are making, skip that: once they are all done, show them "
-    "together with show_images.")
+
+def _show_next(gen: Generation, pages: bool) -> str:
+    """The one place that says how a finished image is shown, whatever made it: on a page
+    where the chat shows them (`pages`), an edit beside the image it came from; else by
+    its link or path. A version of several (`versions`) is shown with the others."""
+    if len(gen.versions or []) > 1:
+        return _versions_next(gen, pages)
+    if not pages:
+        return _UNSEEN + "Once it is right, " + _in_words([gen])
+    if gen.source_id:
+        call = (f"call compare_images with {json.dumps([gen.source_id, gen.id])}: the change "
+                "beside the image it started from (show_images with only the new one if the "
+                "person was never shown the earlier one)")
+    else:
+        call = f"call show_images with {json.dumps([gen.id])}"
+    return (f"{_UNSEEN}Once it is right, {call}. Do not put it in the reply as a link or a "
+            "markdown image. When it is one of several you are making, wait and show them "
+            "all together with show_images.")
+
+
+def _versions_next(gen: Generation, pages: bool) -> str:
+    """`_show_next` for a version collected on its own: the others are collected first."""
+    folder = settings().generations_dir
+    every = [gen if one == gen.id else gen_mod.load_generation(folder, one)
+             for one in gen.versions or []]
+    return _show_versions([one for one in every if one is not None], pages)
+
+
+def _show_versions(gens: list[Generation], pages: bool) -> str:
+    """How versions of one prompt are shown: together, once none is still rendering."""
+    waiting = [g.id for g in gens if g.status == "running"]
+    done = [g for g in gens if g.status == "done"]
+    if waiting:
+        return (f"Some versions are still rendering: call get_generation with each of "
+                f"{json.dumps(waiting)}, and show nothing until then; the last one says how "
+                "to show them all."
+                + (f" If you have to stop waiting, show the finished ones: "
+                   f"{', '.join(g.id for g in done)}." if done else ""))
+    if not done:
+        return "None of the versions finished: say so, with the error."
+    ask = ", and ask which to keep, by number" if len(done) > 1 else ""
+    if not pages:
+        return f"{_UNSEEN}Now {_in_words(done)[:-1]}{ask}."
+    return (f"{_UNSEEN}Call show_images with {json.dumps([g.id for g in done])} (in that "
+            f"order){ask}. Do not put them in the reply as links or markdown images.")
+
+
+def _in_words(gens: list[Generation]) -> str:
+    """How images are shown where the chat has no pages: in the reply itself."""
+    linked = _image_url(gens[0].images[0]) is not None
+    if len(gens) == 1:
+        return ("put it in the reply as a markdown image: ![](image_url)." if linked else
+                "give its image_path in one line.")
+    which = ", ".join(g.id for g in gens)
+    return (f"put them in the reply in this order, numbered: {which}, each "
+            + ("as a markdown image: ![](its image_url)." if linked else "with its image_path."))
 
 
 def _add_progress(summary: dict[str, Any], gen: Generation) -> None:
@@ -1599,8 +1648,7 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
             `{"generation_id": ...}`, with `strength` and `kind` when it says so, or a
             list of two where it says which go together.
         count: 2 to 4 for that many versions of the same prompt, each with its own
-            seed (with `seed`: seed, seed+1, ...), to show together with
-            show_images. For an open request ("some ideas for...") or when the
+            seed (with `seed`: seed, seed+1, ...), to show together. For an open request ("some ideas for...") or when the
             user asks for options; 1 otherwise.
 
     Returns a JSON summary (generation_id, seed, image_path) and a preview image. If the
@@ -1615,11 +1663,11 @@ async def render(prompt: str, negative_prompt: str | None = None, seed: int | No
         return _fail(exc)
     if found is None:
         return await render_prompt(prompt, negative_prompt, seed, size, params, scene, package,
-                                   control, count, show=_offers_pages(ctx))
+                                   control, count, pages=_offers_pages(ctx))
     return await render_prompt(found.prompt, found.negative if negative_prompt is None
                                else negative_prompt, seed, found.size, found.params,
                                found.scene, found.package, found.control, count,
-                               show=_offers_pages(ctx), notes=found.notes,
+                               pages=_offers_pages(ctx), notes=found.notes,
                                elements=found.elements, brought=found.brought)
 
 
@@ -1628,12 +1676,12 @@ async def render_prompt(prompt: str, negative_prompt: str | None = None,
                         params: dict[str, Any] | None = None, scene: str | None = None,
                         package: str | None = None,
                         control: dict[str, Any] | list[dict[str, Any]] | None = None,
-                        count: int = 1, *, show: bool = False,
+                        count: int = 1, *, pages: bool | None = None,
                         notes: list[str] | None = None,
                         elements: list[str] | None = None,
                         brought: list[dict[str, Any]] | None = None) -> list[Any]:
     """`render` with the prompt as the model reads it, no @Name in it: what a scene's
-    picture sends, its elements already put in. `notes` go on each generation;
+    picture sends, its elements already put in. `pages` is as for `_report`. `notes` go on each generation;
     `elements` (the mentions that went in) and `brought` (their LoRAs) are kept on it."""
     cfg = settings()
     try:
@@ -1653,7 +1701,8 @@ async def render_prompt(prompt: str, negative_prompt: str | None = None,
                 return await _render_versions(client, pkg, count, prompt=prompt,
                                               negative_prompt=negative_prompt, seed=seed,
                                               size=size, params=merged or None, scene=scene,
-                                              more_notes=notes or [], **follow)
+                                              more_notes=notes or [], pages=bool(pages),
+                                              **follow)
             gen = await _start(client, pkg, cfg.generations_dir, prompt=prompt,
                                       negative_prompt=negative_prompt, seed=seed, size=size,
                                       params=merged or None, scene=scene, **follow)
@@ -1666,7 +1715,7 @@ async def render_prompt(prompt: str, negative_prompt: str | None = None,
                                    timeout=cfg.render_wait, **_tagging(pkg))
     except (ComfyError, PackageError, RenderInputError, ValueError, OSError) as exc:
         return _fail(exc)
-    return _report(gen, show=show, offer=True)
+    return _report(gen, pages=pages, offer=True)
 
 
 async def _start(client: ComfyClient, pkg: ModelPackage, generations_dir: Path,
@@ -1690,7 +1739,7 @@ VERSIONS_MAX = 4
 
 async def _render_versions(client: ComfyClient, pkg: ModelPackage, count: int, *,
                            seed: int | None, more_notes: list[str] | None = None,
-                           **start: Any) -> list[Any]:
+                           pages: bool = False, **start: Any) -> list[Any]:
     """`count` renders of one prompt, each its own job with its own seed (so each can
     be made again alone), waited on together: one summary and their previews."""
     cfg = settings()
@@ -1714,6 +1763,9 @@ async def _render_versions(client: ComfyClient, pkg: ModelPackage, count: int, *
             gen.notes = [*(gen.notes or []), *notes]
             gen_mod.save_generation(cfg.generations_dir, gen)
         gens.append(gen)
+    for gen in gens:  # so that one collected later is shown with the others
+        gen.versions = [g.id for g in gens]
+        gen_mod.save_generation(cfg.generations_dir, gen)
     _identify_files(pkg, gens[0].params)
     deadline = time.monotonic() + cfg.render_wait
 
@@ -1741,15 +1793,8 @@ async def _render_versions(client: ComfyClient, pkg: ModelPackage, count: int, *
     }
     if failed:
         summary["not_sent"] = failed
-    if running:
-        summary["next"] = ("Some are still rendering: call get_generation with their ids, "
-                           "then show_images with every finished one.")
-    elif len(done) >= 2:
-        summary["next"] = (f"Call show_images with {[g.id for g in done]} (in that "
-                           "order), and ask which to keep, by number.")
-    elif done:
-        summary["next"] = (f"Only {done[0].id} finished: show it as one image (show_images "
-                           "with it when the chat cannot open its path).")
+    if running or done:
+        summary["next"] = _show_versions(gens, pages)
     result: list[Any] = [json.dumps(summary, ensure_ascii=False, indent=2)]
     for g in done:
         preview = _preview(g.images[0])
@@ -2026,11 +2071,13 @@ _AUDIO_NEXT = ("Give the person the link or the path to listen to the audio. You
 
 
 async def _workflow_report(gen: Generation, *, with_inputs: bool = False,
-                           first: bool = False, player: bool = False) -> list[Any]:
+                           first: bool = False, player: bool = False,
+                           unseen: bool = False) -> list[Any]:
     """Tool result for a workflow run by `run_workflow`. `first` is the call that
     started it, which always sends the caller on to `get_generation`. `player` is
     whether the chat shows MCP App pages: a finished video or audio then goes to
-    `play_video`."""
+    `play_video`. `unseen` is whether a finished image is one the person has not been
+    shown (just made, not picked back up)."""
     summary: dict[str, Any] = {
         "generation_id": gen.id, "status": gen.status,
         "workflow": f"{gen.model}.{gen.workflow}", "seed": gen.seed, "params": gen.params,
@@ -2080,6 +2127,8 @@ async def _workflow_report(gen: Generation, *, with_inputs: bool = False,
                 summary["says"] = gen.transcript
             summary["next"] = (_AUDIO_NEXT_PLAYER if player and (url or _audio_fits(Path(gen.images[0])))
                                else _AUDIO_NEXT)
+        elif first or unseen:
+            summary["next"] = _show_next(gen, player)
     result: list[Any] = [json.dumps(summary, ensure_ascii=False, indent=2)]
     shown = None
     if gen.status == "done":
@@ -2441,7 +2490,7 @@ async def get_generation(generation_id: str, ctx: Context | None = None) -> list
     gen = gen_mod.load_generation(cfg.generations_dir, generation_id)
     if gen is None:
         return _fail(LookupError(f"no generation with id '{generation_id}'"))
-    # A slow edit collected here goes on to the comparison; an old one picked back up does not.
+    # A slow image collected here is still to be shown; an old one picked back up is not.
     collecting = gen.status == "running"
     try:
         if gen.workflow:
@@ -2449,16 +2498,16 @@ async def get_generation(generation_id: str, ctx: Context | None = None) -> list
             gen = await _finish_workflow_noting(
                 _client_of(gen), gen, cfg.generations_dir, cfg.images_dir,
                 timeout=cfg.render_wait, op=pkg.workflows().get(gen.workflow) if pkg else None)
-            return await _workflow_report(gen, with_inputs=True, player=_offers_pages(ctx))
+            return await _workflow_report(gen, with_inputs=True, player=_offers_pages(ctx),
+                                          unseen=collecting)
         gen = await _finish_noting(_client_of(gen), gen, cfg.generations_dir, cfg.images_dir,
                                    timeout=cfg.render_wait,
                                    **_tagging(packages().get(gen.model)))
     except ComfyError as exc:
         return _fail(exc)
-    pages = collecting and _offers_pages(ctx)
     follow = await _follow_next(gen) if gen.status == "running" else None
-    return _report(gen, with_inputs=True, compare=pages, show=pages, offer=collecting,
-                   follow=follow)
+    return _report(gen, with_inputs=True, pages=_offers_pages(ctx) if collecting else None,
+                   offer=collecting, follow=follow)
 
 
 @mcp.tool()
@@ -7022,7 +7071,7 @@ def make_board(generation_ids: list[str], labels: list[str] | None = None,
         width=board.width, height=board.height, images=[str(path)],
         notes=[f"made from: {', '.join(gen.id for gen in gens)}"])
     gen_mod.save_generation(cfg.generations_dir, gen)
-    summary, *preview = _report(gen, show=_offers_pages(ctx))
+    summary, *preview = _report(gen, pages=_offers_pages(ctx))
     return CallToolResult(content=[
         TextContent(type="text", text=summary),
         *(ImageContent(type="image", mimeType="image/jpeg",
@@ -7850,8 +7899,7 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
         if pose is not None and operation != modelpkg.INSTRUCT:
             raise RenderInputError(f"'pose' is for the operation '{modelpkg.INSTRUCT}'")
         if operation == modelpkg.CUTOUT:
-            return _report(await _cutout(pkg, source, strength), compare=_offers_pages(ctx),
-                           show=_offers_pages(ctx))
+            return _report(await _cutout(pkg, source, strength), pages=_offers_pages(ctx))
         if operation == "upscale" and strength is None and pkg.edit("upscale").upscaler:
             if instruction is not None or sides is not None:
                 raise RenderInputError("'instruction' and 'sides' are not for 'upscale'")
@@ -7862,7 +7910,7 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
             return _report(await _upscale_plain(pkg, source, pkg.edit("upscale"), kept,
                                                 *((None, None) if by_another
                                                   else (prompt, negative_prompt))),
-                           compare=_offers_pages(ctx), show=_offers_pages(ctx))
+                           pages=_offers_pages(ctx))
         if by_another:
             # Written for another model; the prompt is asked for just below.
             source = source.model_copy(update={"negative_prompt": None})
@@ -7877,12 +7925,12 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
                 + ": pass `prompt` with a full description of it as it "
                 "should be, written the way get_guide says")
         if operation == modelpkg.INSTRUCT:
-            return _report(compare=_offers_pages(ctx), show=_offers_pages(ctx), gen=await _instruct(pkg, source, instruction, prompt, negative_prompt, seed,
+            return _report(pages=_offers_pages(ctx), gen=await _instruct(pkg, source, instruction, prompt, negative_prompt, seed,
                                            strength, merged, params or {}, pose))
         if instruction is not None:
             raise RenderInputError(f"'instruction' is for the operation '{modelpkg.INSTRUCT}'")
         if operation == modelpkg.EXPAND:
-            return _report(compare=_offers_pages(ctx), show=_offers_pages(ctx), gen=await _expand(pkg, source, sides, prompt, negative_prompt, seed,
+            return _report(pages=_offers_pages(ctx), gen=await _expand(pkg, source, sides, prompt, negative_prompt, seed,
                                          strength, merged))
         if sides is not None:
             raise RenderInputError(f"'sides' is for the operation '{modelpkg.EXPAND}'")
@@ -7945,7 +7993,7 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
                                    timeout=cfg.render_wait, **_tagging(pkg))
     except (ComfyError, PackageError, RenderInputError, canvas.MaskError, ValueError, OSError) as exc:
         return _fail(exc)
-    return _report(gen, compare=_offers_pages(ctx), show=_offers_pages(ctx))
+    return _report(gen, pages=_offers_pages(ctx))
 
 
 #: An area larger than this share of the picture is not "a part": repainting it all

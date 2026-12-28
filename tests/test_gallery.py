@@ -101,18 +101,44 @@ async def test_no_whole_picture_with_a_link(comfy, public):  # noqa: F811
     assert "full" not in item and item["src"].startswith("https://pod.test/")
 
 
-async def test_a_render_tells_a_chat_with_pages_to_show_it(comfy):  # noqa: F811
+def _next(gen, pages) -> str:
+    return json.loads(server._report(gen, pages=pages)[0]).get("next", "")
+
+
+@pytest.mark.parametrize("linked", [False, True])
+async def test_a_chat_with_pages_is_always_sent_to_one(comfy, request, linked):  # noqa: F811
+    """With an address or without: the same page either way."""
+    if linked:
+        request.getfixturevalue("public")
     gen = server.gen_mod.load_generation(server.settings().generations_dir, _image(32))
-    assert json.loads(server._report(gen, show=True)[0])["next"].startswith("Call show_images")
-    assert "next" not in json.loads(server._report(gen)[0])
+    assert f'show_images with ["{gen.id}"]' in _next(gen, True)
     edited = gen.model_copy(update={"source_id": "x", "operation": "upscale"})
-    assert "compare_images" in json.loads(server._report(edited, compare=True, show=True)[0])["next"]
+    assert f'compare_images with ["x", "{gen.id}"]' in _next(edited, True)
+    board = _next(gen.model_copy(update={"operation": server.BOARD}), True)
+    assert board.startswith(server._BOARD_NEXT) and "show_images" in board
 
 
-async def test_with_a_link_a_render_is_left_to_markdown(comfy, public):  # noqa: F811
+async def test_a_chat_without_pages_gets_the_link_or_the_path(comfy, request):  # noqa: F811
     gen = server.gen_mod.load_generation(server.settings().generations_dir, _image(32))
-    summary = json.loads(server._report(gen, show=True)[0])
-    assert "next" not in summary and summary["image_url"].startswith("https://pod.test/")
+    assert "image_path" in _next(gen, False) and "show_images" not in _next(gen, False)
+    request.getfixturevalue("public")
+    assert "![](image_url)" in _next(gen, False) and "show_images" not in _next(gen, False)
+
+
+async def test_what_the_person_has_seen_is_not_shown_again(comfy):  # noqa: F811
+    gen = server.gen_mod.load_generation(server.settings().generations_dir, _image(32))
+    async with Client(server.mcp, extensions=[UI]) as client:
+        again = await client.call_tool("get_generation", {"generation_id": gen.id})
+    assert "next" not in json.loads(again.content[0].text), "picked back up to work from"
+    assert not _next(gen.model_copy(update={"operation": server.SKETCH}), True)
+
+
+async def test_a_workflow_that_makes_an_image_says_how_to_show_it(comfy):  # noqa: F811
+    gen = server.gen_mod.load_generation(server.settings().generations_dir, _image(32))
+    made = gen.model_copy(update={"workflow": "angle"})
+    for kwargs, shown in (({"first": True}, True), ({"unseen": True}, True), ({}, False)):
+        told = json.loads((await server._workflow_report(made, player=True, **kwargs))[0])
+        assert ("show_images" in told.get("next", "")) is shown
 
 
 async def test_a_repeated_id_keeps_its_first_label(comfy):  # noqa: F811
@@ -188,3 +214,13 @@ async def test_an_old_video_with_no_recorded_run_has_no_settings_and_lends_none(
     assert server._settings_detail(video, "video") is None
     rows = server._settings_detail(server.gen_mod.load_generation(server.settings().generations_dir, upscaled), "image")
     assert {"label": {"en": "Size", "pt-BR": "Tamanho"}, "value": "128 \u00d7 128"} in rows["fields"]
+
+
+async def test_scene_pictures_go_to_the_page_too(comfy, monkeypatch):  # noqa: F811
+    from arthouse import elements_server, scenes
+    scene = scenes.Scene(id="scene-test-0001", model="wan22", blocks=[scenes.Block(
+        id="a", kind="gen", prompt="p", start="abc123def456",
+        keyframes=[scenes.Keyframe(generation_id="abc123def456", text="p", package="anima", used=[])])])
+    assert elements_server._keyframe_next(scene, 0, [], None).startswith("Show the picture")
+    monkeypatch.setattr(server, "_offers_pages", lambda ctx: True)
+    assert 'show_images with ["abc123def456"]' in elements_server._keyframe_next(scene, 0, [], None)
