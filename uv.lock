@@ -61,7 +61,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.27" },
     { name = "mcp", specifier = ">=2.0" },
     { name = "mcp-canvas", url = "https://github.com/tcpassos/mcp-canvas/archive/20159c7121eaec8caaaa5fcbe31a7c065149da9d.tar.gz", subdirectory = "python" },
-    { name = "mcp-media", url = "https://github.com/tcpassos/mcp-media/archive/ea749b7a299513fdcdae7e572368868bfd4ff887.tar.gz", subdirectory = "python" },
+    { name = "mcp-media", url = "https://github.com/tcpassos/mcp-media/archive/00fc6ae7fc0d8c2fb9eeb09e2ca58e85d588f680.tar.gz", subdirectory = "python" },
     { name = "mcp-pose", url = "https://github.com/tcpassos/mcp-pose/archive/2deddaeb10f2a1bc55546e5e5058dc72412b9e34.tar.gz", subdirectory = "python" },
     { name = "pillow", specifier = ">=10.1" },
     { name = "pydantic", specifier = ">=2.9" },
@@ -448,9 +448,9 @@ provides-extras = ["test", "example"]
 
 [[package]]
 name = "mcp-media"
-version = "0.12.0"
-source = { url = "https://github.com/tcpassos/mcp-media/archive/ea749b7a299513fdcdae7e572368868bfd4ff887.tar.gz", subdirectory = "python" }
-sdist = { hash = "sha256:4a3b68b4043368935b3f67bea8637ed935f0189e6747f6cb128ff970de778205" }
+version = "0.13.0"
+source = { url = "https://github.com/tcpassos/mcp-media/archive/00fc6ae7fc0d8c2fb9eeb09e2ca58e85d588f680.tar.gz", subdirectory = "python" }
+sdist = { hash = "sha256:c839e4f1550d8bdc129a4dfa43d031477cda5229abf16f95455dd0946ab343bc" }
 
 [package.metadata]
 requires-dist = [
