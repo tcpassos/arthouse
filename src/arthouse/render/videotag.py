@@ -10,11 +10,13 @@ made larger. So a generation keeps what its video was made with (`Generation.mad
 as data, and a video made from others adds theirs together:
 
     {"prompts": [...], "negative_prompt", "sampler": {steps, sampler_name, ...}, "seed",
-     "files": [{"kind", "folder", "name", "strength"?}], "resources": [Civitai's own]}
+     "files": [{"kind", "folder", "name", "strength"?}], "resources": [Civitai's own],
+     "technique"?, "engine"?}
 
 Files are kept by name, not by Civitai version: a version learned after a clip was made
 is in the scene joined from it later. `resources` holds what an uploaded video's own
-text already said.
+text already said. `engine` is what ran it: Civitai knows it from the graph, which a
+video that was cut or joined no longer has, and takes the technique only with it.
 """
 from __future__ import annotations
 
@@ -26,7 +28,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
-from arthouse.render import pnginfo
+from arthouse.render import pnginfo, technique
 from arthouse.render.generate import Generation, read_prompt, replace_file
 
 #: What `text` is written into.
@@ -35,6 +37,9 @@ SUFFIXES = (".mp4", ".webm")
 MAX_TEXT = 64 * 1024
 #: Tags the container writes for itself.
 _OWN_TAGS = {"major_brand", "minor_version", "compatible_brands", "encoder"}
+
+#: The `engine` of what arthouse makes, as Civitai names it.
+ENGINE = "ComfyUI"
 
 Made = dict[str, Any]
 
@@ -107,7 +112,8 @@ def own(gen: Generation) -> Made | None:
             "negative_prompt": (gen.negative_prompt or "").strip() or None,
             "sampler": {key: sampler[key] for key in ("steps", "sampler_name", "scheduler", "cfg")
                         if key in sampler},
-            "seed": seed,
+            "seed": seed, "engine": ENGINE,
+            **({"technique": gen.technique} if gen.technique else {}),
             # A run recorded before 23/12/2026 does not say the folder.
             "files": [{"folder": _FOLDERS[entry["kind"]], **entry}
                       for entry in gen.run.get("files") or [] if entry.get("kind") in _FOLDERS]}
@@ -115,8 +121,8 @@ def own(gen: Generation) -> Made | None:
 
 def merge(parts: Iterable[Made | None]) -> Made | None:
     """What a video made of `parts` was made with: every prompt, file and resource once,
-    in order, and the settings of the first part that has them. None when nothing is
-    known of any part."""
+    in order, the settings of the first part that has them, and the technique of the
+    first that has one. None when nothing is known of any part."""
     known = [part for part in parts if part]
     if not known:
         return None
@@ -125,6 +131,9 @@ def merge(parts: Iterable[Made | None]) -> Made | None:
                   **{key: first.get(key) for key in ("negative_prompt", "sampler", "seed")}}
     if first.get("model"):
         made["model"] = first["model"]
+    for key in ("technique", "engine"):
+        if value := next((part[key] for part in known if part.get(key)), None):
+            made[key] = value
     for part in known:
         made["prompts"] += [p for p in part.get("prompts") or [] if p not in made["prompts"]]
         for key, same in (("files", ("folder", "name")), ("resources", ("modelVersionId",))):
@@ -167,7 +176,8 @@ def text(made: Made | None, *, width: int, height: int,
     return pnginfo.compose(
         "\n".join(_one_line(prompt) for prompt in made.get("prompts") or []),
         _one_line(made.get("negative_prompt") or ""), sampler, seed=made.get("seed"),
-        width=width, height=height, model=model, resources=resources)
+        width=width, height=height, model=model, resources=resources,
+        technique=made.get("technique"), engine=made.get("engine"))
 
 
 # --- an uploaded video's own text --------------------------------------------------------
@@ -207,7 +217,7 @@ def parse(parameters: str | None) -> Made | None:
                 **({"type": entry["type"]} if isinstance(entry.get("type"), str) else {}),
                 **({"weight": entry["weight"]} if _finite(entry.get("weight")) else {}),
                 "modelVersionId": entry["modelVersionId"]})
-    fields = dict(re.findall(r"(?:^|, )([A-Z][\w ]*): ([^,]*)", details))
+    fields = dict(re.findall(r"(?:^|, )([A-Za-z][\w ]*): ([^,]*)", details))
     sampler: dict[str, Any] = {}
     for name, (key, kind) in _FIELDS.items():
         try:
@@ -218,7 +228,11 @@ def parse(parameters: str | None) -> Made | None:
             sampler[key] = value
     prompt, _, negative = "\n".join(lines[:at]).partition("Negative prompt:")
     seed = fields.get("Seed", "").strip()
+    ours = fields.get("engine", "").strip() == ENGINE
+    made_by = fields.get("workflow", "").strip().strip('"')
     return {"prompts": [line.strip() for line in prompt.splitlines() if line.strip()],
             "negative_prompt": negative.strip() or None, "sampler": sampler,
             "seed": int(seed) if seed.isdecimal() and len(seed) <= _SEED_DIGITS else None, "files": [], "resources": resources,
-            **({"model": fields["Model"].strip()} if fields.get("Model", "").strip() else {})}
+            **({"model": fields["Model"].strip()} if fields.get("Model", "").strip() else {}),
+            **({"engine": ENGINE} if ours else {}),
+            **({"technique": made_by} if ours and made_by in technique.ALL else {})}

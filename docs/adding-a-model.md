@@ -206,6 +206,7 @@ controls:
   lines:
     folder: loras                     # the ComfyUI model folder of `file`
     file: mymodel-lineart.safetensors
+    # copies: look                    # for a kind like `character` or `style` (see below)
     strength: 1.0                     # the default, measured
     drawing_strength: 0.7             # only if it can follow a `sketch` drawing
     # thin_drawing: true              # if the file paints a thick line into the image
@@ -233,6 +234,10 @@ that reads a second picture uses `$second_image` (a render then passes it as
 that works at one setting leaves `$strength` out: the chat is then told the kind
 takes no strength, and a caller that passes one is refused. Give a dial only when
 measuring shows it changes the picture.
+
+`copies` says what the new image takes from the earlier one: `shape` (the default: lines,
+depth, a pose) or `look` (who is in it, how it is drawn). Civitai then lists the image
+under controlnet for the first and img2img for the second.
 
 The first control in the file is the one used when the chat names none.
 

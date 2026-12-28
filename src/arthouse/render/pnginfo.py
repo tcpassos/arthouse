@@ -6,6 +6,9 @@ has file names. Civitai takes that from a `parameters` text chunk in the format 
 Automatic1111, ending in `Civitai resources: [{"type", "weight", "modelVersionId"}]`.
 An image with that chunk and no `workflow` chunk still opens in ComfyUI from its graph.
 
+It also takes the technique from there: the `workflow` of that text, a name of its own
+(see `technique`), when the text or the graph beside it says which engine ran.
+
 The text is written whenever the render's sampler is known, and only into PNG files:
 the settings and the model's file name always, `Civitai resources` when at least one file
 of the render has a known Civitai version. The pixels are not touched.
@@ -87,19 +90,23 @@ def file_title(name: str) -> str | None:
 
 def parameters_text(pkg: ModelPackage, sampler: dict[str, Any] | None, *, prompt: str,
                     negative_prompt: str | None, seed: int, width: int, height: int,
-                    params: dict[str, Any], lookup: VersionLookup) -> str | None:
+                    params: dict[str, Any], lookup: VersionLookup,
+                    technique: str | None = None) -> str | None:
     """The `parameters` text for one render, or None when its sampler is not known."""
     if not sampler or not {"steps", "cfg", "sampler_name"} <= sampler.keys():
         return None
     return compose(prompt, negative_prompt, sampler, seed=seed, width=width, height=height,
-                   model=model_name(pkg, params), resources=resources(pkg, params, lookup))
+                   model=model_name(pkg, params), resources=resources(pkg, params, lookup),
+                   technique=technique)
 
 
 def compose(prompt: str, negative_prompt: str | None, sampler: dict[str, Any], *,
             seed: int | None, width: int, height: int, model: str | None,
-            resources: list[dict]) -> str:
+            resources: list[dict], technique: str | None = None,
+            engine: str | None = None) -> str:
     """The text itself, for an image or a video. `sampler` has steps and a sampler name;
-    its scheduler and cfg, and `seed`, are left out when they are not known."""
+    its scheduler and cfg, `seed` and `technique` are left out when they are not known.
+    `engine` is for a file that may have lost its graph, which says it otherwise."""
     details = [f"Steps: {sampler['steps']}", f"Sampler: {sampler['sampler_name']}"]
     if sampler.get("scheduler"):
         details.append(f"Schedule type: {sampler['scheduler']}")
@@ -110,6 +117,12 @@ def compose(prompt: str, negative_prompt: str | None, sampler: dict[str, Any], *
     details.append(f"Size: {width}x{height}")
     if model:
         details.append(f"Model: {model}")
+    # Civitai reads these two names in lower case only.
+    if engine:
+        details.append(f"engine: {engine}")
+    if technique:
+        # Without quotes, a colon in a value starts another field.
+        details.append(f'workflow: "{technique}"' if ":" in technique else f"workflow: {technique}")
     if resources:
         details.append("Civitai resources: " + json.dumps(resources, separators=(",", ":")))
     lines = [prompt.strip()]

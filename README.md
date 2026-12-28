@@ -621,10 +621,26 @@ Upload such an image to Civitai and it shows the model and the LoRAs as linked
 resources. The graph stays in the image, so it still opens in ComfyUI. An image with no
 known file still carries its prompt and settings.
 
+The text also says how the image was made, and Civitai fills in the technique from it:
+
+| Made by | Technique on Civitai |
+|---|---|
+| A prompt alone | txt2img |
+| Following the lines, depth or pose of an image | controlnet |
+| Following the character or the style of an image | img2img (Civitai has none for a reference image) |
+| `inpaint`, `expand` | inpainting |
+| `redraw`, `instruct` | img2img |
+| `upscale` | that of the image enlarged |
+| A video from a prompt, from images, from the elements' pictures, continuing a video | txt2vid, img2vid, ref2vid, vid2vid |
+
+Civitai takes one technique from a file; add others on the post's page. Its Remix button
+reads it too: an img2img image can open there asking for a source image. A cut-out and a
+new angle of a place carry no text.
+
 A video gets the same text, in the mp4's `parameters` tag, without being encoded again.
 A video made from others (continued, cut, joined into a scene, made larger or smoother)
 names what those were made with: the prompts, models and LoRAs of all of them, and the
-settings of the first. The upscaler and the interpolation model are not named. An
+settings and technique of the first that has them (a continued video is vid2vid). The upscaler and the interpolation model are not named. An
 uploaded video keeps the text it came with. Civitai checks the prompt on upload, as it
 does for an image, so one refused prompt of a scene holds back the whole video.
 

@@ -367,6 +367,7 @@ controls:
     # so there is no dial; `beside` and `aligned` looked alike on portraits, and
     # `beside` is what the author gives for a new scene. The author's licence
     # disowns likenesses of real people made without their consent.
+    copies: look
     folder: loras
     file: krea2_identity_edit_v1_2_r64.safetensors
     nodes:
@@ -413,6 +414,7 @@ controls:
     # (the person first) spoils it. `ref_boost` is left at 1 for both: 2 gave
     # almost the same pictures, and any value but 1 makes the node build an extra
     # attention bias over the target and both references.
+    copies: look
     folder: loras
     file: krea2_identity_edit_v1_2_r64.safetensors
     nodes:
@@ -456,6 +458,7 @@ controls:
     # night market. The LoRA at 0.6, 1 and 1.4 differs little, so there is no dial.
     # `kv_cache` off and on gave the same quality over three seeds; on is about 5 s
     # faster.
+    copies: look
     folder: loras
     file: krea2_style_reference.safetensors
     nodes:

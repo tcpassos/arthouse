@@ -505,3 +505,28 @@ async def test_expand_refuses_what_it_cannot_do(world):
         assert refused["status"] == "error" and said in refused["error"], refused
     other = _summary(await server.edit(source.id, "redraw", sides=["right"]))
     assert other["status"] == "error" and "'sides' is for" in other["error"]
+
+
+@pytest.mark.asyncio
+async def test_each_edit_says_how_the_image_was_made(world):
+    fake, cfg, source = world
+    _upscaler_ready(fake)
+
+    async def made(generation_id: str, operation: str, **kw) -> tuple[str | None, str]:
+        done = _summary(await server.edit(generation_id, operation, **kw))
+        gen = gen_mod.load_generation(cfg.generations_dir, done["generation_id"])
+        return gen.technique, gen.parameters or ""
+
+    # An image saved before this was recorded: enlarged, it is still not known.
+    for kw in ({}, {"strength": 0.3}):
+        assert (await made(source.id, "upscale", **kw))[0] is None
+    source.technique = "txt2img:controlnet"
+    source.sampler = {"steps": 10, "cfg": 1.0, "sampler_name": "euler"}
+    gen_mod.save_generation(cfg.generations_dir, source)
+    for kw in ({}, {"strength": 0.3}):
+        key, text = await made(source.id, "upscale", **kw)
+        assert key == "txt2img:controlnet" and 'workflow: "txt2img:controlnet"' in text
+    key, text = await made(source.id, "redraw")
+    assert key == "img2img" and "workflow: img2img" in text
+    key, text = await made(source.id, "expand", sides=["right"])
+    assert key == "img2img:inpainting" and 'workflow: "img2img:inpainting"' in text
