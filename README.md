@@ -79,7 +79,7 @@ the player and the comparison from [mcp-media](https://github.com/tcpassos/mcp-m
 
 ## Status
 
-Version 0.27.0, still young. Images (Anima, Krea 2), video (Wan 2.2, LTX 2.5 and
+Version 0.28.0, still young. Images (Anima, Krea 2), video (Wan 2.2, LTX 2.5 and
 MiniMax H3 with sound), video finishing, character voices and views of a place (`angles`)
 render against a real ComfyUI on Runpod pods; all but video finishing also ran on a
 computer with an 8 GB card. On the pods, a local LLM in the chat image has driven images
@@ -437,7 +437,7 @@ docker run -d --name arthouse -p 127.0.0.1:8765:8765 -v arthouse-data:/data \
   -e ARTHOUSE_HTTP_TOKEN -e ARTHOUSE_PUBLIC_URL=http://localhost:8765 \
   -e ARTHOUSE_COMFYUI_URL=http://host.docker.internal:8188 \
   -v /path/to/ComfyUI/models:/comfyui/models -e ARTHOUSE_COMFYUI_MODELS_DIR=/comfyui/models \
-  tcpassos/arthouse:0.26.0
+  tcpassos/arthouse:0.28.0
 ```
 
 The last volume and variable are optional: without them arthouse renders, and does not
