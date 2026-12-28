@@ -38,6 +38,9 @@ PIP_TIMEOUT = 1800
 QUEUE_WAIT = 1800.0
 #: Pause between the two looks that must both find ComfyUI idle.
 SETTLE = 10.0
+#: How long a ComfyUI told to restart may take to stop answering, and then to be back.
+GONE_WAIT = 60.0
+BACK_WAIT = 600.0
 _REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}")
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 
@@ -277,6 +280,40 @@ def restart(base_url: str, headers: dict[str, str], command: str, *,
                 pass  # ComfyUI replaces itself before it answers
             return "restarting"
     return "not restarted: restart ComfyUI yourself; the new nodes load then."
+
+
+def wait_restarted(base_url: str, headers: dict[str, str], *,
+                   transport: httpx.BaseTransport | None = None,
+                   sleep: Callable[[float], None] = time.sleep) -> str:
+    """Wait for a ComfyUI that was told to restart to be back. Blocking. Says what happened.
+
+    The old process may still answer for a moment, so it has to be seen gone first; a
+    command that returns only once ComfyUI is back never shows that."""
+    with httpx.Client(base_url=base_url, headers=headers, timeout=15.0,
+                      transport=transport) as http:
+        def answers() -> bool | None:
+            """None when it cannot be told: a busy ComfyUI is slow, not gone."""
+            try:
+                return http.get("/system_stats").status_code == 200
+            except httpx.ReadTimeout:
+                return None
+            except httpx.HTTPError:
+                return False
+
+        def seen(wanted: bool, limit: float) -> bool:
+            deadline = time.monotonic() + limit
+            while answers() is not wanted:
+                if time.monotonic() >= deadline:
+                    return False
+                sleep(1.0)
+            return True
+
+        if not seen(False, GONE_WAIT):
+            return ("restarted, or never stopped: ComfyUI answers. If it still lacks the new "
+                    "nodes, restart it yourself.")
+        if not seen(True, BACK_WAIT):
+            return "not restarted: ComfyUI did not come back; its log says why"
+    return "restarted"
 
 
 def has_manager(http: httpx.Client) -> bool:

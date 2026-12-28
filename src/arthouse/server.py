@@ -107,7 +107,8 @@ after the user confirms it; `use_file` makes a model file the one every later re
 uses. `install_package` adds a model arthouse knows and ComfyUI lacks, and
 `install_node` a custom node, each only after the user agreed to what it lists. A file
 that a workflow or a model lacks comes only from `install_package` with the package a
-refusal names: never download it with `install_file` or any other way.
+refusal names: never download it with `install_file` or any other way. While something
+installs, follow it to its end as the tool's `next` says, then do what the user asked.
 `list_generations` lists earlier renders; `get_generation` opens one by id. If a
 render comes back "running", call `get_generation`. `get_guide` also lists video
 workflows: read that package's guide and run one with `run_workflow`; a result that
@@ -595,6 +596,7 @@ def forget_available() -> None:
     """Something was installed: what `available` found is out of date."""
     global _last_available
     _last_available = None
+    _area_ready_cache.clear()
     forget_ready()
     try:
         from arthouse import elements_page
@@ -2102,9 +2104,8 @@ def _lacking_lines(pkg: ModelPackage, workflow: str, lacking: dict[str, list[Any
             sources.setdefault(name, remedy["custom_node"])
     if _installing(pkg):
         return [f"{workflow} cannot run yet: package `{pkg.name}` is being installed now "
-                "(`check_environment` shows it under `installing`). Do not install anything "
-                "else and do not call this again now: tell the person it is installing and "
-                "stop. Run it again when they ask."]
+                "(`check_environment` shows it under `installing`). Install nothing else and do "
+                f"not call this again before it ends. {_wait_for_install()}"]
     lines = []
     for name in lacking.get("node_types", []):
         if name in sources:
@@ -2133,11 +2134,83 @@ def _installing(pkg: ModelPackage) -> bool:
     return job is not None and job.status == "running"
 
 
+def _environment_wait() -> int:
+    """The longest one `check_environment` call waits: as long as a render may hold one."""
+    return max(1, int(settings().render_wait))
+
+
+def _wait_for_install() -> str:
+    """What to do while an install runs: follow it to its end, then do what was asked."""
+    return (f"Tell the person in one line, then call check_environment(wait_seconds="
+            f"{_environment_wait()}) now, and again each time it says it is still going: the "
+            "person only learns that it ended from you. Once it ended, go on with what they "
+            "asked for, without asking them again.")
+
+
+def _installs_next() -> str | None:
+    """What `check_environment` says to do about installs: those that ended, each told
+    once, and the ones still going."""
+    lines = []
+    ended = jobs.ended_installs()
+    for job in ended:
+        job.told = True
+    done = [job for job in ended if job.status == "done"]
+    failed = [job.title for job in ended if job.status == "failed"]
+    if done:
+        lines.append(f"Installed: {', '.join(job.title for job in done)}. If the person's "
+                     "request needed it, go on with it now as `done` says, without asking "
+                     "them again.")
+    if any(str(note.get("comfyui", "")).startswith("not restarted")
+           for job in ended for note in job.done):
+        lines.append("But ComfyUI was not restarted, and the new nodes load only then: tell "
+                     "the person what `done` says of it first.")
+    if failed:
+        lines.append(f"Failed: {', '.join(failed)}. If the person's request needed it, tell "
+                     "them what failed and why (`done`); do not start it again unless they ask.")
+    if jobs.installs() or preinstall.waiting():
+        lines.append("Still installing. If the person's request needs it, call "
+                     f"check_environment(wait_seconds={_environment_wait()}) again now, and "
+                     "each time it says so, until it ends.")
+    return " ".join(lines) or None
+
+
+async def _comfyui_state() -> str:
+    try:
+        await _client().system_stats()
+    except ComfyError as exc:
+        return f"error: {exc}"
+    return "ok"
+
+
+async def _wait_installs(deadline: float) -> bool:
+    """Wait until an install ends, or there is none to wait for. False when time ran out
+    first. Says what is being installed as progress, again each minute."""
+    send, told = progress.reporter.get(), None
+    while not jobs.ended_installs():
+        running = jobs.installs()
+        # The ones in line start only once ComfyUI answers.
+        if not running and not (preinstall.waiting() and await _comfyui_state() == "ok"):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        job = next((job for job in running if job.doing), None)
+        if send is not None and job is not None and (doing := job.doing):
+            minutes = int((time.time() - job.started) / 60)
+            if (doing, minutes) != told:
+                told = doing, minutes
+                line = doing[0].upper() + doing[1:] + (f", {minutes} min" if minutes else "")
+                # A client that went away or stops reading must not end the wait.
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(send(line), timeout=5)
+        await asyncio.sleep(1)
+    return True
+
+
 def _package_remedy(pkg: ModelPackage) -> str:
     """What to do about a file of the package's own list that ComfyUI lacks."""
     if _installing(pkg):
-        return (f"Package `{pkg.name}` is being installed now: tell the person and stop. "
-                "Install nothing else meanwhile.")
+        return (f"Package `{pkg.name}` is being installed now: install nothing else meanwhile. "
+                f"If what the person asked for needs it: {_wait_for_install()}")
     if _install_unavailable() is None:
         return (f"It comes with package `{pkg.name}`: ask the person, then call "
                 f'install_package(package="{pkg.name}"), which first lists what it '
@@ -2388,13 +2461,10 @@ async def get_generation(generation_id: str, ctx: Context | None = None) -> list
                    follow=follow)
 
 
-#: Longest a single `check_environment` call waits for ComfyUI to come up. Kept under
-#: typical MCP client tool timeouts; the caller repeats the call to wait longer.
-MAX_ENVIRONMENT_WAIT = 90
-
-
 @mcp.tool()
-async def check_environment(wait_seconds: int = 0, package: str | None = None) -> str:
+@_reports_progress
+async def check_environment(wait_seconds: int = 0, package: str | None = None,
+                            ctx: Context | None = None) -> str:
     """Check that the plugin can render: a model package loads, ComfyUI answers, and
     every node type the workflow uses is installed. `ready` is true only when all three
     hold. Also reports what a machine needs to run the model (`requirements`) and
@@ -2403,7 +2473,7 @@ async def check_environment(wait_seconds: int = 0, package: str | None = None) -
     lacks (`missing_node_types`, and `controls_unavailable` for a way of following an
     image), `to_get_the_missing_nodes` says which are a custom node to install and
     which come with ComfyUI and need it updated. `installing` is there while
-    `install_package` or `install_node` works, and for a while after. When no single model is
+    something is installed, and for a while after; `installs_next` says what to do about it. When no single model is
     meant (none or several installed, and no `package`), it reports each one under
     `packages` instead.
     `keys` says whether the person's Civitai and Hugging Face keys are set, and where
@@ -2414,13 +2484,22 @@ async def check_environment(wait_seconds: int = 0, package: str | None = None) -
     no longer has.
 
     Args:
-        wait_seconds: Keep checking for up to this many seconds (at most 90) until
-            ComfyUI answers. Use it after starting a machine, and call again while
-            `ready` is false and the error says ComfyUI is not up yet.
+        wait_seconds: Wait up to this many seconds for a running install to end and for
+            ComfyUI to answer. Use it to follow an install, and after starting a machine;
+            call again while the install is still going or ComfyUI is not up yet.
         package: The model to check. Needed to read `requirements` before a ComfyUI
             exists, when arthouse knows more than one model.
     """
     cfg = settings()
+    wait = max(0, min(int(wait_seconds), _environment_wait()))
+    deadline = time.monotonic() + wait
+    if wait and not await _wait_installs(deadline):  # short: it is asked again and again
+        return json.dumps({"installing": [job.report() for job in jobs.installs()]
+                           + preinstall.reports(),
+                           "comfyui": await _comfyui_state(),
+                           "installs_next": f"{_installs_next()} If it does not, call it "
+                           "without wait_seconds for the whole report."},
+                          ensure_ascii=False, indent=2)
     await _ask_comfyui_folders()
     url, source = comfyui_url()
     report: dict[str, Any] = {"ready": False,
@@ -2445,6 +2524,8 @@ async def check_environment(wait_seconds: int = 0, package: str | None = None) -
     working = jobs.reports() + preinstall.reports()
     if working:
         report["installing"] = working
+    if installs_next := _installs_next():
+        report["installs_next"] = installs_next
     try:
         known = image_packages()
         # The package the caller means, when that needs no ComfyUI to tell.
@@ -2463,7 +2544,6 @@ async def check_environment(wait_seconds: int = 0, package: str | None = None) -
         _describe_variant(report, early, decided)
     else:
         report["packages"] = [await _package_report(pkg, None) for pkg in known.values()]
-    deadline = time.monotonic() + max(0, min(int(wait_seconds), MAX_ENVIRONMENT_WAIT))
     era = _ready_era
     while True:
         try:
@@ -4040,7 +4120,8 @@ async def install_file(url: str, kind: str = "lora", name: str | None = None,
     `.safetensors` file on huggingface.co, civitai.com or civitai.red; never replaces an existing
     file. When a download needs the person's Civitai or Hugging Face key, the answer
     says how they give it, never in chat. Afterwards
-    `list_library` shows the file. A large file goes on downloading in the background. When
+    `list_library` shows the file. A large file goes on downloading in the background:
+    follow it as `next` says. When
     this refuses because arthouse cannot install
     here, never download the file another way: tell the person and stop.
 
@@ -4251,10 +4332,8 @@ async def _download_job(key: str, use: bool, download: Callable[[Any], install_m
         jobs.forget(key)
         return result["report"]
     return {**current.report(), "use_when_done": bool(current.then.get("use")),
-            "next": "It runs in the background and can take many "
-            "minutes. Tell the person it started and stop there: do not call it again, and "
-            "do not keep asking. When they ask, or before the next thing that needs the "
-            "file, `check_environment` shows it under `installing`, with what to do next."}
+            "next": "It runs in the background and can take many minutes. "
+            + _wait_for_install()}
 
 
 def _free_bytes(folder: Path) -> int | None:
@@ -4700,7 +4779,11 @@ def _install_work(models: list[dict[str, Any]], wanted: list[dict[str, Any]],
             job.note(custom_node=done.name, requirements=done.requirements)
         if placed:
             job.step("waiting for ComfyUI to be idle, to restart it")
-            job.note(comfyui=nodes_mod.restart(url, headers, cfg.comfyui_restart))
+            said = nodes_mod.restart(url, headers, cfg.comfyui_restart)
+            if said == "restarting":
+                job.step("waiting for ComfyUI to be back")
+                said = nodes_mod.wait_restarted(url, headers)
+            job.note(comfyui=said)
         # What is installed changed: the next look asks ComfyUI again, and a client
         # that keeps its tool list is told if it changed.
         forget_available()
@@ -4761,8 +4844,7 @@ async def _install(key: str, title: str, models: list[dict[str, Any]],
     running = jobs.get(key)
     if running is not None and running.status == "running":
         return answer({**running.report(), "next": "It is still going; do not start it "
-                       "again, and do not keep asking. Tell the person and stop: "
-                       "`check_environment` shows it under `installing` when they ask."})
+                       "again. " + _wait_for_install()})
     if not models and not wanted and by_hand:
         return answer({"status": "custom nodes missing",
                        "note": "Every model file on the list is on ComfyUI's disk."})
@@ -4838,10 +4920,7 @@ async def _install(key: str, title: str, models: list[dict[str, Any]],
         await asyncio.to_thread(storage_mod.record_package, settings().data_dir, remember,
                                 models=models_root)
     return answer({**job.report(), **body, "next": "It runs in the background and can take "
-                   "many minutes. Tell the person it started and stop there: do not call "
-                   "`check_environment` again and again to wait for it. When they ask, or "
-                   "before the next thing that needs it, `check_environment` shows it "
-                   "under `installing`." + (f" {then}" if then else "")})
+                   "many minutes. " + _wait_for_install() + (f" {then}" if then else "")})
 
 
 async def _ask_key(ctx: Context | None, service: str, why: str) -> dict[str, Any]:
@@ -4886,8 +4965,8 @@ async def install_package(package: str, confirm: bool = False,
 
     Call it first without `confirm`: it answers what would be installed, how large the
     download is and how much room the disk has. Tell the person that, and call again
-    with `confirm=true` only after they agree. The install then runs in the background
-    and `check_environment` reports it under `installing`. Files already there are
+    with `confirm=true` only after they agree. The install then runs in the background:
+    follow it with `check_environment` and its `wait_seconds`, then go on with the request. Files already there are
     left alone, so calling again later goes on with what is still missing. Needs
     arthouse and ComfyUI on the same disk.
 
@@ -5134,7 +5213,7 @@ def _link_of(pkg: ModelPackage, folder: str, name: str) -> str | None:
 
 async def _busy() -> str | None:
     """Why no model file can be deleted now, or None."""
-    if any(jobs.running(prefix) for prefix in ("file:", "package:", "addon:", "node:")):
+    if jobs.installs():
         return "a download or an install is still running"
     if jobs.running(""):  # a scene or a video being improved, between two renders
         return "arthouse is still making something"
