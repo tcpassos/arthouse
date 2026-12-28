@@ -133,7 +133,7 @@ it), install the skills, and register the server. For Codex:
 git clone https://github.com/tcpassos/arthouse
 npx skills add tcpassos/arthouse --skill generate-image generate-video setup-environment -g -y -a codex
 codex mcp add arthouse --env ARTHOUSE_COMFYUI_AUTH="Bearer <token>" -- uv run --frozen --project /path/to/arthouse python -m arthouse.server
-codex mcp add danbooru -- uvx --from https://github.com/tcpassos/mcp-danbooru/archive/refs/tags/v0.6.0.tar.gz mcp-danbooru
+codex mcp add danbooru -- uvx --from https://github.com/tcpassos/mcp-danbooru/archive/refs/tags/v0.7.0.tar.gz mcp-danbooru
 ```
 
 Codex passes only a few environment variables to MCP servers, so give arthouse's with
@@ -144,7 +144,7 @@ Codex passes only a few environment variables to MCP servers, so give arthouse's
 {
   "mcpServers": {
     "arthouse": { "command": "uv", "args": ["run", "--frozen", "--project", "/path/to/arthouse", "python", "-m", "arthouse.server"] },
-    "danbooru": { "command": "uvx", "args": ["--from", "https://github.com/tcpassos/mcp-danbooru/archive/refs/tags/v0.6.0.tar.gz", "mcp-danbooru"] }
+    "danbooru": { "command": "uvx", "args": ["--from", "https://github.com/tcpassos/mcp-danbooru/archive/refs/tags/v0.7.0.tar.gz", "mcp-danbooru"] }
   }
 }
 ```
