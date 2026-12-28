@@ -187,8 +187,8 @@ the user brought (one a Civitai image they want copied uses, say), with its link
 never for a missing file; never download a model or a node any other way or into another folder. When a refusal
 says arthouse cannot install here, tell the user what is missing, with its link and
 what the refusal suggests, and stop: never fetch it with a shell, a script or the
-browser, nor look for ComfyUI's folders, even on this same computer. While a package
-installs, do not run the same call again: tell the user it is installing and stop.
+browser, nor look for ComfyUI's folders, even on this same computer. While something
+installs, follow it to its end as `next` says, then make what the user asked for.
 
 ## 6. Look, compare, and fix
 

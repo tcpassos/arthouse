@@ -84,6 +84,7 @@ def _git(monkeypatch, fake: FakeGit) -> FakeGit:
     real = nodes.install
     monkeypatch.setattr(nodes, "install", lambda *a, **kw: real(*a, run=fake, **kw))
     monkeypatch.setattr(nodes, "restart", lambda url, headers, command: "restarting")
+    monkeypatch.setattr(nodes, "wait_restarted", lambda url, headers: "restarted")
     return fake
 
 
@@ -170,7 +171,7 @@ async def test_a_node_is_placed_only_after_the_person_agreed(comfy, monkeypatch)
     assert ["git", "-C"] == fake.calls[1][:2] and fake.calls[1][-1] == "abc123"
     assert fake.calls[2][:4] == ["/usr/bin/python3", "-m", "pip", "install"]
     assert {"custom_node": "ComfyUI-Thing", "requirements": "installed"} in job.done
-    assert {"comfyui": "restarting"} in job.done
+    assert {"comfyui": "restarted"} in job.done
     assert not list(comfy.glob(".arthouse-node-*"))
     assert json.loads(await server.install_node(url))["status"] == "nothing to install"
 
@@ -386,13 +387,13 @@ async def test_a_file_a_workflow_lacks_points_at_install_package_not_at_its_link
     assert not server._lacks_package_files(pkg, {"node_types": ["RIFE"]})
 
 
-async def test_while_the_package_installs_a_run_is_told_to_stop(comfy):
+async def test_while_the_package_installs_a_run_is_told_to_wait_for_it(comfy):
     release = threading.Event()
     jobs.start("package:video", "package video", lambda job: release.wait(10))
     try:
         pkg, _ = server._workflows()["video.interpolate"]
         [line] = server._lacking_lines(pkg, "video.interpolate", NO_RIFE)
-        assert "being installed now" in line and "stop" in line
+        assert "being installed now" in line and "check_environment(wait_seconds=" in line
     finally:
         release.set()
     _wait("package:video")
@@ -567,3 +568,142 @@ async def test_a_listed_file_with_its_sha256_has_no_size_limit(comfy, monkeypatc
     job = _wait("addon:areas")
     assert job.status == "done", job.done
     assert (comfy / "models" / "diffusion_models" / "model.safetensors").read_bytes() == big
+
+
+# ----- following an install to its end -----------------------------------------------------
+
+async def test_the_wait_ends_with_the_install_and_says_to_go_on(comfy):
+    release = threading.Event()
+    jobs.start("package:video", "package video", lambda job: release.wait(10))
+    threading.Timer(0.3, release.set).start()
+    report = json.loads(await server.check_environment(wait_seconds=30))
+    assert report["installing"][0]["status"] == "done" and "ready" in report
+    assert "Installed: package video" in report["installs_next"]
+    assert "without asking" in report["installs_next"]
+    assert "again now" not in report["installs_next"]
+
+
+async def test_an_install_still_going_gets_a_short_answer(comfy):
+    release = threading.Event()
+    jobs.start("package:video", "package video", lambda job: release.wait(10))
+    try:
+        report = json.loads(await server.check_environment(wait_seconds=1))
+        assert set(report) == {"installing", "comfyui", "installs_next"} and report["comfyui"] == "ok"
+        assert report["installing"][0]["status"] == "running"
+        assert "again now" in report["installs_next"]
+        # Without a wait, the whole report, as before.
+        assert "ready" in json.loads(await server.check_environment())
+    finally:
+        release.set()
+    _wait("package:video")
+
+
+async def test_a_failed_install_is_told_and_not_started_again(comfy):
+    release = threading.Event()
+
+    def work(job):
+        release.wait(10)
+        job.note(file="x.safetensors", failed="HTTP 404")
+    jobs.start("package:video", "package video", work)
+    threading.Timer(0.3, release.set).start()
+    said = json.loads(await server.check_environment(wait_seconds=30))["installs_next"]
+    assert "Failed: package video" in said and "Installed" not in said
+
+
+async def test_an_install_that_ended_between_two_calls_is_told_once(comfy):
+    jobs.start("package:video", "package video", lambda job: None)
+    jobs.start("package:wan22", "package wan22", lambda job: job.note(failed="HTTP 404"))
+    _wait("package:video")
+    _wait("package:wan22")
+    said = json.loads(await server.check_environment(wait_seconds=30))["installs_next"]
+    assert "Installed: package video" in said and "Failed: package wan22" in said
+    assert "installs_next" not in json.loads(await server.check_environment(wait_seconds=30))
+
+
+async def test_a_comfyui_not_restarted_is_said_before_going_on(comfy):
+    jobs.start("node:x", "custom node x", lambda job: job.note(comfyui="not restarted: busy"))
+    _wait("node:x")
+    said = json.loads(await server.check_environment())["installs_next"]
+    assert "ComfyUI was not restarted" in said
+
+
+async def test_other_jobs_do_not_hold_the_wait(comfy):
+    release = threading.Event()
+    jobs.start("scene:1", "a scene", lambda job: release.wait(10))
+    try:
+        began = time.monotonic()
+        report = json.loads(await server.check_environment(wait_seconds=30))
+        assert time.monotonic() - began < 5
+        assert "installs_next" not in report
+    finally:
+        release.set()
+    _wait("scene:1")
+
+
+async def test_the_wait_never_passes_what_one_call_may_take(comfy, monkeypatch):
+    monkeypatch.setenv("ARTHOUSE_RENDER_WAIT", "1")
+    monkeypatch.setattr(server, "_settings", None)
+    release = threading.Event()
+    jobs.start("package:video", "package video", lambda job: release.wait(10))
+    try:
+        began = time.monotonic()
+        report = json.loads(await server.check_environment(wait_seconds=90))
+        assert time.monotonic() - began < 5
+        assert "wait_seconds=1)" in report["installs_next"]
+    finally:
+        release.set()
+    _wait("package:video")
+
+
+async def test_packages_in_line_are_waited_for_only_when_comfyui_answers(comfy, monkeypatch):
+    monkeypatch.setattr(server.preinstall, "waiting", lambda: ["video"])
+    assert await server._wait_installs(time.monotonic() - 1) is False
+
+    async def down(self):
+        raise server.ComfyUnreachable("down")
+    monkeypatch.setattr(type(server._client()), "system_stats", down)
+    assert await server._wait_installs(time.monotonic() + 30) is True
+
+
+async def test_the_wait_says_what_is_being_installed(comfy):
+    release, said = threading.Event(), []
+
+    def work(job):
+        job.step("downloading a.safetensors (10 MB)")
+        release.wait(10)
+
+    async def send(line):
+        said.append(line)
+        release.set()
+    jobs.start("package:video", "package video", work)
+    token = server.progress.reporter.set(send)
+    try:
+        assert await server._wait_installs(time.monotonic() + 30) is True
+    finally:
+        server.progress.reporter.reset(token)
+    assert said == ["Downloading a.safetensors (10 MB)"]
+
+
+@pytest.mark.parametrize("answers, said", [
+    ([200, 200, 502, None, 200], "restarted"),
+    ([200, "slow", 200, 200, 200], "restarted, or never stopped"),
+    ([None] * 9, "not restarted: ComfyUI did not come back"),
+])
+def test_a_restart_is_over_when_comfyui_went_away_and_came_back(monkeypatch, answers, said):
+    clock, left = [0.0], list(answers)
+    monkeypatch.setattr(nodes, "GONE_WAIT", 3.0)
+    monkeypatch.setattr(nodes, "BACK_WAIT", 4.0)
+    monkeypatch.setattr(nodes.time, "monotonic", lambda: clock[0])
+
+    def comfyui(request):
+        status = left.pop(0)
+        if status is None:
+            raise httpx.ConnectError("gone")
+        if status == "slow":
+            raise httpx.ReadTimeout("busy")
+        return httpx.Response(status, json={})
+
+    def sleep(seconds):
+        clock[0] += seconds
+    assert nodes.wait_restarted("http://c", {}, transport=httpx.MockTransport(comfyui),
+                                sleep=sleep).startswith(said)

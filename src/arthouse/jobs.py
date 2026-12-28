@@ -16,6 +16,8 @@ from typing import Any
 logger = logging.getLogger(__name__)
 #: A finished job is still reported for this long.
 KEEP = 3600.0
+#: What the keys of downloads and installs start with; a scene, say, is another job.
+INSTALLS = ("file:", "package:", "addon:", "node:")
 _lock = threading.Lock()
 _jobs: dict[str, Job] = {}
 
@@ -33,6 +35,8 @@ class Job:
     then: dict[str, Any] = field(default_factory=dict)
     #: Reported for as long as arthouse runs, not only for `KEEP`: nobody waited for it.
     keep: bool = False
+    #: Its end was already told to the chat (`ended_installs`).
+    told: bool = False
 
     def step(self, doing: str) -> None:
         self.doing = doing
@@ -88,6 +92,19 @@ def running(prefix: str, but: str | None = None) -> bool:
     with _lock:
         return any(k.startswith(prefix) and not (but and k.startswith(but))
                    and j.status == "running" for k, j in _jobs.items())
+
+
+def installs() -> list[Job]:
+    """The downloads and installs running now."""
+    with _lock:
+        return [j for k, j in _jobs.items() if k.startswith(INSTALLS) and j.status == "running"]
+
+
+def ended_installs() -> list[Job]:
+    """The downloads and installs that ended and whose end nobody was told yet."""
+    with _lock:
+        return [j for k, j in _jobs.items()
+                if k.startswith(INSTALLS) and j.status != "running" and not j.told]
 
 
 def reports() -> list[dict[str, Any]]:

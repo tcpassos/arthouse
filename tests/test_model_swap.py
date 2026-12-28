@@ -184,7 +184,8 @@ async def test_a_long_download_goes_on_in_the_background(pod, monkeypatch):
     monkeypatch.setattr(install, "_fetch", lambda *a: (go.wait(20), real(*a)))
     monkeypatch.setattr(server, "DOWNLOAD_WAIT", 0.05)
     out = await get(f"{LINK}?fileId=2", use=True)
-    assert out["status"] == "running" and EROS in out["what"] and "stop there" in out["next"]
+    assert out["status"] == "running" and EROS in out["what"] 
+    assert "check_environment(wait_seconds=" in out["next"] and "without asking" in out["next"]
     assert (await get(f"{LINK}?fileId=2", use=True))["status"] == "running"  # not twice
     assert (await delete())["status"] == "refused"
     assert choices.read(pod.parent / "data", "h3") == {}
