@@ -39,8 +39,8 @@ Tags, prompt structure and negative prompts come from its guide, never from memo
   or the setting. If the user says to surprise them, pick one yourself.
   When more than one image model is installed and the concepts would not all use the
   same one, end each line with the model it would use.
-- **They want options, or cannot decide** on a pose, a face, an outfit: `open_tagbook`
-  (mcp-danbooru), if there, shows pictures; their pick comes back.
+- **They want options** on a pose, a face, an outfit: `open_tagbook`; on a character:
+  `open_characters` (mcp-danbooru, if there). They pick by pictures.
 
 One round of questions at most. Never ask about tags, weights or technical settings.
 
