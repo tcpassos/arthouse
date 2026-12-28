@@ -3894,7 +3894,7 @@ def _retag(gen_id: str, pkg: ModelPackage) -> None:
             text = pnginfo.parameters_text(
                 pkg, gen.sampler, prompt=gen.prompt, negative_prompt=gen.negative_prompt,
                 seed=gen.seed, width=gen.width, height=gen.height, params=gen.params,
-                lookup=_civitai_lookup(pkg))
+                lookup=_civitai_lookup(pkg), technique=gen.technique)
             if not text or text == gen.parameters:
                 return
             if gen_mod.retag(gen, text, _output_dirs()):
@@ -3981,9 +3981,12 @@ def made_with(gen: gen_mod.Generation | None) -> dict[str, Any] | None:
     elif not gen.prompt_id and gen.source_id:     # cut from another video
         sources_of = [gen.source_id]
     cfg = settings()
-    return videotag.merge([*(made_with(gen_mod.load_generation(cfg.generations_dir, gen_id))
-                             for gen_id in sources_of if gen_id != gen.id),
-                           videotag.own(gen)])
+    own = videotag.own(gen)
+    made = videotag.merge([*(made_with(gen_mod.load_generation(cfg.generations_dir, gen_id))
+                             for gen_id in sources_of if gen_id != gen.id), own])
+    if own and own.get("technique"):     # continued: how it was, not how the first part was
+        made["technique"] = own["technique"]
+    return made
 
 
 def tag_video(gen: gen_mod.Generation) -> bool:
@@ -7750,6 +7753,7 @@ async def _upscale_plain(pkg: ModelPackage, source: Generation, spec: modelpkg.E
         source=source, operation="upscale", size=f"{size[0]}x{size[1]}", width=size[0],
         height=size[1], params=kept,
         sampler=source.sampler if made_with is not None else None,
+        technique=source.technique,
         **({"prompt": prompt} if (prompt or "").strip() else {}),
         **({"negative_prompt": negative_prompt}
            if negative_prompt is not None and pkg.negative else {}))
@@ -7919,7 +7923,10 @@ async def edit(generation_id: str, operation: str, prompt: str | None = None,
                 (upscaler.file, size) if upscaler is not None else None),
             record={"size": source.size if same_size else f"{size[0]}x{size[1]}",
                     "width": size[0], "height": size[1],
-                    "source_id": source.id, "strength": used})
+                    "source_id": source.id, "strength": used,
+                    # Enlarged, it is still made as it was: not known, for an older image.
+                    **({"technique": source.technique}
+                       if operation == "upscale" and source.operation != IMPORT else {})})
         if operation == "inpaint":
             kept_mask = canvas.mask_path(cfg.data_dir, source.id).with_name(f"{gen.id}.used.png")
             kept_mask.parent.mkdir(parents=True, exist_ok=True)

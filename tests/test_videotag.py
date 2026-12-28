@@ -199,6 +199,7 @@ async def test_a_run_tags_its_video_and_comfyuis_own_file(comfy, monkeypatch, tm
     out = await _run("clips.image_to_video", {"prompt": "the fox turns", "image": _media(),
                                               "seed": 7, "steps": 6})
     text = videotag.read(Path(out["video_path"]))
+    assert ", engine: ComfyUI, workflow: img2vid, " in text
     assert text.startswith("the fox turns\n") and "Steps: 6" in text and "Seed: 7" in text
     assert '"modelVersionId":2057465' in text and "Size: 64x48" in text
     assert asked == [("diffusion_models", "hi.safetensors")]
@@ -303,3 +304,23 @@ def test_an_uploaded_video_keeps_its_own_text(comfy, tmp_path):  # noqa: F811
     taken = scene_server.take_upload("s--1.bin", video.read_bytes())
     gen = gen_mod.load_generation(server.settings().generations_dir, taken["generation_id"])
     assert videotag.read(Path(gen.images[0])) == text == gen.parameters
+
+
+def test_a_continued_video_is_made_from_video_and_a_cut_as_its_source_was(comfy, tmp_path):  # noqa: F811
+    cfg = server.settings()
+    cfg.images_dir.mkdir(parents=True, exist_ok=True)
+    source = _saved(_video(cfg.images_dir / "a.mp4", 10), prompt="a fox", run=_ran("ink"),
+                    technique="img2vid")
+    pkg = server.packages()["clips"]
+    name = next(n for n in pkg.workflows() if n != "image_to_video")
+    key = next(k for k, s in server.workflow_mod.inputs_of(pkg, name).items() if s.type == "video")
+    more = {"workflow": name, "params": {key: source.id}, "technique": "vid2vid"}
+    longer = _saved(_video(cfg.images_dir / "b.mp4", 20), prompt="it runs", run=_ran("oil"), **more)
+    smoother = _saved(_video(cfg.images_dir / "c.mp4", 20), run={"files": [], "samplers": []}, **more)
+    assert server.made_with(longer)["technique"] == "vid2vid"
+    assert server.made_with(longer)["prompts"] == ["a fox", "it runs"]
+    assert server.made_with(smoother)["technique"] == "img2vid"
+    out = cfg.images_dir / "cut.mp4"
+    montage.cut(Path(source.images[0]), out, start=0, end=0.3)
+    scene_server._register(out, operation=scene_server.CLIP, model="clips", source=source)
+    assert videotag.read(out).endswith(", engine: ComfyUI, workflow: img2vid")

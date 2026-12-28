@@ -21,7 +21,7 @@ from typing import Any
 from pydantic import BaseModel, Field, ValidationError
 
 from arthouse.modelpkg import ModelPackage, PackageError
-from arthouse.render import library, pnginfo, runinfo, slots
+from arthouse.render import library, pnginfo, runinfo, slots, technique
 from arthouse.render.client import (
     ComfyClient,
     ComfyExecutionFailed,
@@ -63,6 +63,9 @@ class Generation(BaseModel):
     #: `runinfo.read_run`). None for a generation ComfyUI did not make, and for one made
     #: before it was recorded.
     run: dict[str, Any] | None = None
+    #: How it was made, as Civitai names it (see `technique`). None when nothing says so:
+    #: a file ComfyUI did not make, and one made before it was recorded.
+    technique: str | None = None
     #: Text written into the image's `parameters` chunk: the settings, and the Civitai
     #: resources the render used. None when the render's sampler is not known.
     parameters: str | None = None
@@ -319,13 +322,16 @@ async def start(client: ComfyClient, pkg: ModelPackage, generations_dir: Path, *
     `edit` changes the filled graph before it is sent, for an operation built on the
     `generate` workflow (see `render.edit`); `record` then holds what the generation
     stores in place of the workflow's own values: `size`, `width`, `height`,
-    `source_id`, `strength`, `control`. `swap` is passed to `build_graph`."""
+    `source_id`, `strength`, `control`, and a `technique` other than the operation's
+    own. `swap` is passed to `build_graph`."""
     used_seed = random_seed() if seed is None else int(seed)
     graph, resolved = build_graph(pkg, prompt=prompt, negative_prompt=negative_prompt,
                                   seed=used_seed, size=size, params=params, swap=swap)
     if edit is not None:
         edit(graph)
     record = dict(record or {})
+    made_by = record.pop("technique") if "technique" in record else technique.of_image(
+        pkg, operation, record.get("control"))
     resolved = {**resolved, **{key: record.pop(key) for key in ("size", "width", "height")
                                if key in record}}
     # The UI workflow describes the graph as the package ships it, not an edited one.
@@ -340,7 +346,7 @@ async def start(client: ComfyClient, pkg: ModelPackage, generations_dir: Path, *
         seed=used_seed, size=resolved["size"], width=resolved["width"],
         height=resolved["height"], params=resolved["params"],
         sampler=pnginfo.sampler_of(graph), run=runinfo.read_run(graph, swap),
-        comfyui_url=client.base_url, **record)
+        technique=made_by, comfyui_url=client.base_url, **record)
     save_generation(generations_dir, gen)
     return gen
 
@@ -498,7 +504,7 @@ async def finish(client: ComfyClient, gen: Generation, generations_dir: Path, im
         gen.parameters = pnginfo.parameters_text(
             pkg, gen.sampler, prompt=gen.prompt, negative_prompt=gen.negative_prompt,
             seed=gen.seed, width=gen.width, height=gen.height, params=gen.params,
-            lookup=civitai_version)
+            lookup=civitai_version, technique=gen.technique)
     images_dir.mkdir(parents=True, exist_ok=True)
     for index, ref in enumerate(refs):
         data = await client.download(ref)

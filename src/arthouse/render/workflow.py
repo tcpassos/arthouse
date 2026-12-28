@@ -33,7 +33,7 @@ from arthouse.modelpkg import (
     ParamSpec,
     targets,
 )
-from arthouse.render import library, runinfo, slots
+from arthouse.render import library, runinfo, slots, technique
 from arthouse.render.client import (
     ComfyClient,
     ComfyExecutionFailed,
@@ -641,6 +641,7 @@ async def start(client: ComfyClient, pkg: ModelPackage, name: str, generations_d
     ui_workflow = pkg.ui_workflows.get(name)
     prompt_id = await client.submit(
         graph, extra_pnginfo={"workflow": ui_workflow} if ui_workflow else None)
+    makes_video = op.output is not None and op.output.type == "video"
     size = values.get("size", "")
     width, height = op.sizes.get(size, (0, 0))
     gen = Generation(
@@ -651,6 +652,8 @@ async def start(client: ComfyClient, pkg: ModelPackage, name: str, generations_d
         params={key: value for key, value in values.items()
                 if key not in ("prompt", "negative_prompt", "seed", "size")},
         run=runinfo.read_run(graph), comfyui_url=client.base_url, notes=notes,
+        technique=technique.of_video({specs[key].type for key in media}, bool(pictures))
+        if makes_video else None,
         prompt_sent=followed.prompt if followed else None,
         elements=followed.elements if followed else None,
         references=[about for _, about in followed.pictures] if followed else None,

@@ -355,6 +355,7 @@ controls:
     # colour and a beard come over, not the person. The reference cropped to the
     # render's shape or whole made little difference. A drawing is not a character:
     # no drawing_strength.
+    copies: look
     folder: loras
     file: anima-role-ref-kv-v2.0.safetensors
     strength: 1.0
@@ -383,6 +384,7 @@ controls:
     # nothing. Weight 2 is only a little stronger than 1, so there is no dial. The
     # node's own reference guidance (`ref_guidance_on`) makes Anima-Turbo worse:
     # flat, saturated colours.
+    copies: look
     folder: loras
     file: snapref_v2s_pre1_fp8.safetensors
     nodes:

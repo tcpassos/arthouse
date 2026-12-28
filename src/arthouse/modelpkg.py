@@ -689,6 +689,9 @@ class Control(BaseModel):
     #: The ComfyUI model folder that holds `file`.
     folder: str
     file: str
+    #: What the new image takes from the one followed: its shapes (lines, depth, a
+    #: pose) or its look (who is in it, how it is drawn). See `render.technique`.
+    copies: Literal["shape", "look"] = "shape"
     #: How strongly the image is followed when the caller does not say.
     strength: float = Field(gt=0, le=2, default=1.0)
     #: The same for a drawing the user made (see the `sketch` tool), which has no
