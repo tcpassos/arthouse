@@ -141,7 +141,7 @@ A comunidade não tem consenso sobre passos (4, 6 ou 8), shift (5, 8 em quatro p
 | `ModelAttentionBackend` (core) | Oferece "comfy kitchen attention" (INT8; também `--use-ck-attention`), por workflow e sem wheel. Não seleciona Sage | Medir. Se ganhar sem perda visível, entra fixo no grafo: funciona igual nos dois hospedeiros |
 | `VAEDecodeTiled` (core) | Baixa o pico de VRAM na decodificação | Medir o custo; candidato a ficar fixo por causa das placas de 12 a 16 GB |
 | `--fast fp16_accumulation`, `--reserve-vram`, `--vram-headroom` | Flags do core | Medir ao lado do LLM (cerca de 20 GB de VRAM) |
-| `--disable-smart-memory` | O entrypoint base inicia o ComfyUI com ela e repassa argumentos extras | Medir a troca entre os dois modelos com e sem ela |
+| `--disable-smart-memory` | Até a imagem 0.28.0, o entrypoint base iniciava o ComfyUI com ela; ele repassa argumentos extras | Medir a troca entre os dois modelos com e sem ela |
 | `TorchCompileModel`, `EasyCache`, `LazyCache` (core) | O primeiro desliga a VRAM dinâmica do modelo e a imagem não tem compilador; com 4 passos os outros quase não têm o que reaproveitar | Não usar agora |
 | NAG | O `NAGuidance` do core provavelmente não age no Wan; o que funciona é `WanVideoNAG` (KJNodes) | Fatia 3, com o KJNodes, se a medição mostrar valor |
 
