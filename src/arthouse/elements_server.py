@@ -1950,6 +1950,10 @@ def _keyframe_next(scene: Scene, left: int, made: list[dict[str, Any]],
         return ("The pictures are in the editor, on their blocks: say so in a sentence. The "
                 "user changes one there or asks you (scene_keyframe with that block); "
                 "generating the video is as get_scene says.")
+    if starts and srv._offers_pages(ctx):
+        return (f"Call show_images with {json.dumps(starts)}, labelled with the block "
+                "numbers, and ask whether to generate the video or change a picture "
+                "(scene_keyframe with that block).")
     if len(starts) >= 2:
         return (f"Show them with make_board {starts}, labelled with the block numbers, "
                 "and ask whether to generate the video or change a picture "

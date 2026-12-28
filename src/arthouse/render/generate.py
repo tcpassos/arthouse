@@ -96,6 +96,8 @@ class Generation(BaseModel):
     #: The earlier image this one was made to follow: {kind, generation_id, strength}.
     #: A list of two when it followed two at once.
     control: dict[str, Any] | list[dict[str, Any]] | None = None
+    #: The versions of one prompt made in one call (`count`), this one among them, in order.
+    versions: list[str] | None = None
     #: The elements a `render` put in from its prompt's @Name mentions (as mentioned).
     elements: list[str] | None = None
     #: The prompt as the model read it, when arthouse wrote part of it (the names and the
