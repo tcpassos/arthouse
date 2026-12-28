@@ -180,12 +180,12 @@ As imagens geradas pelo plugin instalado ficam em
   de teste do chat (`3ctbupfv6hspgc`) já não existem.
 - **Templates públicos do Runpod**: `9q2fj7ovm4` ("ComfyUI One-Click Deploy", imagem
   `tcpassos/comfyui-cloud:cu130`, volume de 50 GB) e `ga9y5isj3z` ("ComfyUI One-Click
-  Deploy with Chat", imagem `tcpassos/comfyui-cloud-chat:0.28.0`, portas 8080 e 8188,
+  Deploy with Chat", imagem `tcpassos/comfyui-cloud-chat:0.28.1`, portas 8080 e 8188,
   `ARTHOUSE_REF=v0.28.0`, `CONFIG_URL` no config do Anima da mesma tag, sem
   `ARTHOUSE_MODEL`, disco do contêiner de 40 GB e volume de 60 GB). O volume fica em
   60 GB por decisão do Tiago de 13/12; o texto do template avisa que vídeo (`wan22` ou `ltx25`,
   cerca de 40 GB cada) pede um pod com 110 GB, e os dois juntos cerca de 150 GB.
-  Regravado para a 0.28.0 no lançamento (item 87, imagem do chat 0.28.0), sem as variáveis
+  Regravado para a 0.28.0 no lançamento (item 87; a imagem do chat passou à 0.28.1 no mesmo dia), sem as variáveis
   `LLM_*` e `MMPROJ_*`: o LLM vem do bloco `chat` do config, ou do padrão da imagem
   (Qwen4-35B-A3B de 3 bits, `LLM_PARALLEL` 2, `LLM_CTX` 98304). Também sem
   `COMFYUI_TOKEN` nem senha no env. O texto do template está em
@@ -202,7 +202,8 @@ As imagens geradas pelo plugin instalado ficam em
   acima desse nível (visto em 11 de dezembro no pod `m22ug6p6tufjak`, já encerrado).
   Pod de teste da sessão continua sem chaves.
 - **Docker Hub** (28/12/2026: a 0.28.0 de `comfyui-cloud`, `comfyui-cloud-chat`, `arthouse-chat`
-  e `arthouse` traz o ComfyUI v0.50.0 nas duas primeiras; abaixo, o estado de 14/12):
+  e `arthouse` traz o ComfyUI v0.50.0 nas duas primeiras, que têm também a 0.28.1, sem
+  `--disable-smart-memory`; abaixo, o estado de 14/12):
   - `tcpassos/comfyui-cloud`: `latest` e `cu130` (mesma imagem, ComfyUI v0.47.1, refeitas
     em 14/12 com a tela de login da 8188), `bake-v1` (ComfyUI v0.47.1, de 2/12) e `cu128` (aposentada
     em 14/12: congelada com ComfyUI v0.21.1, de maio, sem novas construções).

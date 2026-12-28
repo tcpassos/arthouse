@@ -29,7 +29,7 @@ the chat LLM.
 Also found by the check and missing below: core has `EasyCache`/`LazyCache` (a step
 cache), SeedVR2 nodes, `--reserve-vram` and `--vram-headroom`, and `WanImageToVideo`
 has a `ref_pad_image` input worth trying on the extend seam; `TorchCompileModel` turns
-dynamic VRAM off for the model it compiles; with `--disable-smart-memory` the pod's RAM
+dynamic VRAM off for the model it compiles; with `--disable-smart-memory` (the pod image up to 0.28.0) the pod's RAM
 is a constraint as well as its VRAM.
 
 ---
@@ -170,7 +170,7 @@ A third route may exist: core `ModelAttentionBackend` (045, 085). The values see
 
 Two facts from the image repo that change the premise:
 - `chat/Dockerfile:87` sets `INSTALL_SAGE=false`. The base image installs Sage at boot; the chat image, which is the one the plugin drives, does not unless the template overrides it.
-- `entrypoint.sh:370` always starts ComfyUI with `--disable-smart-memory`. That affects model load and unload between the high and low pass and makes the published 4090D timings a poor predictor.
+- `entrypoint.sh:370` always started ComfyUI with `--disable-smart-memory` up to the 0.28.0 image. That affects model load and unload between the high and low pass and makes the published 4090D timings a poor predictor.
 
 ## 3. What to measure on the pod, in order
 
