@@ -40,9 +40,12 @@ matters: a list cannot say who is where.
 - **No tags, no weights, no quality words.** `1girl`, `score_9`, `masterpiece`,
   `(word:1.2)` and `<lora:...>` mean nothing here. Emphasis comes from saying a thing
   early and describing it concretely.
-- **No negative prompt.** The model does not take one. Do not write "no people" or
-  "without cars" either: a thing you name tends to appear. Describe what is there
-  instead ("an empty street").
+- **No negative prompt, and no "no ..." in the prompt.** A thing you name can
+  appear. Never write "no ...", "without ..." or "free of ...": write what is there. "A
+  clean-shaven face", never "no mustache"; "an empty street", never "no people". The
+  words of a sign stay as given.
+- **Never write what is normal anyway** ("five fingers on each hand"): say what the hands
+  do.
 - **Describe, do not instruct.** Write what the picture shows, not "make it more
   dramatic". Replace mood words with what causes the mood: light, weather, posture,
   expression.
