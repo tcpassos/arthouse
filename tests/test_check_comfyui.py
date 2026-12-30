@@ -91,7 +91,11 @@ async def test_what_comfyui_answers_to_a_graph_that_cannot_start(status, body, s
         async def cancel(self, prompt_id):
             cancelled.append(prompt_id)
 
-    transport = httpx.MockTransport(lambda request: httpx.Response(status, text=body))
+    def answer(request):
+        assert request.url.path == "/api/prompt"
+        return httpx.Response(status, text=body)
+
+    transport = httpx.MockTransport(answer)
     async with httpx.AsyncClient(transport=transport) as http:
         assert await check.validate(Client(), http, graph(), gpu=False) == said
     assert cancelled == (["p1"] if status == 200 else [])

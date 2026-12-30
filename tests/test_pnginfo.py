@@ -216,15 +216,15 @@ class FakeComfy:
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
-        if path == "/prompt":
+        if path == "/api/prompt":
             self.submitted.append(json.loads(request.content))
             return httpx.Response(200, json={"prompt_id": "pid-1", "node_errors": {}})
-        if path == "/history/pid-1":
+        if path == "/api/history/pid-1":
             return httpx.Response(200, json={"pid-1": {
                 "status": {"status_str": "success", "completed": True},
                 "outputs": {"9": {"images": [
                     {"filename": "arthouse_00001_.png", "subfolder": "", "type": "output"}]}}}})
-        if path == "/view":
+        if path == "/api/view":
             return httpx.Response(200, content=_png({"prompt": "{}"}))
         return httpx.Response(404)
 

@@ -150,17 +150,17 @@ class FakeComfy:
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
-        if path == "/upload/image":
+        if path == "/api/upload/image":
             body = request.read()
             start = body.index(b"\r\n\r\n", body.index(b'name="image"')) + 4
             self.uploaded.append(Image.open(io.BytesIO(body[start:])).copy())
             name = body.split(b'filename="')[1].split(b'"')[0].decode()
             return httpx.Response(200, json={"name": name, "subfolder": "", "type": "input"})
-        if path == "/prompt":
+        if path == "/api/prompt":
             self.submitted.append(json.loads(request.content)["prompt"])
             return httpx.Response(200, json={"prompt_id": f"pid-{len(self.submitted)}",
                                              "node_errors": {}})
-        if path.startswith("/history/"):
+        if path.startswith("/api/history/"):
             pid = path.rsplit("/", 1)[1]
             if self.fail_detection and pid == "pid-1":
                 return httpx.Response(200, json={pid: {
@@ -173,13 +173,13 @@ class FakeComfy:
                 "status": {"status_str": "success", "completed": True},
                 "outputs": {"9": {"images": [{"filename": f"{pid}.png", "subfolder": "",
                                               "type": kind}]}}}})
-        if path == "/view":
+        if path == "/api/view":
             if request.url.params.get("type") == "temp":
                 return httpx.Response(200, content=_png(self.mask))
             return httpx.Response(200, content=_png(Image.new("RGB", (896, 1152), "red")))
-        if path.startswith("/models/"):
+        if path.startswith("/api/models/"):
             return httpx.Response(200, json=["anima-turbo-v1.2b.safetensors"])
-        if path == "/object_info":
+        if path == "/api/object_info":
             return httpx.Response(200, json=self.info)
         return httpx.Response(404)
 
@@ -299,7 +299,7 @@ async def test_the_guide_answers_when_object_info_is_not_json(monkeypatch, tmp_p
     original = fake.__call__
 
     def html(request):
-        if request.url.path == "/object_info":
+        if request.url.path == "/api/object_info":
             return httpx.Response(200, content=b"<html>proxy</html>")
         return original(request)
 

@@ -41,21 +41,21 @@ class Comfy:
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
-        if path == "/object_info":
+        if path == "/api/object_info":
             return httpx.Response(200, json={
                 name: {"input": {"required": inputs}} for name, inputs in self.nodes.items()})
-        if path == "/system_stats":
+        if path == "/api/system_stats":
             return httpx.Response(200, json={"system": {"argv": self.argv}, "devices": []})
-        if path.startswith("/models/"):
+        if path.startswith("/api/models/"):
             return httpx.Response(200, json=[])
-        if path == "/upload/image":
+        if path == "/api/upload/image":
             name = request.content.split(b'filename="')[1].split(b'"')[0].decode()
             self.uploads.append(name)
             return httpx.Response(200, json={"name": name, "subfolder": ""})
-        if path == "/prompt":
+        if path == "/api/prompt":
             self.graphs.append(json.loads(request.content)["prompt"])
             return httpx.Response(200, json={"prompt_id": "p1"})
-        if path.startswith("/history/"):
+        if path.startswith("/api/history/"):
             self.history_reads += 1
             if self.state == "silent":
                 raise httpx.ReadTimeout("loading a model", request=request)
@@ -67,10 +67,10 @@ class Comfy:
                     ["execution_success", {"timestamp": 1_120_000}]]},
                 "outputs": {"9": {"images": [{"filename": "clip_00001_.mp4", "subfolder": "video",
                                               "type": "output"}], "animated": [True]}}}})
-        if path == "/queue":
+        if path == "/api/queue":
             running = [[0, "p1", {}, {}, []]] if self.state == "running" else []
             return httpx.Response(200, json={"queue_running": running, "queue_pending": []})
-        if path == "/view":
+        if path == "/api/view":
             return httpx.Response(200, content=self.video)
         return httpx.Response(404)
 

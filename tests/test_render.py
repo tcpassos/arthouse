@@ -202,12 +202,12 @@ class FakeComfy:
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
-        if path == "/prompt":
+        if path == "/api/prompt":
             if self.reject:
                 return httpx.Response(400, json=self.reject)
             self.submitted.append(json.loads(request.content))
             return httpx.Response(200, json={"prompt_id": "pid-1", "node_errors": {}})
-        if path == "/history/pid-1":
+        if path == "/api/history/pid-1":
             self.polls += 1
             if self.polls <= self.polls_before_done:
                 return httpx.Response(200, json={})
@@ -217,7 +217,7 @@ class FakeComfy:
                     "messages": [["execution_error", self.error]]}, "outputs": {}}})
             return httpx.Response(200, json={"pid-1": {
                 "status": {"status_str": "success", "completed": True}, "outputs": self.outputs}})
-        if path == "/view":
+        if path == "/api/view":
             self.viewed.append(dict(request.url.params))
             return httpx.Response(200, content=_png())
         return httpx.Response(404)
@@ -282,8 +282,10 @@ async def test_slow_render_stays_running_and_resumes(pkg, tmp_path):
 @pytest.mark.asyncio
 async def test_an_image_comfyui_lost_fails_only_where_it_was_sent(pkg, tmp_path):
     def restarted(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"queue_running": [], "queue_pending": []}
-                              if request.url.path == "/queue" else {})
+        if request.url.path == "/api/queue":
+            return httpx.Response(200, json={"queue_running": [], "queue_pending": []})
+        known = request.url.path == "/api/history/pid-1"
+        return httpx.Response(200 if known else 404, json={})
 
     gens, images = tmp_path / "generations", tmp_path / "images"
     gen = await gen_mod.start(_client(FakeComfy()), pkg, gens, prompt="p")
@@ -303,8 +305,10 @@ async def test_a_slow_image_is_followed_like_a_video(pkg, tmp_path, monkeypatch)
     monkeypatch.setattr(server, "_settings", None)
 
     def rendering(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"queue_running": [[0, "pid-1"]], "queue_pending": []}
-                              if request.url.path == "/queue" else {})
+        if request.url.path == "/api/queue":
+            return httpx.Response(200, json={"queue_running": [[0, "pid-1"]], "queue_pending": []})
+        known = request.url.path == "/api/history/pid-1"
+        return httpx.Response(200 if known else 404, json={})
 
     asked: list[str | None] = []
     monkeypatch.setattr(server, "_client_of",
@@ -501,13 +505,13 @@ class StallingComfy(FakeComfy):
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
-        if path in ("/history/pid-1", "/queue"):
-            if path == "/history/pid-1":
+        if path in ("/api/history/pid-1", "/api/queue"):
+            if path == "/api/history/pid-1":
                 self.calls += 1
             if self.calls in self.silent:
                 self.clock.now += self.stall
                 raise httpx.ReadTimeout("no answer", request=request)
-            if path == "/queue":
+            if path == "/api/queue":
                 running = [[0, "pid-1"]] if self.queue_state == "running" else []
                 return httpx.Response(200, json={"queue_running": running, "queue_pending": []})
             if self.calls < self.done_on:
@@ -576,7 +580,7 @@ async def test_history_502_counts_as_silence(clock):
     seen = {"n": 0}
 
     def proxy(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/history/pid-1":
+        if request.url.path == "/api/history/pid-1":
             seen["n"] += 1
             if seen["n"] <= 2:
                 return httpx.Response(502)

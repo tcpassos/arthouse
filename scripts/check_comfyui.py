@@ -204,7 +204,7 @@ async def validate(client: ComfyClient, http: httpx.AsyncClient, graph: dict,
                    gpu: bool) -> list[str]:
     """What ComfyUI itself has against a graph that cannot start."""
     try:
-        response = await http.post(f"{client.base_url}/prompt", json={"prompt": graph})
+        response = await http.post(f"{client.base_url}/api/prompt", json={"prompt": graph})
         answer = response.json()
     except (httpx.HTTPError, ValueError) as exc:
         return [f"ComfyUI did not validate it ({type(exc).__name__})"]

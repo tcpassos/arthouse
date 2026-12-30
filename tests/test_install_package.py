@@ -328,7 +328,7 @@ def test_comfyui_is_not_restarted_while_it_works(tmp_path):
     state = {"busy": 2, "ran": 0}
 
     def comfy(request):
-        if request.url.path == "/queue":
+        if request.url.path == "/api/queue":
             state["busy"] -= 1
             return httpx.Response(200, json={"queue_running": [1] * max(state["busy"], 0),
                                              "queue_pending": []})
@@ -353,12 +353,14 @@ def test_without_a_command_comfyui_manager_restarts_it_when_there():
 
     def comfy(request):
         asked.append((request.method, request.url.path))
-        if request.url.path == "/queue":
+        if request.url.path == "/api/queue":
             return httpx.Response(200, json={"queue_running": [], "queue_pending": []})
-        return httpx.Response(200, text="V3")
+        if request.url.path in ("/api/manager/version", "/api/manager/reboot"):
+            return httpx.Response(200, text="V3")
+        return httpx.Response(404)
 
     assert nodes.restart("http://c", {}, "", transport=httpx.MockTransport(comfy)) == "restarting"
-    assert ("POST", "/manager/reboot") in asked
+    assert ("POST", "/api/manager/reboot") in asked
     none = httpx.MockTransport(lambda r: httpx.Response(404))
     assert "yourself" in nodes.restart("http://c", {}, "", transport=none)
 
@@ -696,6 +698,7 @@ def test_a_restart_is_over_when_comfyui_went_away_and_came_back(monkeypatch, ans
     monkeypatch.setattr(nodes.time, "monotonic", lambda: clock[0])
 
     def comfyui(request):
+        assert request.url.path == "/api/system_stats"
         status = left.pop(0)
         if status is None:
             raise httpx.ConnectError("gone")

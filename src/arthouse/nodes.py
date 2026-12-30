@@ -248,7 +248,7 @@ def restart(base_url: str, headers: dict[str, str], command: str, *,
         idle = False
         while True:
             try:
-                queue = http.get("/queue").json()
+                queue = http.get("/api/queue").json()
                 busy = len(queue.get("queue_running", [])) + len(queue.get("queue_pending", []))
             except (httpx.HTTPError, ValueError, AttributeError):
                 busy = 0  # not answering: there is nothing to interrupt
@@ -275,7 +275,7 @@ def restart(base_url: str, headers: dict[str, str], command: str, *,
             return "restarting"
         if has_manager(http):
             try:
-                http.post("/manager/reboot", json={})
+                http.post("/api/manager/reboot", json={})
             except httpx.HTTPError:
                 pass  # ComfyUI replaces itself before it answers
             return "restarting"
@@ -294,7 +294,7 @@ def wait_restarted(base_url: str, headers: dict[str, str], *,
         def answers() -> bool | None:
             """None when it cannot be told: a busy ComfyUI is slow, not gone."""
             try:
-                return http.get("/system_stats").status_code == 200
+                return http.get("/api/system_stats").status_code == 200
             except httpx.ReadTimeout:
                 return None
             except httpx.HTTPError:
@@ -318,6 +318,6 @@ def wait_restarted(base_url: str, headers: dict[str, str], *,
 
 def has_manager(http: httpx.Client) -> bool:
     try:
-        return http.get("/manager/version").status_code == 200
+        return http.get("/api/manager/version").status_code == 200
     except httpx.HTTPError:
         return False

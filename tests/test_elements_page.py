@@ -340,12 +340,12 @@ def test_cancel_stops_the_render_in_comfyui_and_keeps_nothing(world, monkeypatch
 
     def held(request: httpx.Request) -> httpx.Response:
         path = request.url.path
-        if path == "/history/pid-1":
+        if path == "/api/history/pid-1":
             return httpx.Response(200, json={})          # still running
-        if path == "/queue":
+        if path == "/api/queue":
             return httpx.Response(200, json={"queue_running": [[0, "pid-1"]],
                                              "queue_pending": []})
-        if path == "/interrupt":
+        if path == "/api/interrupt":
             asked.append(path)
             return httpx.Response(200, json={})
         return fake(request)

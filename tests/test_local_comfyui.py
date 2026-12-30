@@ -94,9 +94,9 @@ def _comfyui(tmp_path: Path, *, listed: dict[str, list[str]] | None = None,
         asked.append(request.url.path)
         if request.url.path == "/internal/folder_paths":
             return httpx.Response(status, json=paths)
-        if request.url.path.startswith("/models/"):
-            return httpx.Response(200, json=listed.get(request.url.path[len("/models/"):], []))
-        if request.url.path == "/system_stats" and argv is not None:
+        if request.url.path.startswith("/api/models/"):
+            return httpx.Response(200, json=listed.get(request.url.path[len("/api/models/"):], []))
+        if request.url.path == "/api/system_stats" and argv is not None:
             return httpx.Response(200, json={"system": {"argv": argv}})
         return httpx.Response(404)
     return models, httpx.MockTransport(answer), asked

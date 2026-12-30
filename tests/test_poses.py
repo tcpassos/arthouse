@@ -79,23 +79,23 @@ class PoseComfy(FakeComfy):
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
-        if path == "/object_info":
+        if path == "/api/object_info":
             return httpx.Response(200, json=self.info)
-        if path == "/history/pid-1" and self.submitted and "joints" in self.submitted[-1]:
+        if path == "/api/history/pid-1" and self.submitted and "joints" in self.submitted[-1]:
             return httpx.Response(200, json={"pid-1": {
                 "status": {"status_str": "success", "completed": True},
                 "outputs": {name: {"3d": [{"filename": f"{name}.glb", "subfolder": "arthouse",
                                            "type": "output"}]} for name in ("joints", "bones")}
                 | {"seen": {"images": [{"filename": "seen.png", "subfolder": "",
                                         "type": "temp"}]}}}})
-        if path == "/history/pid-1" and self.failed:
+        if path == "/api/history/pid-1" and self.failed:
             return httpx.Response(200, json={"pid-1": {
                 "status": {"status_str": "error", "messages": []}, "outputs": {}}})
-        if path == "/view" and request.url.params["filename"] == "seen.png":
+        if path == "/api/view" and request.url.params["filename"] == "seen.png":
             buffer = io.BytesIO()
             Image.new("RGB", (64, 64), self.seen).save(buffer, format="PNG")
             return httpx.Response(200, content=buffer.getvalue())
-        if path == "/view" and request.url.params["filename"].endswith(".glb"):
+        if path == "/api/view" and request.url.params["filename"].endswith(".glb"):
             name = request.url.params["filename"].removesuffix(".glb")
             self.views.append((name, request.headers.get("range")))
             data = _glb(FILES[self.scene][name])

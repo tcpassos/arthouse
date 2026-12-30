@@ -66,12 +66,12 @@ class Comfy(rw.Comfy):
     name, body = "line_00001_.flac", tone()
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
-        if request.url.path.startswith("/history/") and self.state == "done":
+        if request.url.path.startswith("/api/history/") and self.state == "done":
             return httpx.Response(200, json={"p1": {
                 "status": {"completed": True, "status_str": "success", "messages": []},
                 "outputs": {"9": {"audio": [{"filename": self.name, "subfolder": "audio",
                                              "type": "output"}]}}}})
-        if request.url.path == "/view":
+        if request.url.path == "/api/view":
             return httpx.Response(200, content=self.body)
         return super().__call__(request)
 

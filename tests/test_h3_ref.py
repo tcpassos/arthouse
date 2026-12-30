@@ -88,7 +88,7 @@ def _with_output(fake):
     """The run ends in this package's own save node."""
     def answer(request):
         response = fake(request)
-        if not request.url.path.startswith("/history/"):
+        if not request.url.path.startswith("/api/history/"):
             return response
         body = response.json()
         for entry in body.values():

@@ -172,7 +172,7 @@ class SceneComfy(Comfy):
         self.short, self.long = short, long
 
     def __call__(self, request):
-        if request.url.path == "/view":
+        if request.url.path == "/api/view":
             graph = self.graphs[-1]
             continued = any(node["class_type"] == "LoadVideo" for node in graph.values())
             return httpx.Response(200, content=self.long if continued else self.short)

@@ -1,7 +1,7 @@
 """ComfyUI HTTP client — submit a graph, wait for it, fetch the images.
 
-Talks to ComfyUI's own routes directly (`/prompt`, `/history`, `/view`,
-`/object_info`); no MCP server or custom node sits in between. Each failure mode
+Talks to ComfyUI's own routes directly (`/api/prompt`, `/api/history`,
+`/api/view`, `/api/object_info`); no MCP server or custom node sits in between. Each failure mode
 a caller must tell apart is its own exception, because the right reaction differs:
 fix the workflow (validation), fix the environment (unreachable), change an input
 (no new image), or just wait longer (timeout).
@@ -175,7 +175,7 @@ class ComfyClient:
         return prompt_id
 
     async def _post_prompt(self, payload: dict[str, Any]) -> str:
-        response = await self._request("POST", "/prompt", content=json.dumps(payload),
+        response = await self._request("POST", "/api/prompt", content=json.dumps(payload),
                                        headers={"Content-Type": "application/json"})
         try:
             data = response.json() if response.content else {}
@@ -183,35 +183,35 @@ class ComfyClient:
             data = {}
         if response.status_code >= 400 or (isinstance(data, dict) and data.get("node_errors")):
             raise ComfyRejected(_describe_rejection(
-                data, f"ComfyUI /prompt returned HTTP {response.status_code}: {response.text[:300]}"))
+                data, f"ComfyUI /api/prompt returned HTTP {response.status_code}: {response.text[:300]}"))
         prompt_id = data.get("prompt_id") if isinstance(data, dict) else None
         if not prompt_id:
-            raise ComfyRejected(f"ComfyUI /prompt returned no prompt_id: {response.text[:300]}")
+            raise ComfyRejected(f"ComfyUI /api/prompt returned no prompt_id: {response.text[:300]}")
         return str(prompt_id)
 
     async def history(self, prompt_id: str, *, timeout: float = POLL_TIMEOUT) -> dict | None:
         """The /history entry for a prompt, or None while it is still queued or running."""
-        response = await self._request("GET", f"/history/{prompt_id}", timeout=timeout)
+        response = await self._request("GET", f"/api/history/{prompt_id}", timeout=timeout)
         if response.status_code >= 500:
             # A proxy in front of a stopped or restarting ComfyUI (Runpod answers 502).
             raise ComfyUnreachable(f"ComfyUI at {self.base_url} answered HTTP "
-                                   f"{response.status_code} for /history")
+                                   f"{response.status_code} for /api/history")
         if response.status_code != 200:
             return None
         try:
             entry = response.json().get(prompt_id)
         except (ValueError, AttributeError) as exc:
-            raise ComfyUnreachable(f"ComfyUI at {self.base_url} answered /history with "
+            raise ComfyUnreachable(f"ComfyUI at {self.base_url} answered /api/history with "
                                    "something that is not its JSON") from exc
         return entry if isinstance(entry, dict) else None
 
     async def queued(self, prompt_id: str, *, timeout: float = POLL_TIMEOUT) -> str | None:
         """Where a prompt is in ComfyUI's queue: "running", "pending", "absent", or
         None when /queue cannot say."""
-        response = await self._request("GET", "/queue", timeout=timeout)
+        response = await self._request("GET", "/api/queue", timeout=timeout)
         if response.status_code >= 500:
             raise ComfyUnreachable(f"ComfyUI at {self.base_url} answered HTTP "
-                                   f"{response.status_code} for /queue")
+                                   f"{response.status_code} for /api/queue")
         try:
             data = response.json() if response.status_code == 200 else None
         except ValueError:
@@ -313,18 +313,18 @@ class ComfyClient:
         """Take a prompt that has not started off ComfyUI's queue. Best effort: a prompt
         already running is left to finish."""
         try:
-            await self._request("POST", "/queue", json={"delete": [prompt_id]})
+            await self._request("POST", "/api/queue", json={"delete": [prompt_id]})
         except ComfyError:
             logger.debug("could not take %s off the queue", prompt_id, exc_info=True)
 
     async def download(self, image: dict[str, str]) -> bytes:
         """Fetch one image's bytes through /view."""
-        response = await self._request("GET", "/view", timeout=60.0, params=image)
+        response = await self._request("GET", "/api/view", timeout=60.0, params=image)
         if response.status_code >= 500:
             raise ComfyUnreachable(f"ComfyUI at {self.base_url} answered HTTP "
-                                   f"{response.status_code} for /view")
+                                   f"{response.status_code} for /api/view")
         if response.status_code != 200:
-            raise ComfyError(f"ComfyUI /view returned HTTP {response.status_code} "
+            raise ComfyError(f"ComfyUI /api/view returned HTTP {response.status_code} "
                              f"for {image.get('filename')}")
         return response.content
 
@@ -334,10 +334,10 @@ class ComfyClient:
         data = bytearray()
         try:
             async with self._http(60.0) as http, http.stream(
-                    "GET", "/view", params=file,
+                    "GET", "/api/view", params=file,
                     headers={"Range": f"bytes=0-{limit - 1}"}) as response:
                 if response.status_code not in (200, 206):
-                    raise ComfyError(f"ComfyUI /view returned HTTP {response.status_code} "
+                    raise ComfyError(f"ComfyUI /api/view returned HTTP {response.status_code} "
                                      f"for {file.get('filename')}")
                 async for piece in response.aiter_bytes():
                     data += piece
@@ -353,10 +353,10 @@ class ComfyClient:
         """Put a file in ComfyUI's input folder (the route takes a video as well).
         Returns the name a `LoadImage` or `LoadVideo` node takes for it."""
         response = await self._request(
-            "POST", "/upload/image", timeout=120.0,
+            "POST", "/api/upload/image", timeout=120.0,
             files={"image": (name, data, content_type)}, data={"overwrite": "true"})
         if response.status_code != 200:
-            raise ComfyError(f"ComfyUI /upload/image returned HTTP {response.status_code}")
+            raise ComfyError(f"ComfyUI /api/upload/image returned HTTP {response.status_code}")
         info = response.json()
         sub = info.get("subfolder") or ""
         return f"{sub}/{info['name']}" if sub else str(info["name"])
@@ -365,20 +365,20 @@ class ComfyClient:
         """Take a job off ComfyUI's queue, or stop it if it is the one running."""
         where = await self.queued(prompt_id)
         if where == "pending":
-            await self._request("POST", "/queue", json={"delete": [prompt_id]})
+            await self._request("POST", "/api/queue", json={"delete": [prompt_id]})
         elif where == "running":
-            await self._request("POST", "/interrupt", json={"prompt_id": prompt_id})
+            await self._request("POST", "/api/interrupt", json={"prompt_id": prompt_id})
 
     async def system_stats(self) -> dict:
         """ComfyUI's version and devices (from /system_stats). A cheap "is it up" probe.
 
         A proxy in front of a machine that is still booting answers 404 or 5xx here, so
         any non-200 is reported as unreachable rather than as a ComfyUI error."""
-        response = await self._request("GET", "/system_stats", timeout=15.0)
+        response = await self._request("GET", "/api/system_stats", timeout=15.0)
         if response.status_code != 200:
             raise ComfyUnreachable(
                 f"ComfyUI at {self.base_url} answered HTTP {response.status_code} to "
-                "/system_stats; it is not up yet, or the address is wrong")
+                "/api/system_stats; it is not up yet, or the address is wrong")
         try:
             data = response.json()
         except ValueError:
@@ -388,28 +388,28 @@ class ComfyClient:
         return data
 
     async def model_files(self, folder: str) -> list[str]:
-        """File names ComfyUI will load from one model folder (`GET /models/<folder>`)."""
-        response = await self._request("GET", f"/models/{folder}", timeout=30.0)
+        """File names ComfyUI will load from one model folder (`GET /api/models/<folder>`)."""
+        response = await self._request("GET", f"/api/models/{folder}", timeout=30.0)
         if response.status_code != 200:
             kind = UnknownModelFolder if response.status_code == 404 else ComfyError
             raise kind(
                 f"ComfyUI at {self.base_url} answered HTTP {response.status_code} to "
-                f"/models/{folder}")
+                f"/api/models/{folder}")
         try:
             data = response.json()
         except ValueError:
             data = None
         if not isinstance(data, list):
-            raise ComfyError(f"/models/{folder} did not return a list of files")
+            raise ComfyError(f"/api/models/{folder} did not return a list of files")
         return [str(name) for name in data]
 
     async def object_info(self) -> dict[str, Any]:
         """Every node class ComfyUI has registered, with its inputs (from /object_info)."""
-        response = await self._request("GET", "/object_info", timeout=60.0)
+        response = await self._request("GET", "/api/object_info", timeout=60.0)
         if response.status_code != 200:
             raise ComfyUnreachable(
                 f"ComfyUI at {self.base_url} answered HTTP {response.status_code} to "
-                "/object_info; it is not up yet, or the address is wrong")
+                "/api/object_info; it is not up yet, or the address is wrong")
         data = response.json()
         if not isinstance(data, dict):
             raise ComfyUnreachable(f"{self.base_url} answered, but not as a ComfyUI")

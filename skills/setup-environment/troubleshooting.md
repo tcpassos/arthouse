@@ -18,7 +18,7 @@ which one it is and that the two must match. Never ask for either value in chat.
 ## The address answers 404 or 502
 
 **Evidence:** `connect` or `check_environment` reports that ComfyUI answered HTTP 404
-or 502 to `/system_stats`.
+or 502 to `/api/system_stats`.
 
 **Cause:** the proxy is up but ComfyUI is not listening yet. On a first boot it is
 still downloading models. Wait and call `check_environment` again. If it lasts more
