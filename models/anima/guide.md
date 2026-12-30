@@ -106,7 +106,13 @@ or 2.5D look, names an artist's style, or a style LoRA is in use.
 - **Position first, then action.** "Sitting on the window ledge with one knee
   drawn up, she holds a cup in both hands."
 - **Say what the character is doing.** A character reduced to a posture and a facial
-  expression gives a stiff image. Name the action and where the hands are.
+  expression gives a stiff image. Name the action and where the hands are. Write "in
+  one hand", never "right hand": the model does not follow which hand. When the user asks
+  for one, write it and check the image. Never write "five fingers": a hand that holds
+  something can open to show them.
+- **To leave out a piece an outfit usually brings, add "no ..." in its owner's
+  sentence:** "a black dress and a white apron, no maid headdress". Describing only
+  what is worn instead often leaves it in. Check the image: it can stay.
 - **Expression and pose: the tag's own words, inside the sentence.** "looks at the viewer
   with a smug smile", "sits in wariza on the floor". Find the tag with `search_tags` or
   `suggest_tags`. In a blind test of 24 scenes the image was right 24 times with the tag
@@ -211,8 +217,8 @@ when it is what the image is about; otherwise the sentences carry it.
 
 ## Camera and light vocabulary
 
-These are the forms the model knows. Film terms such as "rim lighting",
-"chiaroscuro", "god rays" or "cinematic lighting" are not tags and work poorly.
+These are the forms the model knows. Prefer them to film terms: `backlighting`, not
+"rim light"; `light rays`, not "volumetric lighting".
 
 - Shot size: `close-up`, `portrait`, `upper body`, `cowboy shot`, `full body`,
   `wide shot`
@@ -305,17 +311,12 @@ Request: Frieren and Fern sharing an umbrella in the rain.
 ```
 safe, 2girls, frieren, fern (sousou no frieren), sousou no frieren, shared umbrella
 
-On the left, Fern, with long purple hair, blunt bangs and purple eyes, wearing a black robe over a white dress, holds the umbrella in her right hand above them both and looks sideways with a small frown.
+On the left, Fern, with long purple hair, blunt bangs and purple eyes, wearing a black robe over a white dress, holds the umbrella in one hand above them both and looks sideways with a small frown.
 
 On the right, Frieren, an elf with long white hair in twintails, green eyes and pointy ears, wearing a white capelet over a striped shirt and a white skirt, walks with her shoulder against Fern's, eyes down on an open grimoire held in both hands.
 
 street, pavement, lantern, rain, puddle, dusk, cowboy shot, from side, anime coloring
 ```
-
-A near-identical prompt was rendered and gave the scene as written. Note what it does:
-`shared umbrella` is the one scene-wide tag in block 1; each girl is named once, with
-her look and her action in the same sentence; each sentence opens with left or right;
-and who holds the umbrella is stated outright.
 
 ## When an image comes back wrong
 

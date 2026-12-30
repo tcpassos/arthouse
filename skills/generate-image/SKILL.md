@@ -52,7 +52,7 @@ Before any tag, write down what the image shows, in plain language:
 Summary:   one sentence
 Moment:    build-up | peak | aftermath | quiet
 Cast:      who is in the frame
-Action:    what each character is doing, and with which hands
+Action:    what each character is doing, and what the hands do
 Layout:    who is where: left, right, foreground, behind
 Contact:   who touches whom, and how
 Wardrobe:  canon outfit, another's (looked up), or what differs
@@ -99,6 +99,10 @@ or when they ask.
 Translate the sheet into a prompt by following the guide from step 1 exactly. When
 the guide tells you to verify tags and the tag tools apply to this model, do it in one
 `check_tags` call (from mcp-danbooru) before rendering, and fix what it reports.
+
+Name in the prompt only what should be seen: a model can draw what is named, even
+after "no" or "without". What the sheet says is absent goes in only the way the guide
+gives; when it gives none, leave it out of the prompt.
 
 Write the prompt in English, whatever language the user writes in: the models
 here were trained on English captions and tags, and other languages lose details
@@ -377,8 +381,8 @@ anchor (point 3) differs.
 5. **Carry what changed.** Add a line "Changed so far:" to the card when a scene
    changes something that should last (the coat is off, she is wet, she now holds the
    letter) and keep it in later scenes until the story undoes it. When something is
-   taken off, write what is there instead ("an open collar with no neckerchief", "a
-   bare white t-shirt"). A piece that belongs to an outfit (the neckerchief of a sailor
+   taken off, change the wardrobe line to what is worn now, and leave the piece out the
+   way the model's guide says. A piece that belongs to an outfit (the neckerchief of a sailor
    uniform, the tie of a suit) can still come back, with or without a reference, and a
    lower strength does not stop it. Look for it in each result; when it is back, tell
    the user and offer to take it off that image with an `edit` of that area.
