@@ -169,13 +169,13 @@ class FakeComfyWs:
         await ws.wait_closed()
 
     def http(self, request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/prompt":
+        if request.url.path == "/api/prompt":
             self.submitted.set()
             body = json.loads(request.content)
             assert body["client_id"] == progress.CLIENT_ID
             self.asked_ids.append(body["prompt_id"])
             return httpx.Response(200, json={"prompt_id": "p1", "node_errors": {}})
-        if request.url.path == "/history/p1":
+        if request.url.path == "/api/history/p1":
             if not self.sent.is_set():
                 return httpx.Response(200, json={})
             return httpx.Response(200, json={"p1": {

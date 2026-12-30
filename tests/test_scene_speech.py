@@ -155,12 +155,12 @@ class SpeechComfy:
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
-        if path == "/upload/image":
+        if path == "/api/upload/image":
             return httpx.Response(200, json={"name": f"up{len(self.graphs)}", "subfolder": ""})
-        if path == "/prompt":
+        if path == "/api/prompt":
             self.graphs.append(json.loads(request.content)["prompt"])
             return httpx.Response(200, json={"prompt_id": f"p{len(self.graphs)}"})
-        if path.startswith("/history/"):
+        if path.startswith("/api/history/"):
             pid = path.rsplit("/", 1)[1]
             if self.holds:
                 return httpx.Response(200, json={})
@@ -175,15 +175,15 @@ class SpeechComfy:
                               "animated": [True]}}
             return httpx.Response(200, json={pid: {"outputs": out, "status": {
                 "status_str": "success", "completed": True}}})
-        if path == "/view":
+        if path == "/api/view":
             sound = request.url.params["filename"].endswith("flac")
             return httpx.Response(200, content=_sound(self.seconds) if sound else self.clip)
-        if path == "/queue":
+        if path == "/api/queue":
             running = [[0, f"p{len(self.graphs)}", {}, {}, []]] if self.holds else []
             if request.method == "POST":
                 self.cancelled += 1
             return httpx.Response(200, json={"queue_running": running, "queue_pending": []})
-        if path == "/interrupt":
+        if path == "/api/interrupt":
             self.cancelled, self.holds = self.cancelled + 1, False
             return httpx.Response(200, json={})
         return httpx.Response(404)

@@ -213,7 +213,7 @@ def _outputs(http: httpx.Client, models: Path) -> tuple[Path, ...]:
     beside `models` (ComfyUI's default). Absolute folders that exist here only."""
     argv: list = []
     try:
-        response = http.get("/system_stats")
+        response = http.get("/api/system_stats")
         if response.status_code == 200:
             found = (response.json().get("system") or {}).get("argv")
             argv = found if isinstance(found, list) else []
@@ -287,6 +287,6 @@ def _proven(http: httpx.Client, folders: dict[str, tuple[Path, ...]]) -> bool:
 
 def _listed(http: httpx.Client, kind: str) -> list[str]:
     """The files ComfyUI lists of a kind; none when it does not know the kind."""
-    response = http.get(f"/models/{quote(kind)}")
+    response = http.get(f"/api/models/{quote(kind)}")
     names = response.json() if response.status_code == 200 else None
     return [n for n in names if isinstance(n, str) and n] if isinstance(names, list) else []

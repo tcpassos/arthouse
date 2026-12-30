@@ -136,24 +136,24 @@ class FakeComfy:
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
-        if path == "/upload/image":
+        if path == "/api/upload/image":
             body = request.read()
             start = body.index(b"\r\n\r\n", body.index(b'name="image"')) + 4
             self.uploaded.append(Image.open(io.BytesIO(body[start:])).copy())
             name = body.split(b'filename="')[1].split(b'"')[0].decode()
             return httpx.Response(200, json={"name": name, "subfolder": "", "type": "input"})
-        if path == "/prompt":
+        if path == "/api/prompt":
             self.submitted.append(json.loads(request.content)["prompt"])
             return httpx.Response(200, json={"prompt_id": "pid-1", "node_errors": {}})
-        if path == "/history/pid-1":
+        if path == "/api/history/pid-1":
             return httpx.Response(200, json={"pid-1": {
                 "status": {"status_str": "success", "completed": True},
                 "outputs": {"9": {"images": [{"filename": "o.png", "subfolder": "", "type": "output"}]}}}})
-        if path == "/view":
+        if path == "/api/view":
             return httpx.Response(200, content=_png())
-        if path.startswith("/models/"):
+        if path.startswith("/api/models/"):
             return httpx.Response(200, json=self.files)
-        if path == "/object_info" and self.types is not None:
+        if path == "/api/object_info" and self.types is not None:
             return httpx.Response(200, json={name: {} for name in self.types})
         return httpx.Response(404)
 

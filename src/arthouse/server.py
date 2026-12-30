@@ -4761,7 +4761,7 @@ async def _nodes_to_get(config: dict, provides: dict[str, list[str]] | None = No
 
 async def _has_manager() -> bool:
     try:
-        return (await _client()._request("GET", "/manager/version")).status_code == 200
+        return (await _client()._request("GET", "/api/manager/version")).status_code == 200
     except (ComfyError, AttributeError):
         return False
 
@@ -5270,7 +5270,7 @@ async def _busy() -> str | None:
     if jobs.running(""):  # a scene or a video being improved, between two renders
         return "arthouse is still making something"
     try:
-        queue = (await _client()._request("GET", "/queue")).json()
+        queue = (await _client()._request("GET", "/api/queue")).json()
     except (ComfyError, AttributeError, ValueError) as exc:
         if isinstance(exc.__cause__, httpx.ConnectError):
             return None  # it is not running, so it renders nothing
@@ -5394,7 +5394,7 @@ async def remove_file(kind: str, name: str, package: str | None = None,
             return refused(f"the list of deleted files could not be written ({exc}).")
     try:
         # ComfyUI may still hold it in memory.
-        await _client()._request("POST", "/free",
+        await _client()._request("POST", "/api/free",
                                  json={"unload_models": True, "free_memory": True})
     except (ComfyError, AttributeError):
         pass

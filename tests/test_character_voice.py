@@ -250,12 +250,12 @@ class _VoiceComfy(FakeComfy):
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
-        if path == "/upload/image":
+        if path == "/api/upload/image":
             self.uploaded.append("x")
             return httpx.Response(200, json={"name": f"up{len(self.uploaded)}.flac"})
-        if path == "/view":
+        if path == "/api/view":
             return httpx.Response(200, content=_sound())
-        if path == "/prompt":
+        if path == "/api/prompt":
             if self.fails:
                 return httpx.Response(500, json={"error": "no room on the card"})
             self.graphs.append(json.loads(request.content)["prompt"])

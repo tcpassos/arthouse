@@ -68,13 +68,13 @@ def comfy(monkeypatch, tmp_path):
                            node=True, separator="/", status=200)
 
     def answer(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/object_info":
+        if request.url.path == "/api/object_info":
             nodes = {"SaveVideo": {"input": {"required": {}}}}
             if fake.node:
                 nodes["Speak"] = {"input": {"required": {
                     "model_name": ["COMBO", {"options": ["VoxCPM2", "VoxCPM1.5"]}]}}}
             return httpx.Response(200, json=nodes)
-        if request.url.path == "/models/tts" and fake.node:
+        if request.url.path == "/api/models/tts" and fake.node:
             found = [p.relative_to(disk / "tts").as_posix().replace("/", fake.separator)
                      for p in disk.rglob("*") if p.suffix in (".safetensors", ".pth")]
             return httpx.Response(fake.status, json=found)

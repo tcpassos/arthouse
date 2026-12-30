@@ -259,7 +259,7 @@ async def test_an_older_node_without_the_second_input_is_refused(world, monkeypa
     inner = fake.__call__
 
     def answer(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/object_info":
+        if request.url.path == "/api/object_info":
             return httpx.Response(200, json=old)
         return inner(request)
     monkeypatch.setattr(server, "_client", lambda: server.ComfyClient(

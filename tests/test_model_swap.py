@@ -45,6 +45,8 @@ class Comfy:
 
     async def _request(self, method, path, **kwargs):
         self.posted.append((method, path))
+        if path not in ("/api/queue", "/api/free"):
+            return httpx.Response(404)
         return httpx.Response(200, json=self.queue)
 
 
@@ -252,7 +254,7 @@ async def test_the_old_model_is_deleted_in_two_steps_and_does_not_come_back(pod)
     assert out["to_get_it_back"].startswith("https://huggingface.co/") and EROS in out["comes_back"]
     out = await delete(confirm=True)
     assert out["status"] == "deleted" and not (pod / "diffusion_models" / OWN).exists()
-    assert ("POST", "/free") in server._client().posted
+    assert ("POST", "/api/free") in server._client().posted
     assert json.loads((pod / removed.FILE_NAME).read_text()) == {
         f"diffusion_models/{OWN}": f"diffusion_models/{EROS}"}
 
@@ -480,7 +482,7 @@ async def test_a_choice_made_while_it_waits_stops_the_deletion(pod, monkeypatch)
     real = Comfy._request
 
     async def meanwhile(self, method, path, **kwargs):
-        if path == "/free":
+        if path == "/api/free":
             assert (await use())["status"] == "ok"     # back to the package's own
         return await real(self, method, path, **kwargs)
     monkeypatch.setattr(Comfy, "_request", meanwhile)

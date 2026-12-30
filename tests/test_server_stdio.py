@@ -51,25 +51,25 @@ class _Comfy(BaseHTTPRequestHandler):
     def do_GET(self):
         type(self).auth_seen.add(self.headers.get("Authorization"))
         path = urlparse(self.path).path
-        if path == "/history/p1":
+        if path == "/api/history/p1":
             self._json({"p1": {"status": {"status_str": "success", "completed": True},
                                "outputs": {"9": {"images": [
                                    {"filename": "out.png", "subfolder": "", "type": "output"}]}}}})
-        elif path == "/view":
+        elif path == "/api/view":
             self.send_response(200)
             self.send_header("Content-Type", "image/png")
             self.send_header("Content-Length", str(len(self.png)))
             self.end_headers()
             self.wfile.write(self.png)
-        elif path == "/system_stats":
+        elif path == "/api/system_stats":
             self._json({"system": {"comfyui_version": "9.9.9"},
                         "devices": [{"name": "cuda:0 Test GPU", "vram_total": 16 * 2**30}]})
-        elif path == "/object_info":
+        elif path == "/api/object_info":
             self._json({"UNETLoader": {}})
-        elif path == "/models/diffusion_models":
+        elif path == "/api/models/diffusion_models":
             # Anima's file is the only image model here, so arthouse picks Anima itself.
             self._json(["anima-turbo-v1.2b.safetensors"])
-        elif path.startswith("/models/"):
+        elif path.startswith("/api/models/"):
             self._json([])
         else:
             self._json({}, 404)

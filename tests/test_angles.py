@@ -46,7 +46,7 @@ class _AngleComfy(FakeComfy):
         self.uploaded: list[str] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/upload/image":
+        if request.url.path == "/api/upload/image":
             self.uploaded.append("x")
             return httpx.Response(200, json={"name": f"up{len(self.uploaded)}.png"})
         return super().__call__(request)
