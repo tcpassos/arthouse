@@ -24,7 +24,7 @@ import mcp_pose
 from PIL import Image
 from pydantic import BaseModel, Field, ValidationError
 
-from arthouse import canvas
+from arthouse import canvas, files
 from arthouse.render.generate import POSE, Generation, save_generation
 
 #: The guide that stands for the pose where one picture has to: the easiest to read.
@@ -67,15 +67,13 @@ def _path(data_dir: Path, pose_id: str) -> Path:
 
 def load(data_dir: Path, pose_id: str) -> Record | None:
     try:
-        return Record.model_validate_json(_path(data_dir, pose_id).read_text(encoding="utf-8"))
+        return Record.model_validate_json(files.read_text(_path(data_dir, pose_id)))
     except (FileNotFoundError, canvas.MaskError, ValidationError):
         return None
 
 
 def keep(data_dir: Path, record: Record) -> None:
-    path = _path(data_dir, record.id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(record.model_dump_json(), encoding="utf-8")
+    files.write_text(_path(data_dir, record.id), record.model_dump_json())
 
 
 def is_free(record: Record, failed: Callable[[str], bool]) -> bool:
@@ -185,7 +183,7 @@ def _mark(image: str) -> list[int]:
 def kept_read(data_dir: Path, source: Generation) -> dict[str, Any] | None:
     """What was read in this picture: its `people`, and the pose last opened with them."""
     try:
-        kept = json.loads(_read_path(data_dir, source.id).read_text(encoding="utf-8"))
+        kept = json.loads(files.read_text(_read_path(data_dir, source.id)))
         return kept if kept["mark"] == _mark(source.images[0]) and kept["people"] else None
     except (OSError, ValueError, KeyError, TypeError):
         return None
@@ -193,7 +191,5 @@ def kept_read(data_dir: Path, source: Generation) -> dict[str, Any] | None:
 
 def keep_read(data_dir: Path, source: Generation, people: list[dict[str, Any]],
               pose_id: str | None = None) -> None:
-    path = _read_path(data_dir, source.id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"mark": _mark(source.images[0]), "people": people,
-                                "pose_id": pose_id}), encoding="utf-8")
+    files.write_text(_read_path(data_dir, source.id), json.dumps(
+        {"mark": _mark(source.images[0]), "people": people, "pose_id": pose_id}))

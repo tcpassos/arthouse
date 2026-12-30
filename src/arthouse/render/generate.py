@@ -20,6 +20,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, ValidationError
 
+from arthouse import files
 from arthouse.modelpkg import ModelPackage, PackageError
 from arthouse.render import library, pnginfo, runinfo, slots, technique
 from arthouse.render.client import (
@@ -233,8 +234,7 @@ def _sidecar(generations_dir: Path, generation_id: str) -> Path:
 
 
 def save_generation(generations_dir: Path, gen: Generation) -> None:
-    generations_dir.mkdir(parents=True, exist_ok=True)
-    _sidecar(generations_dir, gen.id).write_text(gen.model_dump_json(indent=2), encoding="utf-8")
+    files.write_text(_sidecar(generations_dir, gen.id), gen.model_dump_json(indent=2))
 
 
 def forget_generation(generations_dir: Path, generation_id: str) -> None:
@@ -309,7 +309,11 @@ def load_generation(generations_dir: Path, generation_id: str) -> Generation | N
     path = _sidecar(generations_dir, generation_id)
     if not path.is_file():
         return None
-    return Generation.model_validate(json.loads(path.read_text(encoding="utf-8")))
+    try:
+        text = files.read_text(path)
+    except FileNotFoundError:  # taken out since
+        return None
+    return Generation.model_validate(json.loads(text))
 
 
 async def start(client: ComfyClient, pkg: ModelPackage, generations_dir: Path, *, prompt: str,

@@ -21,6 +21,8 @@ from pathlib import Path
 import mcp_canvas
 from PIL import Image, ImageChops, ImageFilter
 
+from arthouse import files
+
 RESOURCE_URI = "ui://arthouse/canvas"
 RESOURCE_MIME = mcp_canvas.RESOURCE_MIME
 
@@ -65,8 +67,7 @@ def keep_strokes(data_dir: Path, sheet_id: str, strokes: str) -> None:
     again; empty strokes forget it."""
     path = strokes_path(data_dir, sheet_id)
     if strokes:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(strokes, encoding="utf-8")
+        files.write_text(path, strokes)
     else:
         path.unlink(missing_ok=True)
 
@@ -74,7 +75,7 @@ def keep_strokes(data_dir: Path, sheet_id: str, strokes: str) -> None:
 def kept_strokes(data_dir: Path, sheet_id: str) -> str:
     """What `keep_strokes` kept for the sheet, or nothing."""
     try:
-        return strokes_path(data_dir, sheet_id).read_text(encoding="utf-8")
+        return files.read_text(strokes_path(data_dir, sheet_id))
     except (MaskError, OSError):
         return ""
 
@@ -88,14 +89,14 @@ def _state(data_dir: Path, generation_id: str) -> dict:
     (`painting`), and the generation an edit made with it (`used_by`). Empty when there
     is no mask, or one from before sheets."""
     try:
-        state = json.loads(_state_path(data_dir, generation_id).read_text(encoding="utf-8"))
+        state = json.loads(files.read_text(_state_path(data_dir, generation_id)))
     except (OSError, ValueError):
         return {}
     return state if isinstance(state, dict) else {}
 
 
 def _keep_state(data_dir: Path, generation_id: str, state: dict) -> None:
-    _state_path(data_dir, generation_id).write_text(json.dumps(state), encoding="utf-8")
+    files.write_text(_state_path(data_dir, generation_id), json.dumps(state))
 
 
 def _forget_mask(data_dir: Path, generation_id: str) -> None:
