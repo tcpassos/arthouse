@@ -56,10 +56,11 @@ a fonte das regras de pose e de roupa.
 Ao subir a versão do arthouse, propagar à mão: a tag da imagem do chat no Docker Hub
 (construir ou re-etiquetar); no `arthouse-chat`, `ARTHOUSE_REF` e `DANBOORU_REF` nos dois
 Dockerfiles, `BASE_IMAGE` no da raiz, o padrão de `DANBOORU_REF` em `install-apps.sh`, as duas
-imagens de `lite/compose.yaml`, `README.md` e `TEMPLATE_README.md`; no `comfyui-docker`, a
+imagens de `lite/compose.yaml` e `README.md`; no `comfyui-docker`, a
 versão no `README.md` e a `ARTHOUSE_REF` do `ci.yml`; no comfyforge, `web/src/lib/chatRelease.ts`
 e `web/.env.example`; no comfyforge-plugin, a `DEFAULT_REF` do `catalog.mjs`, a imagem do
-`SKILL.md` e a versão do plugin; e o template do chat no Runpod.
+`SKILL.md` e a versão do plugin; e o template do chat no Runpod (`npm run runpod-template` no
+comfyforge, seção 4).
 
 ### Estrutura do arthouse
 
@@ -188,9 +189,15 @@ As imagens geradas pelo plugin instalado ficam em
   Regravado para a 0.28.0 no lançamento (item 87; a imagem do chat passou à 0.28.1 no mesmo dia), sem as variáveis
   `LLM_*` e `MMPROJ_*`: o LLM vem do bloco `chat` do config, ou do padrão da imagem
   (Qwen4-35B-A3B de 3 bits, `LLM_PARALLEL` 2, `LLM_CTX` 98304). Também sem
-  `COMFYUI_TOKEN` nem senha no env. O texto do template está em
-  `TEMPLATE_README.md` do `arthouse-chat`; o template inteiro pode ser regravado
-  pela API GraphQL do Runpod (`saveTemplate`).
+  `COMFYUI_TOKEN` nem senha no env. Os dois templates ficam declarados em
+  `scripts/runpod-template.ts` do comfyforge: `npm run runpod-template` mostra o que mudaria e
+  `npm run runpod-template -- --apply` grava pela API REST v2 (pede `RUNPOD_API_KEY`; na
+  nuvem, um valor qualquer e `NODE_USE_ENV_PROXY=1`). O GraphQL do Runpod sai do ar no começo
+  de 2027, e a v2 lê o README do template mas não o grava. Por isso o comando só avisa quando
+  o texto publicado difere do repositório, e a troca é feita à mão no console
+  (https://www.console.runpod.io/user/templates): o do chat vem de `TEMPLATE_README.md` do
+  `arthouse-chat`, que não cita versão para mudar pouco, e o outro, de `RUNPOD_README.md` do
+  comfyforge.
 - **Pod criado para uso do dono**: os templates públicos não trazem chaves, então copiar
   só as variáveis deles deixa o pod sem acesso à conta do Civitai e do Hugging Face.
   Um pod que o dono pede para usar leva, além das variáveis do template,
