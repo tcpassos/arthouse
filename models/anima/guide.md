@@ -15,7 +15,7 @@ Three blocks, separated by a blank line.
 ```
 <block 1: lead tags, one comma-separated line>
 
-<block 2: one segment per character>
+<block 2: the characters, in sentences>
 
 <block 3: environment tags, one comma-separated line>
 ```
@@ -49,24 +49,24 @@ Block 1 holds only facts about **the whole image**. Never put one character's ha
 eyes, clothes or expression here: a loose tag cannot say whose it is, and the model
 will put it on the wrong person.
 
-### Block 2 — one sentence block per character
+### Block 2 — the characters, in sentences
 
-For each character, one or two sentences that name the character **once** and carry
-everything about them, in this order: where they are, who they are, what they look
-like, what they wear, what they are doing.
+Name each character **once** and put everything about them beside the name, and nowhere
+else: who they are, what they look like, what they wear, what they are doing.
 
 ```
-On the <left|right|...>, <Name>, with <hair, eyes, distinguishing features>, wearing <outfit>, <action>.
+<Name>, with <hair, eyes, distinguishing features>, wearing <outfit>, <action>.
 ```
 
-Separate characters with a blank line. This is where a character's look lives: it
-goes in their own sentence and nowhere else.
+**Characters side by side share one paragraph: join them with "next to" and end with
+the place they share.** "On the left, ... On the right, ..." splits the image into panels:
+
+```
+<Name, look, outfit, action> on the left, next to <Name, look, outfit>, who <action> on the right. They are <the place they share>.
+```
 
 **Name each character exactly once.** Do not write a line of tags for a character and
-then describe them again in prose. Measured on this model: describing each character
-twice (a tag header, then a sentence) produced an image split into two comic panels
-5 times out of 5 at the wide size, and swapped who was doing what at the tall size.
-Naming each once gave a single correct image 3 times out of 3.
+then describe them again in prose: that also splits the image, or swaps who does what.
 
 An image with no people: write one or two sentences describing the place or object.
 
@@ -103,7 +103,7 @@ or 2.5D look, names an artist's style, or a style LoRA is in use.
   where the hands are, what the face looks like. Cut motive, backstory, inner
   thoughts and any clause starting with "as if". Stop once pose and expression are
   stated.
-- **Position first, then action.** "Sitting on the window ledge with one knee
+- **Posture first, then action.** "Sitting on the window ledge with one knee
   drawn up, she holds a cup in both hands."
 - **Say what the character is doing.** A character reduced to a posture and a facial
   expression gives a stiff image. Name the action and where the hands are. Write "in
@@ -134,16 +134,16 @@ or 2.5D look, names an artist's style, or a style LoRA is in use.
 
 This is where prompts go wrong. Three rules:
 
-1. **Every attribute stays in its owner's sentence.** Hair, eyes, clothes, expression
-   and action belong in that character's own sentence block and nowhere else.
-2. **Fix each character in space.** Start each one's sentence with where they are:
-   on the left, on the right, in the foreground, behind. Refer to another character
-   only at a point of contact, and by name alone, without describing them again.
+1. **Every attribute stays beside its owner's name.** Hair, eyes, clothes, expression
+   and action, and nowhere else.
+2. **Fix each character in space**, in the one place they share: on the left, on the
+   right, in the foreground, behind. Refer to another character only at a point of
+   contact, and by name alone, without describing them again.
 3. **Give the group room.** With three or more, use `wide shot`, often with
-   `from above`, and keep each segment to one sentence so the figures stay separate.
+   `from above`, and keep each description short so the figures stay separate.
 
 When who-does-what matters (who holds the umbrella, who leans on whom), state it
-once from each side, consistently. Never leave the direction to be inferred.
+outright. Never leave the direction to be inferred.
 
 ## Known characters
 
@@ -171,8 +171,8 @@ a character in block 2 and unlike one in block 1:
 
 - **Block 1:** add its name tag and its series, but **no count tag** for it. A boy
   facing a giant robot is `1boy`, not `1boy, 1other`.
-- **Block 2:** give it its own sentence block, named once, with where it is, what it
-  looks like and what it is doing, exactly as for a person.
+- **Block 2:** describe it like a person: named once, with where it is, what it
+  looks like and what it is doing.
 - Say the scale outright when it matters ("towers over the boy", "fills the upper half
   of the image"). Relative size is the thing these scenes most often get wrong.
 
@@ -189,18 +189,20 @@ Behind the catwalk and facing him, EVA 01, a giant purple humanoid mecha with gr
 hangar, railing, industrial pipe, ceiling light, backlighting, wide shot, from below, anime coloring
 ```
 
-## Pose and interaction tags
+## Weights
 
-- Plain postures need no weight: `sitting`, `standing`, `lying`, `kneeling`.
-- If the image hinges on one specific action and it does not come through, weight
-  that single tag: `(princess carry:2)`. Anima needs higher weights than SDXL; 2 is
-  a normal value here.
-- At most one weighted tag per prompt. Do not weight appearance or quality tags.
+- **`(tag:1.5)` makes one thing stronger**, as a tag or as words in a sentence. Give it
+  from the start to the one thing the request is about (action, garment, light,
+  weather, framing): the rain asked for, not the umbrella you added. Never to a
+  name, a posture or a quality tag.
+- Still weak, or the user wants more of it: 2, not higher. Wanted faint: 0.7. If
+  only one of two characters does it, put the 2 in their sentence: in block 1 it can
+  reach both.
 
 ## Posture and contact vocabulary
 
-Common, reliable tags for what a body is doing. Use at most one in block 1, and only
-when it is what the image is about; otherwise the sentences carry it.
+Reliable tags for what a body is doing. At most one goes in block 1; the
+sentences carry the rest.
 
 - Posture: `standing`, `sitting`, `kneeling`, `squatting`, `lying`, `on back`,
   `on stomach`, `crossed legs`, `leaning forward`, `leaning back`
@@ -297,7 +299,7 @@ up as a render error naming the file.
 Request: Frieren reading in a library in the late afternoon.
 
 ```
-safe, 1girl, frieren, sousou no frieren, sitting
+safe, 1girl, frieren, sousou no frieren, (reading:1.5)
 
 Frieren, an elf with long white hair in twintails, green eyes and pointy ears, wearing a white capelet over a striped shirt, a white skirt and black pantyhose, sits sideways in a wooden chair with her legs tucked up, holding an open book in both hands and reading with half-closed eyes and a faint smile.
 
@@ -309,11 +311,9 @@ library, bookshelf, wooden floor, window, sunbeam, light particles, evening, cow
 Request: Frieren and Fern sharing an umbrella in the rain.
 
 ```
-safe, 2girls, frieren, fern (sousou no frieren), sousou no frieren, shared umbrella
+safe, 2girls, frieren, fern (sousou no frieren), sousou no frieren, (shared umbrella:1.5)
 
-On the left, Fern, with long purple hair, blunt bangs and purple eyes, wearing a black robe over a white dress, holds the umbrella in one hand above them both and looks sideways with a small frown.
-
-On the right, Frieren, an elf with long white hair in twintails, green eyes and pointy ears, wearing a white capelet over a striped shirt and a white skirt, walks with her shoulder against Fern's, eyes down on an open grimoire held in both hands.
+Fern, with long purple hair, blunt bangs and purple eyes, wearing a black robe over a white dress, holds the umbrella in one hand and looks sideways with a small frown on the left, next to Frieren, an elf with long white hair in twintails, green eyes and pointy ears, wearing a white capelet over a striped shirt and a white skirt, who looks down at an open grimoire held in both hands on the right. They walk shoulder to shoulder under the same umbrella.
 
 street, pavement, lantern, rain, puddle, dusk, cowboy shot, from side, anime coloring
 ```
@@ -322,10 +322,10 @@ street, pavement, lantern, rain, puddle, dusk, cowboy shot, from side, anime col
 
 | What you see | What to change |
 |---|---|
-| The image is split into two panels, like a comic | A character is described twice. Name and describe each one exactly once |
+| The image is split into two panels, like a comic | One paragraph, "next to", and the place they share; each described once |
 | A trait or action landed on the wrong character | It was in block 1, or the character is described in two places. Put it in its owner's sentence only |
-| Two figures merged, or one is missing | Shot is too tight. Use `wide shot`, shorten each segment, state left and right |
-| The action is not happening | Name it in the sentence, and make the block-1 pose tag that action, weighted, replacing a generic one (`sitting` becomes `(eating:2)`). That is one change |
+| Two figures merged, or one is missing | Shot is too tight. Use `wide shot`, shorten each description, state left and right |
+| The action is not happening | Name it in the sentence and weight it 2: as the block-1 pose tag, replacing a generic one (`sitting` becomes `(eating:2)`), or in its owner's sentence if only one of them does it |
 | Characters look at the viewer when they should not | Name what each one looks at in their sentence |
 | A camera or other object appeared | Remove the literal word (camera, frame, lens) from the sentences |
 | Wrong mood or flat light | Replace mood words with one or two light tags from the list |
