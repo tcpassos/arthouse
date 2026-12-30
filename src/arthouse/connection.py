@@ -13,6 +13,8 @@ import json
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from arthouse import files
+
 FILE_NAME = "connection.json"
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
@@ -47,7 +49,9 @@ def read(data_dir: Path) -> str | None:
     if not path.is_file():
         return None
     try:
-        return normalize(json.loads(path.read_text(encoding="utf-8"))["url"])
+        return normalize(json.loads(files.read_text(path))["url"])
+    except FileNotFoundError:
+        return None
     except (ValueError, KeyError, TypeError):
         return None  # an unreadable file means "no override", never a crash
 
@@ -58,5 +62,4 @@ def write(data_dir: Path, url: str | None) -> None:
     if url is None:
         path.unlink(missing_ok=True)
         return
-    data_dir.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"url": normalize(url)}, indent=2), encoding="utf-8")
+    files.write_text(path, json.dumps({"url": normalize(url)}, indent=2))
