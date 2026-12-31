@@ -44,7 +44,7 @@ a fonte das regras de pose e de roupa.
 | Repositório | Caminho nesta máquina | Remoto | Estado |
 |---|---|---|---|
 | **arthouse** | `C:\dev\arthouse` | github.com/tcpassos/arthouse (público, MIT) | `main`, tag `v0.28.0`; o motor |
-| mcp-danbooru (até a 0.1.0, mcp-danbooru-characters) | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru | `main`, fixado pela tag `v0.7.0`; `master` congelada na 0.1.0 para as imagens até a 0.18.1; tags e personagens do Danbooru |
+| mcp-danbooru (até a 0.1.0, mcp-danbooru-characters) | `C:\dev\mcp-danbooru-characters` | github.com/tcpassos/mcp-danbooru | `main`, fixado pela tag `v0.8.0`; `master` congelada na 0.1.0 para as imagens até a 0.18.1; tags e personagens do Danbooru |
 | anima-orchestrator | `C:\dev\anima-orchestrator` | github.com/tcpassos/anima-orchestrator | intocado |
 | comfyforge | `C:\dev\comfyforge` | github.com/tcpassos/comfyforge (privado) | `main`; CLI e site comfyforge.app (o push publica o site); o cartão do chat lê `models/index.json` do arthouse na `ARTHOUSE_VERSION` de `web/src/lib/chatRelease.ts` (hoje `v0.28.0`) |
 | comfyui-docker | `C:\dev\comfyui-docker` | github.com/tcpassos/comfyui-docker | `master`; a imagem base do ComfyUI na nuvem. Até a 0.24.0, a pasta `chat/` tinha as imagens do chat |
@@ -1509,13 +1509,14 @@ passos 11 a 13): https://claude.ai/artifact/K7LGDaS83G1HQctoNqJVyS
 2. **Confirmar por render** as regras de olhar e de tag de cena do guia, que por
    enquanto são hipóteses.
 3. **Autenticação no ComfyUI.** Feita: a imagem base pede um token ou senha na porta 8188.
-4. **Personagens:** agora vêm do `mcp-danbooru` (dataset
-   `Sn0w123/booru-characters`, ~21 mil, com variantes), filtrados para aparência e
-   roupa comum. As fichas próprias do arthouse (`characters.json`) e o
-   `build_characters.py` foram retirados.
-5. **Licenças:** o arthouse é público e MIT (`LICENSE`, autor no manifesto do plugin). O
-   dataset `Sn0w123/booru-characters` do mcp-danbooru é MIT; as descrições do wiki
-   usadas no `suggest_tags` são CC-BY-SA-4.0, com crédito no README dele.
+4. **Personagens:** vêm do `mcp-danbooru`, que desde a 0.8.0 faz a própria lista a partir
+   dos posts do Danbooru (~69 mil, com variantes), com aparência e roupa comum.
+   As fichas próprias do arthouse (`characters.json`) e o `build_characters.py` foram
+   retirados.
+5. **Licenças:** o arthouse é público e MIT (`LICENSE`, autor no manifesto do plugin). A
+   lista de personagens do mcp-danbooru é feita de um arquivo de posts CC0
+   (`carterprince/danbooru-metadata`); as descrições do wiki usadas no `suggest_tags` são
+   CC-BY-SA-4.0, com crédito no README dele.
 6. **`.gitattributes` com LF** no arthouse, para não repetir o problema do Docker.
 7. **Contorno do entrypoint (CRLF).** Saiu junto com a parte de pod da skill
    `setup-environment` (14/12): a `latest` publicada em 14/12 foi construída com o
