@@ -121,6 +121,8 @@ or 2.5D look, names an artist's style, or a style LoRA is in use.
   `biting own lip`.
 - **No tag for it? Visible cues:** half-closed eyes, a small smile, looking away. Not
   "intimate" or "nostalgic".
+- **Eyes as something else:** the tag only marks the iris. Add what replaces
+  them: "two big pink hearts take the place of her eyes, no iris".
 - **Say where each character looks.** Left unsaid, characters tend to look at the
   viewer, even mid-action. Name the target in the sentence: "looks down at the book",
   "watches the fire", "looks at Fern".
